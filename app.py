@@ -11,6 +11,8 @@ import pandas as pd
 import streamlit as st
 import plotly.express as px
 
+from src.section_09_territorial import render_section_09_territorial
+
 
 # ============================================================
 # 1. CONFIGURATION & NOMENCLATURES
@@ -3158,63 +3160,18 @@ render_dataframe(styled_table(sources_df))
 
 
 # ============================================================
-# 15. ESPACES RÉSERVÉS AUX CONTRIBUTIONS DU GROUPE (09)
+# 15. CARTOGRAPHIE TERRITORIALE & INTELLIGENCE GÉOGRAPHIQUE (09)
 # ============================================================
 
-st.divider()
-st.header("09 — Cartographie territoriale et contributions du groupe")
-section_intro(
-    "Espaces prévus pour intégrer les productions complémentaires des membres du projet."
+render_section_09_territorial(
+    full_df=df,
+    filtered_df=filtered_df,
+    style_figure=style_figure,
+    render_plotly=render_plotly,
+    render_dataframe=render_dataframe,
+    styled_table=styled_table,
+    section_intro=section_intro,
 )
-
-with st.expander("🗺️ Cartographie des infrastructures"):
-    st.info(
-        "Espace réservé à la carte interactive. "
-        "À intégrer ici : code de la carte, coordonnées géographiques "
-        "et données validées par le membre responsable."
-    )
-
-with st.expander("📈 Analyses complémentaires"):
-    st.info(
-        "Espace réservé aux analyses complémentaires : graphiques, "
-        "résultats statistiques, modélisations économétriques et conclusions "
-        "transmis par les autres membres."
-    )
-
-with st.expander("📚 Sources complémentaires et documentation du groupe"):
-    st.markdown("#### Documents du projet")
-    st.markdown(
-        """
-    - Rapports et analyses des membres.
-    - Sources officielles et références statistiques (HCP, Casa Transports, ONCF, ADM, NARSA, MEE/DGR).
-    - Documentation technique et méthodologique.
-    - Présentations et livrables finaux.
-    """
-    )
-
-    st.markdown("#### Ajouter des documents")
-    uploaded_files = st.file_uploader(
-        "Importer des documents (PDF, Word, PowerPoint, Excel)",
-        type=["pdf", "docx", "pptx", "xlsx"],
-        accept_multiple_files=True,
-        key="group_documents",
-    )
-
-    if uploaded_files:
-        st.success(f"{len(uploaded_files)} document(s) importé(s).")
-        for idx, file in enumerate(uploaded_files):
-            st.write(f"📄 {file.name}")
-            st.download_button(
-                label=f"Télécharger {file.name}",
-                data=file.getvalue(),
-                file_name=file.name,
-                key=f"download_{idx}_{file.name}",
-            )
-
-    st.caption(
-        "Les fichiers importés sont disponibles pendant la session en cours. "
-        "Pour les conserver durablement, un stockage externe ou serveur devra être configuré."
-    )
 
 
 # ============================================================
