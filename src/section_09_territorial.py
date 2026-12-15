@@ -443,11 +443,18 @@ def render_section_09_territorial(
                     provinces_gdf=provinces_gdf,
                 )
 
-            # Déterminer s'il faut zoomer automatiquement sur un changement de territoire ou reset
+            # Déterminer s'il faut recadrer la carte (changement de territoire, mode régional ou reset)
             current_territory_key = f"{sel_prov_key}|{selected_municipality_id or 'all'}"
             territory_changed = current_territory_key != st.session_state.get("geo_last_territory_key")
             force_reset = st.session_state.pop("geo_force_reset", False)
-            auto_fit = territory_changed or force_reset
+            regional_mode_switch = mode_changed and (selected_province_id is None) and viz_mode in {
+                "Choroplèthe territoriale",
+                "Carte de sécurité routière",
+                "Carte de la demande de mobilité",
+                "Carte démographique",
+            }
+            keep_province_focus = selected_province_id is not None and not force_reset
+            auto_fit = territory_changed or force_reset or regional_mode_switch or keep_province_focus
             if territory_changed:
                 st.session_state["geo_last_territory_key"] = current_territory_key
 

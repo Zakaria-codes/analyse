@@ -1,0 +1,34 @@
+﻿csv_zone,territory_id,canonical_name,geographic_level,is_province_mappable,is_national_benchmark,segments_in_csv,row_count_in_csv
+Benslimane,benslimane,Province de Benslimane,Province/Préfecture,True,False,Parc_Automobile; Securite_Routiere,156
+Berrechid,berrechid,Province de Berrechid,Province/Préfecture,True,False,Parc_Automobile; Securite_Routiere,132
+Casa-Berrechid-Settat,corridor_casa_berrechid_settat,Corridor Casa–Berrechid–Settat,Corridor interurbain,False,False,Autoroute_A3_A31; TNR_Casa_Settat,192
+Casablanca,casablanca,Préfecture de Casablanca,Province/Préfecture,True,False,Busway_Casa; Contexte_Economique_IPC; Parc_Automobile; Securite_Routiere; TCSP_Casa_Combine; Taxi_Casa; Tramway_Casa,536
+Casablanca - Est,casablanca,Préfecture de Casablanca,Sous-zone Casablanca,False,False,Parc_Automobile,204
+Casablanca - Médiouna - Nouaceur,casa_mediouna_nouaceur,Agrégat Casablanca–Médiouna–Nouaceur,Agrégat inter-provincial,False,False,Securite_Routiere,24
+Casablanca - Nord,casablanca,Préfecture de Casablanca,Sous-zone Casablanca,False,False,Parc_Automobile,204
+Casablanca - Sidi Bernoussi,casablanca,Préfecture de Casablanca,Sous-zone Casablanca,False,False,Parc_Automobile,204
+Casablanca - Sud,casablanca,Préfecture de Casablanca,Sous-zone Casablanca,False,False,Parc_Automobile,204
+Casablanca-Settat,casablanca_settat,Région Casablanca–Settat,Région (Agrégat),False,False,Parc_Automobile; Reseau_Routier_Terrestre; Securite_Routiere,204
+El Jadida,el_jadida,Province d'El Jadida,Province/Préfecture,True,False,Parc_Automobile; Securite_Routiere,156
+Grand Casablanca,grand_casablanca,Grand Casablanca (Ancienne région),Agrégat métropolitain historique,False,False,Bus_Casa; Contexte_Demographique; Parc_Automobile; Securite_Routiere; Taxi_Casa,1188
+Maroc (National),maroc_national,Maroc (National),National (Benchmark),False,True,Autoroutes_National_ADM; Train_National_ONCF,168
+Maroc (Réseau Routier National),maroc_national,Maroc (National),National (Benchmark),False,True,Reseau_Routier_Terrestre,96
+Mohammedia,mohammedia,Préfecture de Mohammedia,Province/Préfecture,True,False,Parc_Automobile; Securite_Routiere,276
+Morocco (National),maroc_national,Maroc (National),National (Benchmark),False,True,Parc_Automobile,156
+Médiouna,mediouna,Province de Médiouna,Province/Préfecture,True,False,Securite_Routiere,36
+Nouaceur,nouaceur,Province de Nouaceur,Province/Préfecture,True,False,Securite_Routiere,36
+Province Ben Slimane,benslimane,Province de Benslimane,Province/Préfecture,True,False,Train_Regional_ONCF,12
+Province Settat,settat,Province de Settat,Province/Préfecture,True,False,Train_Regional_ONCF,12
+Province d'El Jadida,el_jadida,Province d'El Jadida,Province/Préfecture,True,False,Contexte_Demographique; Reseau_Routier_Terrestre,144
+Province de Benslimane,benslimane,Province de Benslimane,Province/Préfecture,True,False,Contexte_Demographique; Reseau_Routier_Terrestre,144
+Province de Berrechid,berrechid,Province de Berrechid,Province/Préfecture,True,False,Contexte_Demographique; Reseau_Routier_Terrestre,144
+Province de Médiouna,mediouna,Province de Médiouna,Province/Préfecture,True,False,Contexte_Demographique; Reseau_Routier_Terrestre,384
+Province de Nouaceur,nouaceur,Province de Nouaceur,Province/Préfecture,True,False,Contexte_Demographique; Reseau_Routier_Terrestre,384
+Province de Settat,settat,Province de Settat,Province/Préfecture,True,False,Contexte_Demographique; Reseau_Routier_Terrestre,144
+Province de Sidi Bennour,sidi_bennour,Province de Sidi Bennour,Province/Préfecture,True,False,Contexte_Demographique; Reseau_Routier_Terrestre,144
+Préfecture de Casablanca,casablanca,Préfecture de Casablanca,Province/Préfecture,True,False,Contexte_Demographique,132
+Préfecture de Mohammadia,mohammedia,Préfecture de Mohammedia,Province/Préfecture,True,False,Contexte_Demographique; Reseau_Routier_Terrestre,384
+Region Casablanca-Settat,casablanca_settat,Région Casablanca–Settat,Région (Agrégat),False,False,Trafic_Routier_Postes_Permanents,84
+Settat,settat,Province de Settat,Province/Préfecture,True,False,Contexte_Economique_IPC; Parc_Automobile; Securite_Routiere,272
+Sidi Bennour,sidi_bennour,Province de Sidi Bennour,Province/Préfecture,True,False,Parc_Automobile; Securite_Routiere,156
+Wilaya Grand Casablanca,grand_casablanca,Grand Casablanca (Ancienne région),Agrégat métropolitain historique,False,False,Train_Regional_ONCF,12

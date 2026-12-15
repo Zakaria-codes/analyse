@@ -43,20 +43,20 @@ GEO_COLORS = {
 }
 
 BASEMAPS = {
-    "Clair (CartoDB Positron)": {
-        "tiles": "CartoDB positron",
-        "attr": "© OpenStreetMap contributors, © CARTO",
+    "Clair (Esri Light Gray)": {
+        "tiles": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        "attr": "Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors",
         "is_dark": False,
-    },
-    "Sombre (CartoDB Dark Matter)": {
-        "tiles": "CartoDB dark_matter",
-        "attr": "© OpenStreetMap contributors, © CARTO",
-        "is_dark": True,
     },
     "Rue standard (OpenStreetMap)": {
         "tiles": "OpenStreetMap",
         "attr": "© OpenStreetMap contributors (ODbL)",
         "is_dark": False,
+    },
+    "Sombre (Esri Dark Gray)": {
+        "tiles": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+        "attr": "Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors",
+        "is_dark": True,
     },
     "Satellite (Esri World Imagery)": {
         "tiles": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -87,6 +87,12 @@ def _fmt_num(val: Any, decimals: int = 1) -> str:
         return f"{fval:,.{decimals}f}".replace(",", " ")
     except (TypeError, ValueError):
         return str(val)
+
+
+def _fmt_date(val: Any) -> str:
+    if val is None or pd.isna(val):
+        return "—"
+    return str(val)[:10]
 
 
 def _saturation_color(pct: float | None) -> str:
@@ -145,53 +151,67 @@ def _gdf_to_geojson_dict(gdf: gpd.GeoDataFrame, cols: list[str] | None = None) -
     return json.loads(sub.to_json())
 
 
-def build_legend_html(viz_mode: str, active_layers: dict[str, bool], is_dark: bool = False) -> str:
-    bg = "rgba(19, 47, 62, 0.93)" if is_dark else "rgba(255, 255, 255, 0.95)"
+def build_legend_html(
+    viz_mode: str,
+    active_layers: dict[str, bool],
+    layers: dict[str, gpd.GeoDataFrame] | None = None,
+    is_dark: bool = False,
+) -> str:
+    bg = "rgba(19, 47, 62, 0.94)" if is_dark else "rgba(255, 255, 255, 0.96)"
     fg = "#F1F7F6" if is_dark else "#132F3E"
     muted = "#C2D8D5" if is_dark else "#4B646D"
-    border = "rgba(255,255,255,0.18)" if is_dark else "#D6E2DF"
+    border = "rgba(255,255,255,0.2)" if is_dark else "#D6E2DF"
 
     items: list[str] = []
 
     def _line_item(color: str, label: str, dashed: bool = False) -> str:
         style = f"border-top:3px {'dashed' if dashed else 'solid'} {color};"
         return (
-            f'<div style="display:flex;align-items:center;gap:7px;margin:3px 0;">'
-            f'<span style="display:inline-block;width:18px;height:0;{style}"></span>'
-            f'<span style="font-size:11.5px;color:{fg};">{html.escape(label)}</span></div>'
+            f'<div style="display:flex;align-items:center;gap:7px;margin:2px 0;">'
+            f'<span style="display:inline-block;width:16px;height:0;flex-shrink:0;{style}"></span>'
+            f'<span style="font-size:11px;color:{fg};line-height:1.3;">{html.escape(label)}</span></div>'
         )
 
     def _dot_item(color: str, label: str) -> str:
         return (
-            f'<div style="display:flex;align-items:center;gap:7px;margin:3px 0;">'
-            f'<span style="display:inline-block;width:10px;height:10px;border-radius:50%;'
+            f'<div style="display:flex;align-items:center;gap:7px;margin:2px 0;">'
+            f'<span style="display:inline-block;width:9px;height:9px;border-radius:50%;flex-shrink:0;'
             f'background:{color};border:1.5px solid #FFFFFF;box-shadow:0 0 0 1px {color};"></span>'
-            f'<span style="font-size:11.5px;color:{fg};">{html.escape(label)}</span></div>'
+            f'<span style="font-size:11px;color:{fg};line-height:1.3;">{html.escape(label)}</span></div>'
         )
 
-    if active_layers.get("tramway_routes"):
-        items.append(_line_item(GEO_COLORS["T1"], "Tramway T1"))
-        items.append(_line_item(GEO_COLORS["T2"], "Tramway T2"))
-        items.append(_line_item(GEO_COLORS["T3"], "Tramway T3"))
-        items.append(_line_item(GEO_COLORS["T4"], "Tramway T4"))
-    if active_layers.get("busway_routes"):
-        items.append(_line_item(GEO_COLORS["BW1"], "Busway BW1"))
-        items.append(_line_item(GEO_COLORS["BW2"], "Busway BW2"))
-    if active_layers.get("railway_routes"):
+    # N'afficher dans la légende que les lignes effectivement actives pour l'année filtrée
+    tram_codes = []
+    if active_layers.get("tramway_routes") and layers is not None:
+        tr = layers.get("tramway_routes")
+        if tr is not None and not tr.empty and "line_code" in tr.columns:
+            tram_codes = sorted(tr["line_code"].dropna().astype(str).unique().tolist())
+    for tc in tram_codes:
+        items.append(_line_item(GEO_COLORS.get(tc, GEO_COLORS["T1"]), f"Tramway {tc}"))
+
+    bw_codes = []
+    if active_layers.get("busway_routes") and layers is not None:
+        bw = layers.get("busway_routes")
+        if bw is not None and not bw.empty and "line_code" in bw.columns:
+            bw_codes = sorted(bw["line_code"].dropna().astype(str).unique().tolist())
+    for bc in bw_codes:
+        items.append(_line_item(GEO_COLORS.get(bc, GEO_COLORS["BW1"]), f"Busway {bc}"))
+
+    if active_layers.get("railway_routes") and (layers is None or (layers.get("railway_routes") is not None and not layers["railway_routes"].empty)):
         items.append(_line_item(GEO_COLORS["railway"], "Ferroviaire ONCF", dashed=True))
-    if active_layers.get("highways"):
-        items.append(_line_item(GEO_COLORS["highway"], "Autoroutes ADM (A3, A31…)"))
-    if active_layers.get("major_roads"):
-        items.append(_line_item(GEO_COLORS["major_road"], "Routes nationales / rég."))
+    if active_layers.get("highways") and (layers is None or (layers.get("highways") is not None and not layers["highways"].empty)):
+        items.append(_line_item(GEO_COLORS["highway"], "Autoroutes ADM"))
+    if active_layers.get("major_roads") and (layers is None or (layers.get("major_roads") is not None and not layers["major_roads"].empty)):
+        items.append(_line_item(GEO_COLORS["major_road"], "Routes nat. / rég."))
     if active_layers.get("provinces") or active_layers.get("region"):
-        items.append(_line_item(GEO_COLORS["boundary"], "Limites administratives", dashed=True))
-    if active_layers.get("railway_stations"):
-        items.append(_dot_item(GEO_COLORS["railway"], "Gares ferroviaires ONCF"))
+        items.append(_line_item(GEO_COLORS["boundary"], "Limites admin.", dashed=True))
+    if active_layers.get("railway_stations") and (layers is None or (layers.get("railway_stations") is not None and not layers["railway_stations"].empty)):
+        items.append(_dot_item(GEO_COLORS["railway"], "Gares ONCF"))
     if active_layers.get("buffers"):
-        items.append(_dot_item(GEO_COLORS["buffer"], "Tampon accessibilité (vol d'oiseau)"))
+        items.append(_dot_item(GEO_COLORS["buffer"], "Tampon vol d'oiseau"))
 
     if viz_mode == "Carte de saturation":
-        items.append(f'<div style="margin-top:6px;font-size:11px;font-weight:700;color:{muted};">Échelle saturation</div>')
+        items.append(f'<div style="margin-top:5px;font-size:10.5px;font-weight:700;color:{muted};">Échelle saturation</div>')
         items.append(_dot_item("#16A34A", "< 60 % (Fluide)"))
         items.append(_dot_item("#D97706", "60–75 % (Modérée)"))
         items.append(_dot_item("#EA580C", "75–85 % (Élevée)"))
@@ -201,24 +221,64 @@ def build_legend_html(viz_mode: str, active_layers: dict[str, bool], is_dark: bo
         return ""
 
     return f"""
-    <div style="
+    <style>
+      .mi-gis-legend {{
         position: fixed;
-        bottom: 24px;
-        left: 14px;
+        bottom: 56px;
+        left: 12px;
         z-index: 999;
         background: {bg};
         border: 1px solid {border};
         border-radius: 10px;
-        padding: 10px 13px;
+        padding: 7px 11px;
         box-shadow: 0 4px 14px rgba(19, 47, 62, 0.16);
         font-family: 'DM Sans', Arial, sans-serif;
-        max-width: 240px;
-    ">
-      <div style="font-size:11px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:{muted};margin-bottom:5px;">
-        Légende — {html.escape(viz_mode)}
-      </div>
-      {''.join(items)}
-    </div>
+        max-width: 210px;
+        max-height: 230px;
+        overflow-y: auto;
+      }}
+      .mi-gis-legend summary {{
+        cursor: pointer;
+        list-style: none;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: {muted};
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }}
+      .mi-gis-legend summary::-webkit-details-marker {{ display: none; }}
+      .mi-gis-legend-body {{ margin-top: 5px; }}
+      .legend.leaflet-control {{
+        background: rgba(255, 255, 255, 0.94) !important;
+        padding: 5px 9px !important;
+        border-radius: 8px !important;
+        border: 1px solid #D6E2DF !important;
+        box-shadow: 0 2px 8px rgba(19, 47, 62, 0.12) !important;
+        margin-right: 52px !important;
+      }}
+      @media (max-width: 520px) {{
+        .mi-gis-legend {{
+          bottom: 58px;
+          left: 8px;
+          max-width: 165px;
+          max-height: 150px;
+          padding: 5px 8px;
+        }}
+        .legend.leaflet-control {{
+          margin-right: 8px !important;
+          transform: scale(0.86);
+          transform-origin: top right;
+        }}
+      }}
+    </style>
+    <details class="mi-gis-legend" open>
+      <summary><span>Légende</span><span>▾</span></summary>
+      <div class="mi-gis-legend-body">{''.join(items)}</div>
+    </details>
     """
 
 
@@ -226,7 +286,7 @@ def build_gis_map(
     layers: dict[str, gpd.GeoDataFrame],
     viz_mode: str,
     active_layers: dict[str, bool],
-    basemap_name: str = "Clair (CartoDB Positron)",
+    basemap_name: str = "Clair (Esri Light Gray)",
     provinces_indicator_gdf: gpd.GeoDataFrame | None = None,
     indicator_meta: dict[str, Any] | None = None,
     corridor_metrics_df: pd.DataFrame | None = None,
@@ -239,7 +299,7 @@ def build_gis_map(
     auto_fit_bounds: bool = False,
 ) -> folium.Map:
     """Construit la carte interactive Folium complète avec toutes les couches vérifiées."""
-    bm = BASEMAPS.get(basemap_name, BASEMAPS["Clair (CartoDB Positron)"])
+    bm = BASEMAPS.get(basemap_name, BASEMAPS["Clair (Esri Light Gray)"])
     m = folium.Map(
         location=list(center),
         zoom_start=zoom,
@@ -302,7 +362,13 @@ def build_gis_map(
                 palette = ["#E6F4F1", "#5BB5A6", "#0F766E", "#132F3E"]
             else:
                 palette = ["#E6F4F1", "#64B6AC", "#0F766E", "#132F3E"]
-            colormap = cm.LinearColormap(colors=palette, vmin=vmin, vmax=vmax)
+            colormap = cm.LinearColormap(
+                colors=palette,
+                vmin=vmin,
+                vmax=vmax,
+                max_labels=3,
+            )
+            colormap.width = 275
             unit = (indicator_meta or {}).get("unit", "")
             lbl = (indicator_meta or {}).get("indicator_label", "Indicateur")
             colormap.caption = f"{lbl} ({unit})" if unit else lbl
@@ -512,7 +578,7 @@ def build_gis_map(
             pop_rows = [
                 ("Axe", str(row.get("name", code))),
                 ("Opérateur", str(row.get("operator", "Autoroutes du Maroc (ADM)"))),
-                ("Ouverture vérifiée", str(row.get("opening_date", "—"))),
+                ("Ouverture vérifiée", _fmt_date(row.get("opening_date"))),
                 ("Linéaire OSM (MA-06)", f"{_fmt_num(row.get('length_km'), 1)} km"),
             ]
             if code in {"A3", "A31"} and "Autoroute_A3_A31" in sat_by_seg:
@@ -629,7 +695,7 @@ def build_gis_map(
             pop_rows = [
                 ("Ligne", str(row.get("name", code))),
                 ("Opérateur", str(row.get("operator", "Casa Transports / RATP Dev Casablanca"))),
-                ("Mise en service vérifiée", str(row.get("opening_date", "—"))),
+                ("Mise en service vérifiée", _fmt_date(row.get("opening_date"))),
                 ("Linéaire tracé OSM", f"{_fmt_num(row.get('length_km'), 1)} km"),
             ]
             if "Tramway_Casa" in sat_by_seg:
@@ -637,7 +703,7 @@ def build_gis_map(
             gj = folium.GeoJson(
                 _gdf_to_geojson_dict(gpd.GeoDataFrame([row], crs="EPSG:4326"), ["name", "line_code", "opening_date", "length_km"]),
                 style_function=lambda _, c=color: {"color": c, "weight": 4.5, "opacity": 0.95},
-                tooltip=f"{row.get('name', code)} — Ouverture : {row.get('opening_date', '—')}",
+                tooltip=f"{row.get('name', code)} — Ouverture : {_fmt_date(row.get('opening_date'))}",
             )
             folium.Popup(
                 _popup_box(str(row.get("name", code)), "Réseau Tramway de Casablanca", pop_rows, footer="Géométrie actuelle OSM (ODbL) · Filtrée par date d'ouverture officielle."),
@@ -659,7 +725,7 @@ def build_gis_map(
             pop_rows = [
                 ("Ligne", str(row.get("name", code))),
                 ("Opérateur", str(row.get("operator", "Casa Transports / RATP Dev Casablanca"))),
-                ("Mise en service vérifiée", str(row.get("opening_date", "2024-03-01"))),
+                ("Mise en service vérifiée", _fmt_date(row.get("opening_date"))),
                 ("Linéaire tracé OSM", f"{_fmt_num(row.get('length_km'), 1)} km"),
             ]
             if "Busway_Casa" in sat_by_seg:
@@ -667,7 +733,7 @@ def build_gis_map(
             gj = folium.GeoJson(
                 _gdf_to_geojson_dict(gpd.GeoDataFrame([row], crs="EPSG:4326"), ["name", "line_code", "opening_date", "length_km"]),
                 style_function=lambda _, c=color: {"color": c, "weight": 4.2, "opacity": 0.95},
-                tooltip=f"{row.get('name', code)} — Ouverture : {row.get('opening_date', '2024-03-01')}",
+                tooltip=f"{row.get('name', code)} — Ouverture : {_fmt_date(row.get('opening_date'))}",
             )
             folium.Popup(
                 _popup_box(str(row.get("name", code)), "Réseau Busway (BHNS)", pop_rows, footer="Géométrie actuelle OSM (ODbL) · Filtrée par date d'ouverture officielle."),
@@ -828,7 +894,7 @@ def build_gis_map(
 
     folium.LayerControl(position="topright", collapsed=True).add_to(m)
 
-    legend_html = build_legend_html(viz_mode, active_layers, is_dark=bm["is_dark"])
+    legend_html = build_legend_html(viz_mode, active_layers, layers=layers, is_dark=bm["is_dark"])
     if legend_html:
         m.get_root().html.add_child(folium.Element(legend_html))
 
@@ -867,6 +933,9 @@ def build_territory_ranking_chart(ranking_df: pd.DataFrame, value_col: str, titl
     )
     fig.update_layout(showlegend=False)
     fig.update_traces(textposition="outside", cliponaxis=False, marker_line_width=0)
+    xmax = float(plot_df[value_col].dropna().max()) if not plot_df.empty else 0.0
+    if xmax > 0:
+        fig.update_xaxes(range=[0, xmax * 1.28])
     return fig
 
 

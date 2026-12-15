@@ -69,23 +69,29 @@ def download_geofabrik_pbf() -> Path:
         print(f"  [Geofabrik] Utilisation du cache local : {PBF_CACHE_PATH} ({PBF_CACHE_PATH.stat().st_size / 1048576:.1f} Mo)", flush=True)
         return PBF_CACHE_PATH
 
-    print(f"  [Geofabrik] Téléchargement de {GEOFABRIK_URL}...", flush=True)
-    with requests.get(
-        GEOFABRIK_URL,
-        stream=True,
-        timeout=60,
-        headers={"User-Agent": "MobilityInsightsCasaSettat/1.0 (Academic GIS; ODbL)"},
-    ) as resp:
+    tmp_path = PBF_CACHE_PATH.with_suffix(".part")
+    existing = tmp_path.stat().st_size if tmp_path.exists() else 0
+    headers = {"User-Agent": "MobilityInsightsCasaSettat/1.0 (Academic GIS; ODbL)"}
+    if existing > 0:
+        headers["Range"] = f"bytes={existing}-"
+        print(f"  [Geofabrik] Reprise du téléchargement depuis {existing / 1048576:.1f} Mo...", flush=True)
+    else:
+        print(f"  [Geofabrik] Téléchargement de {GEOFABRIK_URL}...", flush=True)
+
+    with requests.get(GEOFABRIK_URL, stream=True, timeout=60, headers=headers) as resp:
+        if resp.status_code == 416 and existing > 150_000_000:
+            tmp_path.replace(PBF_CACHE_PATH)
+            return PBF_CACHE_PATH
         resp.raise_for_status()
-        total = int(resp.headers.get("Content-Length", 0))
-        downloaded = 0
-        tmp_path = PBF_CACHE_PATH.with_suffix(".part")
-        with open(tmp_path, "wb") as fh:
+        mode = "ab" if resp.status_code == 206 else "wb"
+        downloaded = existing if resp.status_code == 206 else 0
+        total = downloaded + int(resp.headers.get("Content-Length", 0))
+        with open(tmp_path, mode) as fh:
             for chunk in resp.iter_content(chunk_size=1024 * 1024):
                 if chunk:
                     fh.write(chunk)
                     downloaded += len(chunk)
-                    if total and (downloaded % (30 * 1024 * 1024) < 1024 * 1024):
+                    if total and (downloaded % (25 * 1024 * 1024) < 1024 * 1024):
                         print(f"    -> {downloaded / 1048576:.1f} / {total / 1048576:.1f} Mo", flush=True)
         tmp_path.replace(PBF_CACHE_PATH)
     print(f"  [Geofabrik] Téléchargement terminé : {PBF_CACHE_PATH.stat().st_size / 1048576:.1f} Mo", flush=True)
@@ -138,7 +144,7 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
         pbf_path,
         layer="lines",
         bbox=bbox_tuple,
-        where="highway IN ('motorway','trunk','primary','busway') OR other_tags LIKE '%\"railway\"=>\"rail\"%'",
+        where="highway IN ('motorway','trunk','primary','busway') OR railway = 'rail'",
         engine="pyogrio",
     )
     print(f"  -> {len(lines_gdf)} tronçons filtrés dans l'emprise MA-06", flush=True)
@@ -162,7 +168,7 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
             busway_ways.append(geom)
 
         # Voies ferrées ONCF (hors voies de garage / triage)
-        if tags.get("railway") == "rail":
+        if str(row.get("railway") or "") == "rail":
             if tags.get("service") in {"yard", "siding", "spur", "crossover"}:
                 continue
             rkey = name or ref or "Réseau ferroviaire ONCF (Casablanca–Settat)"

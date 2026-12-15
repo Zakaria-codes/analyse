@@ -1,0 +1,181 @@
+{
+  "project": "Mobility Insights — Casablanca–Settat",
+  "collected_at_utc": "2026-12-15T00:11:08Z",
+  "crs_output": "EPSG:4326",
+  "crs_metric_calculations": "EPSG:32629",
+  "primary_source": {
+    "name": "OpenStreetMap contributors (Overpass API & Geofabrik Morocco Extract)",
+    "url": "https://www.openstreetmap.org/copyright",
+    "geofabrik_url": "https://download.geofabrik.de/africa/morocco-latest.osm.pbf",
+    "license": "Open Database License (ODbL) 1.0",
+    "attribution": "© OpenStreetMap contributors (ODbL)"
+  },
+  "operational_metadata_sources": [
+    {
+      "operator": "Casa Transports SA / RATP Dev Casablanca",
+      "scope": "Dates de mise en service officielles Tramway T1–T4 et Busway BW1–BW2",
+      "url": "https://www.casatramway.ma/"
+    },
+    {
+      "operator": "ONCF (Office National des Chemins de Fer)",
+      "scope": "Réseau ferroviaire régional et corridor TNR Casa–Settat",
+      "url": "https://www.oncf.ma/"
+    },
+    {
+      "operator": "Autoroutes du Maroc (ADM)",
+      "scope": "Autoroutes A3, A31 (Tit Mellil–Berrechid, 27 nov. 2025), A1, A5",
+      "url": "https://www.adm.co.ma/"
+    }
+  ],
+  "limitations": [
+    "Les géométries de transport extraites d'OpenStreetMap reflètent l'état actuel du réseau cartographié par la communauté OSM, et non des géométries historiques millésimées année par année.",
+    "Le filtrage temporel masque automatiquement toute ligne de transport collectif ou autoroute avant sa date d'ouverture officielle vérifiée.",
+    "Les longueurs kilométriques OSM correspondent à la somme des axes/voies cartographiés (incluant parfois les deux sens de circulation séparés) et peuvent différer des linéaires commerciaux officiels.",
+    "Les zones tampons d'accessibilité (400 m, 500 m, 800 m) représentent des distances euclidiennes à vol d'oiseau calculées en projection métrique UTM 29N (EPSG:32629), et non des isochrones piétons réels."
+  ],
+  "layers": {
+    "region": {
+      "file": "data/geographic/boundaries/region.geojson",
+      "feature_count": 1,
+      "geometry_types": [
+        "MultiPolygon"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 29.6,
+      "source": "OpenStreetMap via Overpass API (ODbL)"
+    },
+    "provinces": {
+      "file": "data/geographic/boundaries/provinces.geojson",
+      "feature_count": 9,
+      "geometry_types": [
+        "MultiPolygon",
+        "Polygon"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 85.1,
+      "source": "OpenStreetMap via Overpass API (ODbL)"
+    },
+    "municipalities": {
+      "file": "data/geographic/boundaries/municipalities.geojson",
+      "feature_count": 153,
+      "geometry_types": [
+        "MultiPolygon",
+        "Polygon"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 327.6,
+      "source": "OpenStreetMap via Overpass API (ODbL)"
+    },
+    "tramway_routes": {
+      "file": "data/geographic/transport/tramway_routes.geojson",
+      "feature_count": 4,
+      "geometry_types": [
+        "MultiLineString"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 97.7,
+      "source": "OpenStreetMap via Overpass API (ODbL)"
+    },
+    "tramway_stations": {
+      "file": "data/geographic/transport/tramway_stations.geojson",
+      "feature_count": 109,
+      "geometry_types": [
+        "Point"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 34.0,
+      "source": "OpenStreetMap via Overpass API (ODbL)"
+    },
+    "busway_routes": {
+      "file": "data/geographic/transport/busway_routes.geojson",
+      "feature_count": 2,
+      "geometry_types": [
+        "MultiLineString"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 24.5,
+      "source": "Geofabrik Morocco OSM PBF (ODbL)",
+      "lines": [
+        "BW1",
+        "BW2"
+      ]
+    },
+    "railway_routes": {
+      "file": "data/geographic/transport/railway_routes.geojson",
+      "feature_count": 1,
+      "geometry_types": [
+        "MultiLineString"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 43.4,
+      "source": "Geofabrik Morocco OSM PBF (ODbL)"
+    },
+    "highways": {
+      "file": "data/geographic/transport/highways.geojson",
+      "feature_count": 8,
+      "geometry_types": [
+        "LineString",
+        "MultiLineString"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 32.8,
+      "source": "Geofabrik Morocco OSM PBF (ODbL)",
+      "refs": [
+        "A1",
+        "A101",
+        "A102",
+        "A103",
+        "A3",
+        "A31",
+        "A4",
+        "Autoroute Rabat - Safi الطريق السيار الرباط - آسفي"
+      ]
+    },
+    "major_roads": {
+      "file": "data/geographic/transport/major_roads.geojson",
+      "feature_count": 91,
+      "geometry_types": [
+        "LineString",
+        "MultiLineString"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 177.2,
+      "source": "Geofabrik Morocco OSM PBF (ODbL)"
+    },
+    "railway_stations": {
+      "file": "data/geographic/transport/railway_stations.geojson",
+      "feature_count": 33,
+      "geometry_types": [
+        "Point"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 11.8,
+      "source": "Geofabrik Morocco OSM PBF (ODbL)"
+    },
+    "busway_stations": {
+      "file": "data/geographic/transport/busway_stations.geojson",
+      "feature_count": 78,
+      "geometry_types": [
+        "Point"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 24.6,
+      "source": "Geofabrik Morocco OSM PBF (ODbL)"
+    },
+    "highway_nodes": {
+      "file": "data/geographic/transport/highway_nodes.geojson",
+      "feature_count": 124,
+      "geometry_types": [
+        "Point"
+      ],
+      "crs": "EPSG:4326",
+      "file_size_kb": 41.9,
+      "source": "Geofabrik Morocco OSM PBF (ODbL)"
+    }
+  },
+  "territory_mapping": {
+    "file": "data/geographic/territory_mapping.csv",
+    "mapped_csv_zones": 33,
+    "province_mappable_zones": 20
+  }
+}
