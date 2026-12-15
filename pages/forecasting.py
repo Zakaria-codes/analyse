@@ -37,7 +37,6 @@ from ui.components import (
     section_header,
     source_caption,
 )
-from ui.data_context import load_candidate_dataset
 from ui.layouts import render_standard_page_shell
 
 
@@ -123,12 +122,10 @@ def render_page() -> None:
     )
 
     # ── Panneau de configuration interactif (formulaire explicite pour éviter les recalculs involontaires) ──
-    cand_full = load_candidate_dataset()
-    has_candidate = not cand_full.empty
     catalog_by_id = {item["id"]: item for item in FORECAST_TARGET_CATALOG}
     with st.form("fc_config_form", border=True):
         st.markdown("##### Paramètres de prévision (cliquez sur « Lancer / Actualiser les prévisions » pour recalculer)")
-        c1, c2, c3, c4, c5 = st.columns([2.0, 0.9, 1.3, 0.9, 1.2])
+        c1, c2, c3, c4 = st.columns([2.2, 1.0, 1.5, 1.0])
         with c1:
             target_id = st.selectbox(
                 "Série cible à prévoir",
@@ -162,22 +159,13 @@ def render_page() -> None:
                 index=2,
                 key="fc_horizon_val",
             )
-        with c5:
-            ds_ver = st.selectbox(
-                "Version dataset",
-                options=["original", "candidate"] if has_candidate else ["original"],
-                format_func=lambda v: "Original (production)" if v == "original" else "Candidat reconstruit",
-                index=0,
-                key="fc_ds_ver",
-            )
         st.form_submit_button("Lancer / Actualiser les prévisions", type="primary")
 
-    active_df = cand_full if (ds_ver == "candidate" and has_candidate) else df_full
     target_spec = catalog_by_id[target_id]
 
     with st.spinner("Exécution du pipeline chronologique (Train / Validation / Backtesting / Test intact)..."):
         pipe = _cached_pipeline(
-            active_df,
+            df_full,
             indicator_key=target_spec["indicator_key"],
             segment=target_spec["segment"],
             zone=target_spec["zone"],
@@ -239,7 +227,7 @@ def render_page() -> None:
         rec_pct_series = float(vintage_audit.get("reconstructed_pct", 0.0))
         if rec_pct_series >= 50.0:
             callout_box(
-                f"Projection exploratoire — série à {rec_pct_series:.1f} % reconstruite ({'Candidat' if ds_ver == 'candidate' else 'Original'})",
+                f"Projection exploratoire — série à {rec_pct_series:.1f} % reconstruite",
                 f"{vintage_audit.get('evaluation_regime', '')}. Les métriques de test mesurent l'adéquation sur des "
                 "valeurs mensuelles reconstruites (et non des relevés mensuels directs). La règle de parcimonie privilégie "
                 "les baselines robustes lorsqu'aucun modèle complexe ne démontre de gain net en backtesting.",
@@ -484,7 +472,7 @@ def render_page() -> None:
         best_art = pipe["models"][best_key]
         hp_items = tuple(sorted((k, str(v) if isinstance(v, (list, dict)) else v) for k, v in best_art["hyperparams"].items()))
         sens_df, sens_summary = _cached_sensitivity(
-            active_df,
+            df_full,
             indicator_key=target_spec["indicator_key"],
             segment=target_spec["segment"],
             zone=target_spec["zone"],
