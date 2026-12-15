@@ -14,6 +14,11 @@ import streamlit as st
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_FILE = BASE_DIR / "mobilite_casa_settat_final.csv"
+RECONSTRUCTION_DIR = BASE_DIR / "data" / "reconstruction"
+CANDIDATE_DATA_FILE = RECONSTRUCTION_DIR / "mobilite_casa_settat_candidate.csv"
+RECONSTRUCTION_METADATA_FILE = RECONSTRUCTION_DIR / "reconstruction_metadata.csv"
+RECONSTRUCTION_VALIDATION_FILE = RECONSTRUCTION_DIR / "reconstruction_validation_results.csv"
+RECONSTRUCTION_CHANGELOG_FILE = RECONSTRUCTION_DIR / "reconstruction_change_log.csv"
 
 MODE_NAMES = {
     "Tramway_Casa": "Tramway de Casablanca",
@@ -257,3 +262,32 @@ def get_official_sources_df() -> pd.DataFrame:
         OFFICIAL_SOURCES_RECORDS,
         columns=["Source officielle (Source_Reference)", "Segments couverts", "Période", "Lignes"],
     )
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def load_candidate_dataset() -> pd.DataFrame:
+    """Charge le jeu de données candidat reconstruit (si généré hors-ligne), sans altérer le dataset de production."""
+    if not CANDIDATE_DATA_FILE.exists():
+        return pd.DataFrame()
+    return load_mobility_dataset(str(CANDIDATE_DATA_FILE))
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def load_reconstruction_metadata() -> pd.DataFrame:
+    if not RECONSTRUCTION_METADATA_FILE.exists():
+        return pd.DataFrame()
+    return pd.read_csv(RECONSTRUCTION_METADATA_FILE, low_memory=False)
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def load_reconstruction_validation_results() -> pd.DataFrame:
+    if not RECONSTRUCTION_VALIDATION_FILE.exists():
+        return pd.DataFrame()
+    return pd.read_csv(RECONSTRUCTION_VALIDATION_FILE, low_memory=False)
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def load_reconstruction_change_log() -> pd.DataFrame:
+    if not RECONSTRUCTION_CHANGELOG_FILE.exists():
+        return pd.DataFrame()
+    return pd.read_csv(RECONSTRUCTION_CHANGELOG_FILE, low_memory=False)
