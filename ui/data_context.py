@@ -1,0 +1,259 @@
+"""
+Contexte de données partagé et mis en cache — Mobility Insights Casablanca–Settat.
+
+Préserve intégralement la logique de chargement, les nomenclatures et le fichier CSV
+`mobilite_casa_settat_final.csv` sans aucune modification des valeurs sources.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+DATA_FILE = BASE_DIR / "mobilite_casa_settat_final.csv"
+
+MODE_NAMES = {
+    "Tramway_Casa": "Tramway de Casablanca",
+    "Busway_Casa": "Busway de Casablanca",
+    "TCSP_Casa_Combine": "TCSP Combiné (Tramway + Busway)",
+    "Bus_Casa": "Bus Urbain (M'dina Bus / Casabus)",
+    "Taxi_Casa": "Taxis de Casablanca",
+    "TNR_Casa_Settat": "Train TNR Casa–Settat",
+    "Train_Regional_ONCF": "Train Régional ONCF (Gares)",
+    "Autoroute_A3_A31": "Autoroutes A3–A31",
+    "Trafic_Routier_Postes_Permanents": "Trafic Routier Régional (Postes)",
+    "Train_National_ONCF": "Train National ONCF (Benchmark)",
+    "Autoroutes_National_ADM": "Autoroutes Nationales ADM (Benchmark)",
+    "Parc_Automobile": "Parc Automobile & Immatriculations",
+    "Reseau_Routier_Terrestre": "Réseau Routier Classé",
+    "Securite_Routiere": "Sécurité Routière",
+    "Contexte_Demographique": "Contexte Démographique (RGPH)",
+    "Contexte_Economique_IPC": "Contexte Économique & IPC",
+}
+
+SEGMENT_FAMILIES = {
+    "Tramway_Casa": "Mobilité & Réseaux Régionaux",
+    "Busway_Casa": "Mobilité & Réseaux Régionaux",
+    "TCSP_Casa_Combine": "Mobilité & Réseaux Régionaux",
+    "Bus_Casa": "Mobilité & Réseaux Régionaux",
+    "Taxi_Casa": "Mobilité & Réseaux Régionaux",
+    "TNR_Casa_Settat": "Mobilité & Réseaux Régionaux",
+    "Train_Regional_ONCF": "Mobilité & Réseaux Régionaux",
+    "Autoroute_A3_A31": "Mobilité & Réseaux Régionaux",
+    "Trafic_Routier_Postes_Permanents": "Mobilité & Réseaux Régionaux",
+    "Train_National_ONCF": "Benchmarks Nationaux (Maroc)",
+    "Autoroutes_National_ADM": "Benchmarks Nationaux (Maroc)",
+    "Parc_Automobile": "Parc Auto, Routes & Sécurité",
+    "Reseau_Routier_Terrestre": "Parc Auto, Routes & Sécurité",
+    "Securite_Routiere": "Parc Auto, Routes & Sécurité",
+    "Contexte_Demographique": "Contexte Démo & Économique",
+    "Contexte_Economique_IPC": "Contexte Démo & Économique",
+}
+
+FAMILIES_ORDER = [
+    "Mobilité & Réseaux Régionaux",
+    "Benchmarks Nationaux (Maroc)",
+    "Parc Auto, Routes & Sécurité",
+    "Contexte Démo & Économique",
+]
+
+TRANSPORT_SEGMENTS = {
+    "Tramway_Casa",
+    "Busway_Casa",
+    "TCSP_Casa_Combine",
+    "Bus_Casa",
+    "Taxi_Casa",
+    "TNR_Casa_Settat",
+    "Train_Regional_ONCF",
+    "Autoroute_A3_A31",
+    "Trafic_Routier_Postes_Permanents",
+    "Train_National_ONCF",
+    "Autoroutes_National_ADM",
+}
+
+NATIONAL_BENCHMARK_SEGMENTS = {"Train_National_ONCF", "Autoroutes_National_ADM"}
+
+NATIONAL_ZONES = {
+    "Maroc (National)",
+    "Morocco (National)",
+    "Maroc (Réseau Routier National)",
+}
+
+MODE_TRANSPORT_LABELS = {
+    "tramway": "Tramway",
+    "busway": "Busway (BHNS)",
+    "multimodal_tcsp": "TCSP Multimodal",
+    "bus": "Autobus Urbain",
+    "taxi": "Taxis (Petits & Grands)",
+    "rail": "Ferroviaire (ONCF)",
+    "highway": "Autoroutes",
+    "road_traffic": "Comptages Routiers",
+    "road_vehicles": "Parc Automobile",
+    "road_infrastructure": "Infrastructure Routière",
+    "road_safety": "Sécurité Routière",
+    "demographics": "Démographie (RGPH)",
+    "transport_economy": "Économie & IPC Transport",
+}
+
+STATUS_LABELS = {
+    "Reelle_Officielle": "Réelle officielle",
+    "Calculee_Donnees_Reelles": "Calculée sur données réelles",
+    "Mixte_Reelle_Estimee": "Mixte (bilan réel + désagrégation)",
+    "Interpolee": "Interpolée (intercensitaire / série)",
+    "Estimee_Modele": "Estimée par modèle calibré",
+}
+
+OBS_TYPE_LABELS = {
+    "Observation_Reelle": "Observation réelle directe",
+    "Serie_Mensuelle_Reconstruite": "Série mensuelle reconstruite",
+    "Contexte_Demographique": "Contexte démographique",
+    "Contexte_Economique": "Contexte économique",
+}
+
+INTERNAL_HELPER_COLS = {
+    "Mode",
+    "Famille",
+    "Mode_Transport_Label",
+    "Statut_Label",
+    "Type_Observation_Label",
+    "Est_Benchmark_National",
+}
+
+NUMERIC_COLUMNS = [
+    "Annee",
+    "Mois",
+    "Reseau_Km_Reel",
+    "Usagers_ou_Vehicules_Jour_Estime",
+    "Indice_Frequentation_Base100",
+    "Temps_Trajet_Moyen_Min",
+    "Taux_Saturation_Pct",
+    "Tarif_Moyen_MAD",
+    "Voyageurs_Mois",
+    "Variation_Mensuelle_Pct",
+    "Variation_Annuelle_Pct",
+    "Nombre_Lignes",
+    "Nombre_Stations",
+    "Nombre_Vehicules_Flotte",
+    "Routes_Revetues_Km",
+    "Frequence_Passage_Heure",
+    "Recettes_Transport_MDH",
+    "IPC_Transport_Base2017",
+    "IPC_Carburants_Base2017",
+    "PIB_Regional_MDH",
+    "Taux_Chomage_Pct",
+    "Taux_Activite_Pct",
+    "Population_Totale",
+    "Population_Urbaine",
+    "Taux_Urbanisation_Pct",
+    "Nombre_Menages",
+    "Parc_Automobile_Total",
+    "Immatriculations_Nouvelles",
+    "Nombre_Taxis",
+    "Nombre_Accidents",
+    "Nombre_Deces",
+    "Nombre_Blesses_Graves",
+    "Nombre_Blesses_Legers",
+]
+
+OFFICIAL_SOURCES_RECORDS = [
+    ("HCP RGPH / Archives Démographiques", "Contexte_Demographique", "1960-01 → 2024-12", 2568),
+    ("NARSA / METL / DRET / Archives Historiques", "Parc_Automobile", "1965-01 → 2023-12", 2052),
+    ("MTL / NARSA Bilans Provinciaux", "Securite_Routiere", "2016-01 → 2020-12", 384),
+    ("Casa Transports / RATP Dev Casablanca", "Tramway_Casa, Busway_Casa, TCSP_Casa_Combine", "2012-01 → 2025-12", 252),
+    ("MEE / HCP Annuaires Statistiques", "Reseau_Routier_Terrestre", "2017-01 → 2024-12", 240),
+    ("HCP Base de Données Statistiques (IPC Base 2017)", "Contexte_Economique_IPC", "2017-01 → 2026-08", 232),
+    ("M'dina Bus / Cour des Comptes", "Bus_Casa", "2006-01 → 2018-12", 132),
+    ("Wilaya / Ministère de l'Intérieur / HCP", "Taxi_Casa", "2003-01 → 2014-12", 120),
+    ("MEE/DGR Recensement Circulation Routière & ADM", "Autoroute_A3_A31", "2017-01 → 2025-12", 108),
+    ("ADM Rapports Financiers", "Autoroutes_National_ADM", "2019-01 → 2025-12", 84),
+    ("ONCF / AMMC Rapports annuels", "Train_National_ONCF", "2019-01 → 2025-12", 84),
+    ("ONCF / AMMC Rapports annuels (modèle corridor TNR)", "TNR_Casa_Settat", "2019-01 → 2025-12", 84),
+    ("Gendarmerie Royale / HCP", "Securite_Routiere", "2007-01 → 2013-12", 84),
+    ("MEE/DGR Postes Permanents de Comptage", "Trafic_Routier_Postes_Permanents", "2018-01 → 2024-12", 84),
+    ("RATC / ECI Al Baida / HCP", "Bus_Casa", "1997-01 → 2003-12", 84),
+    ("Casabus Alsa / ECI Al Baida / HCP", "Bus_Casa", "2019-01 → 2022-12", 48),
+    ("M'dina Bus / ECI Al Baida / HCP", "Bus_Casa", "2004-01 → 2009-12", 48),
+    ("ONCF / HCP Annuaire Statistique Régional 2023", "Train_Regional_ONCF", "2023-01 → 2023-12", 36),
+]
+
+
+@st.cache_data(show_spinner=False)
+def load_mobility_dataset(file_path: str | None = None) -> pd.DataFrame:
+    """Charge et enrichit le dataset principal sans altérer aucune valeur observée."""
+    target = Path(file_path) if file_path else DATA_FILE
+    data = pd.read_csv(target, encoding="utf-8-sig", low_memory=False)
+
+    if "Date" in data.columns:
+        raw_dates = data["Date"].astype(str).str.strip()
+        parsed_ym = pd.to_datetime(raw_dates, format="%Y-%m", errors="coerce")
+        if parsed_ym.isna().any():
+            parsed_ym = parsed_ym.fillna(pd.to_datetime(raw_dates, errors="coerce"))
+        data["Date"] = parsed_ym
+
+    for column in NUMERIC_COLUMNS:
+        if column in data.columns:
+            data[column] = pd.to_numeric(data[column], errors="coerce")
+
+    if "Trimestre" in data.columns:
+        trimestre_num = pd.to_numeric(data["Trimestre"], errors="coerce")
+        trimestre_text = data["Trimestre"].astype(str).str.extract(r"([1-4])", expand=False)
+        data["Trimestre"] = trimestre_num.fillna(pd.to_numeric(trimestre_text, errors="coerce"))
+
+    if "Mois" not in data.columns and "Date" in data.columns and data["Date"].notna().any():
+        data["Mois"] = data["Date"].dt.month
+    if "Trimestre" not in data.columns and "Date" in data.columns and data["Date"].notna().any():
+        data["Trimestre"] = data["Date"].dt.quarter
+
+    data["Segment"] = data["Segment"].astype(str).str.strip()
+    data["Zone"] = data["Zone"].astype(str).str.strip()
+    data["Mode"] = data["Segment"].map(MODE_NAMES).fillna(data["Segment"])
+    data["Famille"] = data["Segment"].map(SEGMENT_FAMILIES).fillna("Autres séries")
+
+    if "Mode_Transport" in data.columns:
+        data["Mode_Transport_Label"] = (
+            data["Mode_Transport"].astype(str).str.strip().map(MODE_TRANSPORT_LABELS).fillna(data["Mode_Transport"].astype(str))
+        )
+    else:
+        data["Mode_Transport_Label"] = data["Mode"]
+
+    if "Statut_Donnee" not in data.columns:
+        data["Statut_Donnee"] = "Non renseigné"
+    data["Statut_Label"] = (
+        data["Statut_Donnee"]
+        .fillna("Non renseigné")
+        .astype(str)
+        .str.strip()
+        .map(STATUS_LABELS)
+        .fillna(data["Statut_Donnee"].fillna("Non renseigné").astype(str))
+    )
+
+    if "Type_Observation" not in data.columns:
+        data["Type_Observation"] = "Non renseigné"
+    data["Type_Observation_Label"] = (
+        data["Type_Observation"]
+        .fillna("Non renseigné")
+        .astype(str)
+        .str.strip()
+        .map(OBS_TYPE_LABELS)
+        .fillna(data["Type_Observation"].fillna("Non renseigné").astype(str))
+    )
+
+    if "Source_Reference" not in data.columns:
+        data["Source_Reference"] = "Non renseignée"
+    if "Methode_Estimation" not in data.columns:
+        data["Methode_Estimation"] = "Non renseignée"
+
+    data["Est_Benchmark_National"] = (
+        data["Segment"].isin(NATIONAL_BENCHMARK_SEGMENTS) | data["Zone"].isin(NATIONAL_ZONES)
+    )
+    return data
+
+
+def get_official_sources_df() -> pd.DataFrame:
+    return pd.DataFrame(
+        OFFICIAL_SOURCES_RECORDS,
+        columns=["Source officielle (Source_Reference)", "Segments couverts", "Période", "Lignes"],
+    )
