@@ -1,0 +1,362 @@
+"""
+Moteur d'analyse statistique multivariée — Mobility Insights Casablanca–Settat.
+
+Implémente en NumPy/SciPy exact (sans dépendance Cython vulnérable) :
+  - Analyse en Composantes Principales (ACP / PCA) standardisée par SVD exacte :
+    variance expliquée, variance cumulée, scree plot, loadings, biplot 2D
+  - Construction de matrices territoriales strictement au niveau des 9 provinces/préfectures
+    canoniques (aucun doublon mensuel ni mélange avec l'agrégat régional ou national)
+  - Clustering exploratoire territorial : K-Means++ & Classification Hiérarchique Ascendante (Ward),
+    score de silhouette exact (k = 2..5), profils de clusters et matrice de liaison (dendrogramme).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from scipy.cluster.hierarchy import fcluster, linkage
+from scipy.spatial.distance import pdist, squareform
+
+from src.geo_loader import load_territory_mapping
+from src.indicator_registry import (
+    extract_clean_indicator_frame,
+    get_indicator_spec,
+)
+
+PROVINCIAL_INDICATORS = [
+    "population",
+    "new_registrations",
+    "accidents",
+    "fatalities",
+    "severe_injuries",
+    "network_length",
+]
+
+
+def _standardize(X: np.ndarray) -> np.ndarray:
+    mu = np.mean(X, axis=0)
+    sd = np.std(X, axis=0, ddof=0)
+    sd = np.where(sd > 1e-12, sd, 1.0)
+    return (X - mu) / sd
+
+
+def _kmeans_pp_numpy(X: np.ndarray, k: int, n_init: int = 20, max_iter: int = 100, seed: int = 42) -> np.ndarray:
+    """K-Means++ exact en NumPy pur, reproductible via seed."""
+    rng = np.random.default_rng(seed)
+    n = X.shape[0]
+    best_labels = np.zeros(n, dtype=int)
+    best_inertia = float("inf")
+
+    for _ in range(n_init):
+        # Initialisation K-Means++
+        centers = np.empty((k, X.shape[1]), dtype=float)
+        first_idx = int(rng.integers(0, n))
+        centers[0] = X[first_idx]
+        for c in range(1, k):
+            dists = np.min(np.sum((X[:, None, :] - centers[None, :c, :]) ** 2, axis=2), axis=1)
+            total = float(np.sum(dists))
+            if total <= 1e-15:
+                next_idx = int(rng.integers(0, n))
+            else:
+                probs = dists / total
+                next_idx = int(rng.choice(n, p=probs))
+            centers[c] = X[next_idx]
+
+        labels = np.zeros(n, dtype=int)
+        for _ in range(max_iter):
+            sq_d = np.sum((X[:, None, :] - centers[None, :, :]) ** 2, axis=2)
+            new_labels = np.argmin(sq_d, axis=1)
+            if np.array_equal(new_labels, labels):
+                break
+            labels = new_labels
+            for c in range(k):
+                members = X[labels == c]
+                if len(members) > 0:
+                    centers[c] = np.mean(members, axis=0)
+
+        inertia = float(np.sum((X - centers[labels]) ** 2))
+        if inertia < best_inertia:
+            best_inertia = inertia
+            best_labels = labels.copy()
+
+    return best_labels
+
+
+def _silhouette_score_exact(X: np.ndarray, labels: np.ndarray) -> float:
+    """Calcule le score de silhouette moyen exact (distance euclidienne)."""
+    uniq = np.unique(labels)
+    if len(uniq) < 2 or len(uniq) >= len(X):
+        return 0.0
+    D = squareform(pdist(X, metric="euclidean"))
+    s_vals = np.zeros(len(X), dtype=float)
+    for i in range(len(X)):
+        own = labels == labels[i]
+        own_count = int(np.sum(own)) - 1
+        if own_count <= 0:
+            s_vals[i] = 0.0
+            continue
+        a_i = float(np.sum(D[i, own]) / own_count)
+        b_i = float("inf")
+        for cl in uniq:
+            if cl == labels[i]:
+                continue
+            other = labels == cl
+            b_i = min(b_i, float(np.mean(D[i, other])))
+        denom = max(a_i, b_i)
+        s_vals[i] = (b_i - a_i) / denom if denom > 1e-12 else 0.0
+    return float(np.mean(s_vals))
+
+
+def build_provincial_multivariate_table(
+    df: pd.DataFrame,
+    indicator_keys: list[str] | None = None,
+    reliability_mode: str = "all_observations",
+    year_range: tuple[int, int] | None = None,
+) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Construit une matrice strictement provinciale (les 9 provinces/préfectures de Casablanca–Settat)
+    où chaque ligne représente un territoire canonique unique — jamais de répétition mensuelle
+    ni de mélange avec l'agrégat régional ou les benchmarks nationaux.
+    """
+    keys = indicator_keys or PROVINCIAL_INDICATORS
+    mapping = load_territory_mapping()
+    if mapping.empty:
+        return pd.DataFrame(), ["Table territory_mapping.csv introuvable."]
+
+    valid_provinces = mapping[mapping["geographic_level"] == "Province/Préfecture"][
+        ["territory_id", "canonical_name"]
+    ].drop_duplicates("territory_id")
+
+    base = valid_provinces.copy()
+    used_cols: list[str] = []
+    warnings_list: list[str] = []
+
+    for key in keys:
+        spec = get_indicator_spec(key)
+        clean = extract_clean_indicator_frame(
+            df,
+            indicator_key=key,
+            reliability_mode=reliability_mode,
+            exclude_national=True,
+            exclude_composite=True,
+            exclude_regional_aggregates=True,
+            year_range=year_range,
+        )
+        if clean.empty:
+            continue
+
+        # Exclure les sous-zones de Casablanca et restreindre strictement aux 9 provinces canoniques
+        clean = clean[
+            (clean["geographic_level"] == "Province/Préfecture")
+            & clean["territory_id"].isin(valid_provinces["territory_id"])
+        ].copy()
+        if clean["territory_id"].nunique() < 4:
+            warnings_list.append(
+                f"« {spec.label_fr} » ne couvre que {clean['territory_id'].nunique()} province(s) sur 9 et a été écarté de l'analyse provinciale."
+            )
+            continue
+
+        if spec.valid_aggregation == "last":
+            agg_series = clean.sort_values("_date").groupby("territory_id")["_value"].last()
+        elif spec.valid_aggregation == "sum":
+            per_year = clean.groupby(["territory_id", "Annee"], as_index=False)["_value"].sum()
+            agg_series = per_year.groupby("territory_id")["_value"].mean()
+        else:
+            agg_series = clean.groupby("territory_id")["_value"].mean()
+
+        col_name = spec.label_fr
+        base[col_name] = base["territory_id"].map(agg_series)
+        used_cols.append(col_name)
+
+    if not used_cols:
+        return pd.DataFrame(), warnings_list + ["Aucun indicateur ne couvre suffisamment de provinces avec les filtres actifs."]
+
+    valid_feature_cols = [c for c in used_cols if base[c].notna().sum() >= 6]
+    if len(valid_feature_cols) < 2:
+        return pd.DataFrame(), warnings_list + ["Moins de 2 indicateurs provinciaux comparables sur au moins 6 provinces."]
+
+    result = base[["territory_id", "canonical_name"] + valid_feature_cols].dropna().reset_index(drop=True)
+    if len(result) < 4:
+        warnings_list.append(f"Seulement {len(result)} provinces disposent de valeurs complètes simultanément sur tous les indicateurs sélectionnés.")
+
+    return result, warnings_list
+
+
+def run_pca_analysis(
+    data_df: pd.DataFrame,
+    feature_cols: list[str],
+    label_col: str | None = None,
+    n_components: int | None = None,
+) -> dict[str, Any]:
+    """
+    Exécute une Analyse en Composantes Principales (ACP) standardisée par SVD exacte.
+    Retourne scree data, loadings, scores (biplot) et diagnostics de validité.
+    """
+    if data_df.empty:
+        return {"success": False, "message": "Table d'entrée vide pour l'ACP."}
+
+    present = [c for c in feature_cols if c in data_df.columns]
+    if len(present) < 2:
+        return {"success": False, "message": "L'ACP requiert au moins 2 variables numériques."}
+
+    cols_keep = ([label_col] if (label_col and label_col in data_df.columns) else []) + present
+    work = data_df[cols_keep].copy()
+    for c in present:
+        work[c] = pd.to_numeric(work[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    work = work.dropna(subset=present).reset_index(drop=True)
+
+    active_cols = [c for c in present if not np.isclose(work[c].std(ddof=1), 0.0)]
+    dropped_const = [c for c in present if c not in active_cols]
+    if len(active_cols) < 2:
+        return {"success": False, "message": "Moins de 2 variables non constantes après nettoyage."}
+    if len(work) < 4:
+        return {"success": False, "message": f"Effectif insuffisant pour l'ACP (n = {len(work)} < 4)."}
+
+    X = work[active_cols].to_numpy(dtype=float)
+    X_sc = _standardize(X)
+
+    n_obs = X_sc.shape[0]
+    U, S, Vt = np.linalg.svd(X_sc, full_matrices=False)
+    # Convention de signe déterministe (identique à scikit-learn svd_flip)
+    max_abs_cols = np.argmax(np.abs(U), axis=0)
+    signs = np.sign(U[max_abs_cols, range(U.shape[1])])
+    signs[signs == 0] = 1.0
+    U *= signs
+    Vt *= signs[:, np.newaxis]
+
+    eigenvalues = (S ** 2) / max(1, n_obs - 1)
+    total_var = float(np.sum(eigenvalues))
+    var_ratio_all = (eigenvalues / total_var * 100.0) if total_var > 0 else np.zeros_like(eigenvalues)
+
+    max_comp = min(n_obs, len(active_cols))
+    k = min(n_components, max_comp) if n_components is not None else max_comp
+
+    scores = U[:, :k] * S[:k]
+    components = Vt[:k, :]
+    eig_k = eigenvalues[:k]
+    var_ratio = var_ratio_all[:k]
+    cum_var = np.cumsum(var_ratio)
+
+    pc_names = [f"CP{i + 1}" for i in range(k)]
+    scree_df = pd.DataFrame(
+        {
+            "Composante": pc_names,
+            "Valeur propre": np.round(eig_k, 3),
+            "Variance expliquée (%)": np.round(var_ratio, 2),
+            "Variance cumulée (%)": np.round(cum_var, 2),
+        }
+    )
+
+    loadings_mat = components.T * np.sqrt(eig_k)
+    loadings_df = pd.DataFrame(loadings_mat, index=active_cols, columns=pc_names).round(3)
+    loadings_df.insert(0, "Variable", loadings_df.index)
+    loadings_df = loadings_df.reset_index(drop=True)
+
+    scores_df = pd.DataFrame(scores, columns=pc_names)
+    if label_col and label_col in work.columns:
+        scores_df.insert(0, "Label", work[label_col].astype(str).to_numpy())
+    else:
+        scores_df.insert(0, "Label", [f"Obs {i + 1}" for i in range(n_obs)])
+
+    warnings_list = []
+    if dropped_const:
+        warnings_list.append(f"Variable(s) constante(s) exclue(s) : {', '.join(dropped_const)}.")
+    if n_obs < len(active_cols) * 2:
+        warnings_list.append(
+            f"Ratio observations/variables réduit ({n_obs} observations pour {len(active_cols)} variables) : "
+            "l'ACP doit être interprétée de façon exploratoire."
+        )
+
+    return {
+        "success": True,
+        "n_obs": int(n_obs),
+        "n_features": int(len(active_cols)),
+        "features": active_cols,
+        "scree_df": scree_df,
+        "loadings_df": loadings_df,
+        "scores_df": scores_df,
+        "var_pc1_pc2_pct": round(float(cum_var[min(1, k - 1)]), 2),
+        "warnings": warnings_list,
+    }
+
+
+def run_territorial_clustering(
+    data_df: pd.DataFrame,
+    feature_cols: list[str],
+    label_col: str = "canonical_name",
+    n_clusters: int = 3,
+    method: str = "kmeans",
+) -> dict[str, Any]:
+    """
+    Exécute un clustering exploratoire (K-Means++ ou Hiérarchique Ward) sur des entités
+    territoriales comparables, avec calcul du score de silhouette exact et profils de clusters.
+    """
+    if data_df.empty or label_col not in data_df.columns:
+        return {"success": False, "message": "Données territoriales indisponibles pour le clustering."}
+
+    present = [c for c in feature_cols if c in data_df.columns]
+    work = data_df[[label_col] + present].copy()
+    for c in present:
+        work[c] = pd.to_numeric(work[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    work = work.dropna(subset=present).reset_index(drop=True)
+    active_cols = [c for c in present if not np.isclose(work[c].std(ddof=1), 0.0)]
+
+    n = int(len(work))
+    if n < 4 or len(active_cols) < 2:
+        return {
+            "success": False,
+            "message": f"Clustering non justifié : {n} entité(s) et {len(active_cols)} variable(s) non constante(s) (minimum 4 entités et 2 variables).",
+        }
+
+    k_eff = int(np.clip(n_clusters, 2, n - 1))
+    X_sc = _standardize(work[active_cols].to_numpy(dtype=float))
+
+    sil_rows = []
+    for k_try in range(2, min(6, n)):
+        lbl_try = _kmeans_pp_numpy(X_sc, k=k_try, n_init=20, seed=42)
+        sil = _silhouette_score_exact(X_sc, lbl_try)
+        sil_rows.append({"k": k_try, "Silhouette (K-Means)": round(sil, 3)})
+    sil_df = pd.DataFrame(sil_rows)
+
+    Z = linkage(X_sc, method="ward")
+    if method.lower() == "hierarchical":
+        labels = fcluster(Z, t=k_eff, criterion="maxclust") - 1
+        method_label = "Classification Hiérarchique Ascendante (Ward)"
+    else:
+        labels = _kmeans_pp_numpy(X_sc, k=k_eff, n_init=20, seed=42)
+        method_label = "K-Means++ (standardisé)"
+
+    sil_chosen = _silhouette_score_exact(X_sc, labels) if len(np.unique(labels)) >= 2 else None
+
+    assigned = work.copy()
+    assigned["Cluster"] = [f"Cluster {int(c) + 1}" for c in labels]
+
+    profiles = assigned.groupby("Cluster", as_index=False)[active_cols].mean().round(2)
+    counts = assigned.groupby("Cluster").size().rename("Nb territoires").reset_index()
+    members = (
+        assigned.groupby("Cluster")[label_col]
+        .apply(lambda s: ", ".join(s.astype(str).tolist()))
+        .rename("Territoires")
+        .reset_index()
+    )
+    profiles = counts.merge(members, on="Cluster").merge(profiles, on="Cluster")
+
+    return {
+        "success": True,
+        "method": method.lower(),
+        "method_label_fr": method_label,
+        "n_entities": n,
+        "n_clusters": k_eff,
+        "features": active_cols,
+        "silhouette_score": round(sil_chosen, 3) if sil_chosen is not None else None,
+        "silhouette_scan": sil_df,
+        "assigned_df": assigned,
+        "cluster_profiles": profiles,
+        "linkage_matrix": Z,
+        "entity_labels": work[label_col].astype(str).tolist(),
+        "warnings": [
+            "Clustering exploratoire descriptif sur un nombre restreint de provinces : les groupes reflètent des proximités statistiques et ne constituent pas un zonage administratif officiel."
+        ],
+    }

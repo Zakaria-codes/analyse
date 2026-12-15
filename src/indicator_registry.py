@@ -1,0 +1,582 @@
+"""
+Registre centralisé des indicateurs statistiques — Mobility Insights Casablanca–Settat.
+
+Définit rigoureusement pour chaque variable exploitable du dataset :
+  - Libellé français, description, unité de mesure et échelle statistique
+  - Classification Stock / Flux / Taux / Indice et méthode d'agrégation valide
+  - Segments natifs (empêche le double comptage des variables macro diffusées)
+  - Granularités géographique et temporelle
+  - Variables mécaniquement dépendantes (à signaler/exclure des corrélations naïves)
+  - Fiabilité des sources et limites statistiques documentées.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from src.geo_loader import load_territory_mapping
+
+# Segments composites / benchmarks nationaux exclus par défaut des agrégats régionaux
+COMPOSITE_SEGMENTS = frozenset({"TCSP_Casa_Combine"})
+NATIONAL_BENCHMARK_SEGMENTS = frozenset({"Train_National_ONCF", "Autoroutes_National_ADM"})
+NATIONAL_ZONES = frozenset(
+    {
+        "Maroc (National)",
+        "Morocco (National)",
+        "Maroc (Réseau Routier National)",
+    }
+)
+REGIONAL_AGGREGATE_ZONES = frozenset(
+    {
+        "Casablanca-Settat",
+        "Region Casablanca-Settat",
+        "Grand Casablanca",
+        "Wilaya Grand Casablanca",
+        "Casablanca - Médiouna - Nouaceur",
+    }
+)
+
+RELIABILITY_MODES: dict[str, dict[str, Any]] = {
+    "official_only": {
+        "label_fr": "1. Officielles & calculées sur réel uniquement",
+        "short_label": "Officielles uniquement",
+        "statuses": ("Reelle_Officielle", "Calculee_Donnees_Reelles"),
+        "description": "Observations directes officielles (RGPH, IPC HCP, comptages directs) et indicateurs calculés sur données réelles.",
+    },
+    "official_and_mixed": {
+        "label_fr": "2. Officielles + Mixtes (bilans officiels désagrégés)",
+        "short_label": "Officielles + Mixtes",
+        "statuses": ("Reelle_Officielle", "Calculee_Donnees_Reelles", "Mixte_Reelle_Estimee"),
+        "description": "Ajoute les séries mensuelles reconstruites conservant strictement les totaux annuels officiels.",
+    },
+    "all_observations": {
+        "label_fr": "3. Toutes les observations (incluant interpolées & estimées)",
+        "short_label": "Toutes observations",
+        "statuses": (
+            "Reelle_Officielle",
+            "Calculee_Donnees_Reelles",
+            "Mixte_Reelle_Estimee",
+            "Interpolee",
+            "Estimee_Modele",
+        ),
+        "description": "Base complète incluant les interpolations intercensitaires PCHIP et les estimations par modèle calibré.",
+    },
+}
+
+STATUS_FR_LABELS: dict[str, str] = {
+    "Reelle_Officielle": "Réelle officielle",
+    "Calculee_Donnees_Reelles": "Calculée sur données réelles",
+    "Mixte_Reelle_Estimee": "Mixte (bilan réel + désagrégation)",
+    "Interpolee": "Interpolée (intercensitaire / série)",
+    "Estimee_Modele": "Estimée par modèle calibré",
+}
+
+TRANSPORT_FLOW_SEGMENTS = (
+    "Tramway_Casa",
+    "Busway_Casa",
+    "Bus_Casa",
+    "TNR_Casa_Settat",
+    "Train_Regional_ONCF",
+    "Autoroute_A3_A31",
+    "Trafic_Routier_Postes_Permanents",
+)
+
+PUBLIC_TRANSIT_SEGMENTS = (
+    "Tramway_Casa",
+    "Busway_Casa",
+    "Bus_Casa",
+    "TNR_Casa_Settat",
+    "Train_Regional_ONCF",
+)
+
+
+@dataclass(frozen=True)
+class IndicatorSpec:
+    key: str
+    column: str
+    label_fr: str
+    description_fr: str
+    unit: str
+    stock_or_flow: str  # "flux" | "stock" | "taux" | "indice"
+    valid_aggregation: str  # "sum" | "mean" | "last"
+    geographic_granularity: str
+    temporal_granularity: str
+    native_segments: tuple[str, ...]
+    exclude_preopening_zeros: bool
+    source_reliability: str
+    statistical_limitations: str
+    mechanically_linked: tuple[str, ...] = ()
+    allow_cross_mode_sum: bool = False
+    is_heterogeneous_unit: bool = False
+
+
+INDICATOR_REGISTRY: dict[str, IndicatorSpec] = {
+    "daily_flow": IndicatorSpec(
+        key="daily_flow",
+        column="Usagers_ou_Vehicules_Jour_Estime",
+        label_fr="Flux journalier (usagers ou véhicules / jour)",
+        description_fr="Fréquentation journalière moyenne estimée : voyageurs/j (TC) ou véhicules/j TMJA (axes routiers).",
+        unit="usagers ou véh./j",
+        stock_or_flow="flux",
+        valid_aggregation="mean",
+        geographic_granularity="Réseau urbain / Corridor / Région",
+        temporal_granularity="Mensuelle",
+        native_segments=TRANSPORT_FLOW_SEGMENTS,
+        exclude_preopening_zeros=True,
+        source_reliability="Mixte majoritaire (bilans annuels officiels + désagrégation saisonnière empirique) ; TNR et Busway estimés.",
+        statistical_limitations="Unités hétérogènes (voyageurs vs véhicules) : ne jamais sommer entre TC et routes ; saisonnalité mensuelle en grande partie reconstruite.",
+        mechanically_linked=("Voyageurs_Mois", "Indice_Frequentation_Base100", "Taux_Saturation_Pct"),
+        allow_cross_mode_sum=False,
+        is_heterogeneous_unit=True,
+    ),
+    "monthly_passengers": IndicatorSpec(
+        key="monthly_passengers",
+        column="Voyageurs_Mois",
+        label_fr="Voyageurs mensuels (transports collectifs)",
+        description_fr="Nombre mensuel de voyageurs transportés sur les réseaux collectifs urbains et ferroviaires.",
+        unit="voyageurs/mois",
+        stock_or_flow="flux",
+        valid_aggregation="sum",
+        geographic_granularity="Ville / Corridor / Province ONCF",
+        temporal_granularity="Mensuelle",
+        native_segments=PUBLIC_TRANSIT_SEGMENTS,
+        exclude_preopening_zeros=True,
+        source_reliability="Mixte sur Tramway/Bus (totaux annuels officiels conservés), Estimée sur TNR et Busway.",
+        statistical_limitations="Exclure impérativement TCSP_Casa_Combine et Train_National_ONCF pour éviter tout double comptage.",
+        mechanically_linked=("Usagers_ou_Vehicules_Jour_Estime", "Indice_Frequentation_Base100", "Taux_Saturation_Pct"),
+        allow_cross_mode_sum=True,
+    ),
+    "ridership_index": IndicatorSpec(
+        key="ridership_index",
+        column="Indice_Frequentation_Base100",
+        label_fr="Indice de fréquentation (Base 100)",
+        description_fr="Indice normalisé en base 100 permettant de comparer les dynamiques relatives entre modes aux unités différentes.",
+        unit="Base 100",
+        stock_or_flow="indice",
+        valid_aggregation="mean",
+        geographic_granularity="Réseau / Corridor / Région",
+        temporal_granularity="Mensuelle",
+        native_segments=TRANSPORT_FLOW_SEGMENTS,
+        exclude_preopening_zeros=True,
+        source_reliability="Dérivé des séries de flux mensuels (officielles, mixtes ou modélisées selon le segment).",
+        statistical_limitations="Un indice Base 100 ne s'additionne jamais ; la période de référence diffère selon la date d'ouverture du réseau.",
+        mechanically_linked=("Usagers_ou_Vehicules_Jour_Estime", "Voyageurs_Mois"),
+    ),
+    "saturation_rate": IndicatorSpec(
+        key="saturation_rate",
+        column="Taux_Saturation_Pct",
+        label_fr="Taux de saturation (%)",
+        description_fr="Rapport entre la charge d'exploitation et la capacité nominale du réseau ou du corridor.",
+        unit="%",
+        stock_or_flow="taux",
+        valid_aggregation="mean",
+        geographic_granularity="Ville (Casablanca) / Corridor Casa–Berrechid–Settat",
+        temporal_granularity="Mensuelle",
+        native_segments=("Tramway_Casa", "Busway_Casa", "TNR_Casa_Settat", "Autoroute_A3_A31"),
+        exclude_preopening_zeros=True,
+        source_reliability="Mixte sur Tramway/A3–A31, Estimée sur TNR/Busway ; 1 valeur manquante (Tramway 2012-12).",
+        statistical_limitations="Corrélation mécanique partielle avec les volumes journaliers à capacité constante ; ne jamais sommer.",
+        mechanically_linked=("Usagers_ou_Vehicules_Jour_Estime", "Voyageurs_Mois"),
+    ),
+    "travel_time": IndicatorSpec(
+        key="travel_time",
+        column="Temps_Trajet_Moyen_Min",
+        label_fr="Temps moyen de trajet (min)",
+        description_fr="Durée moyenne d'un trajet de référence sur le réseau ou le corridor.",
+        unit="minutes",
+        stock_or_flow="taux",
+        valid_aggregation="mean",
+        geographic_granularity="Ville (Casablanca) / Corridor Casa–Berrechid–Settat",
+        temporal_granularity="Mensuelle",
+        native_segments=("Tramway_Casa", "Busway_Casa", "TNR_Casa_Settat", "Autoroute_A3_A31"),
+        exclude_preopening_zeros=True,
+        source_reliability="Seul le corridor Autoroute_A3_A31 présente une variabilité mensuelle (35 valeurs distinctes).",
+        statistical_limitations="Quasi-constant (1 valeur unique) sur Tramway (26,67 min), Busway (24,0 min) et TNR (53,0 min) : variance nulle hors A3–A31.",
+    ),
+    "average_fare": IndicatorSpec(
+        key="average_fare",
+        column="Tarif_Moyen_MAD",
+        label_fr="Tarif moyen (MAD)",
+        description_fr="Tarif unitaire moyen ou coût péage/ticket de référence en dirhams marocains.",
+        unit="MAD",
+        stock_or_flow="taux",
+        valid_aggregation="mean",
+        geographic_granularity="Réseau / Corridor",
+        temporal_granularity="Mensuelle (paliers tarifaires)",
+        native_segments=("Tramway_Casa", "Busway_Casa", "Bus_Casa", "TNR_Casa_Settat", "Autoroute_A3_A31"),
+        exclude_preopening_zeros=True,
+        source_reliability="Tarifs officiels opérateurs (paliers discrets : 1 à 2 valeurs uniques par réseau).",
+        statistical_limitations="Variable par paliers à très faible cardinalité : corrélation linéaire fragile sans contrôle des changements structurels.",
+    ),
+    "network_length": IndicatorSpec(
+        key="network_length",
+        column="Reseau_Km_Reel",
+        label_fr="Linéaire d'infrastructure (km)",
+        description_fr="Longueur exploitée du réseau de transport ou du réseau routier classé.",
+        unit="km",
+        stock_or_flow="stock",
+        valid_aggregation="last",
+        geographic_granularity="Réseau / Province / Région",
+        temporal_granularity="Mensuelle (stock par paliers)",
+        native_segments=("Tramway_Casa", "Busway_Casa", "Bus_Casa", "TNR_Casa_Settat", "Autoroute_A3_A31", "Reseau_Routier_Terrestre"),
+        exclude_preopening_zeros=True,
+        source_reliability="Officielle / Mixte (paliers lors des extensions T1–T4, BW1–BW2, A31).",
+        statistical_limitations="Variable de STOCK : ne jamais sommer entre mois ; ne pas mélanger linéaire routier classé et linéaire tramway.",
+    ),
+    "fleet_size": IndicatorSpec(
+        key="fleet_size",
+        column="Nombre_Vehicules_Flotte",
+        label_fr="Flotte en exploitation (véhicules / rames / taxis)",
+        description_fr="Nombre d'unités de matériel roulant en exploitation.",
+        unit="unités",
+        stock_or_flow="stock",
+        valid_aggregation="last",
+        geographic_granularity="Ville / Grand Casablanca",
+        temporal_granularity="Mensuelle (stock)",
+        native_segments=("Tramway_Casa", "Busway_Casa", "Bus_Casa", "Taxi_Casa"),
+        exclude_preopening_zeros=True,
+        source_reliability="Officielle / Mixte (Casa Transports, Cour des Comptes, Wilaya).",
+        statistical_limitations="Variable de STOCK aux unités hétérogènes (rames de tramway vs bus vs taxis) : analyser par mode séparément.",
+        mechanically_linked=("Nombre_Taxis",),
+        is_heterogeneous_unit=True,
+    ),
+    "frequency": IndicatorSpec(
+        key="frequency",
+        column="Frequence_Passage_Heure",
+        label_fr="Fréquence de passage (véh. ou trains / heure)",
+        description_fr="Cadencement horaire moyen offert sur le réseau en heure de pointe / exploitation.",
+        unit="passages/h",
+        stock_or_flow="taux",
+        valid_aggregation="mean",
+        geographic_granularity="Réseau / Corridor",
+        temporal_granularity="Mensuelle (paliers d'offre)",
+        native_segments=("Tramway_Casa", "Busway_Casa", "TNR_Casa_Settat"),
+        exclude_preopening_zeros=True,
+        source_reliability="Données d'offre opérateurs (Casa Transports, ONCF).",
+        statistical_limitations="Évolue par paliers lors des changements de grille horaire ou d'acquisition de rames.",
+    ),
+    "revenue_mdh": IndicatorSpec(
+        key="revenue_mdh",
+        column="Recettes_Transport_MDH",
+        label_fr="Recettes de transport (MDH)",
+        description_fr="Chiffre d'affaires / recettes d'exploitation publiées en millions de dirhams.",
+        unit="MDH",
+        stock_or_flow="flux",
+        valid_aggregation="mean",
+        geographic_granularity="Réseau / National (ONCF, ADM)",
+        temporal_granularity="Annuelle répétée mensuellement",
+        native_segments=("Tramway_Casa", "Bus_Casa", "Train_National_ONCF", "Autoroutes_National_ADM"),
+        exclude_preopening_zeros=True,
+        source_reliability="Bilans financiers officiels (ONCF/AMMC, ADM, Cour des Comptes), répétés en paliers annuels.",
+        statistical_limitations="Série en paliers annuels (6–7 valeurs uniques sur ONCF/ADM, 1 valeur sur Tramway/Bus) : ne pas sommer sur 12 mois.",
+    ),
+    "ipc_transport": IndicatorSpec(
+        key="ipc_transport",
+        column="IPC_Transport_Base2017",
+        label_fr="IPC Transport (Base 100 = 2017)",
+        description_fr="Indice officiel des Prix à la Consommation — division Transport (HCP).",
+        unit="Base 2017",
+        stock_or_flow="indice",
+        valid_aggregation="mean",
+        geographic_granularity="Ville (Casablanca, Settat)",
+        temporal_granularity="Mensuelle (2017-01 à 2026-08)",
+        native_segments=("Contexte_Economique_IPC",),
+        exclude_preopening_zeros=False,
+        source_reliability="100 % Réelle officielle (HCP Base de Données Statistiques, 232 obs.).",
+        statistical_limitations="Diffusée (broadcast) sur d'autres segments dans le CSV brut : toujours extraire depuis Contexte_Economique_IPC.",
+        mechanically_linked=("IPC_Carburants_Base2017",),
+    ),
+    "ipc_fuel": IndicatorSpec(
+        key="ipc_fuel",
+        column="IPC_Carburants_Base2017",
+        label_fr="IPC Carburants (Base 100 = 2017)",
+        description_fr="Indice officiel des Prix à la Consommation — Carburants et lubrifiants (HCP).",
+        unit="Base 2017",
+        stock_or_flow="indice",
+        valid_aggregation="mean",
+        geographic_granularity="Ville (Casablanca, Settat)",
+        temporal_granularity="Mensuelle (2017-01 à 2026-08)",
+        native_segments=("Contexte_Economique_IPC",),
+        exclude_preopening_zeros=False,
+        source_reliability="100 % Réelle officielle (HCP, 232 obs.).",
+        statistical_limitations="Composante majeure de l'IPC Transport (forte colinéarité mécanique avec IPC_Transport_Base2017).",
+        mechanically_linked=("IPC_Transport_Base2017",),
+    ),
+    "unemployment_rate": IndicatorSpec(
+        key="unemployment_rate",
+        column="Taux_Chomage_Pct",
+        label_fr="Taux de chômage régional (%)",
+        description_fr="Taux de chômage régional Casablanca–Settat (HCP).",
+        unit="%",
+        stock_or_flow="taux",
+        valid_aggregation="mean",
+        geographic_granularity="Région / Ville (rattaché IPC)",
+        temporal_granularity="Annuelle/trimestrielle répétée mensuellement",
+        native_segments=("Contexte_Economique_IPC",),
+        exclude_preopening_zeros=False,
+        source_reliability="Indicateur macro HCP diffusé sur plusieurs segments ; lire uniquement depuis le segment natif.",
+        statistical_limitations="Valeurs répétées par année/période : faible nombre de degrés de liberté effectifs.",
+        mechanically_linked=("Taux_Activite_Pct",),
+    ),
+    "activity_rate": IndicatorSpec(
+        key="activity_rate",
+        column="Taux_Activite_Pct",
+        label_fr="Taux d'activité régional (%)",
+        description_fr="Taux d'activité de la population en âge de travailler (HCP).",
+        unit="%",
+        stock_or_flow="taux",
+        valid_aggregation="mean",
+        geographic_granularity="Région / Ville (rattaché IPC)",
+        temporal_granularity="Annuelle répétée mensuellement",
+        native_segments=("Contexte_Economique_IPC",),
+        exclude_preopening_zeros=False,
+        source_reliability="Indicateur macro HCP ; lire exclusivement sur son segment natif.",
+        statistical_limitations="Valeurs répétées mensuellement ; ne jamais agréger sur l'ensemble des segments du CSV.",
+        mechanically_linked=("Taux_Chomage_Pct",),
+    ),
+    "gdp_share_pct": IndicatorSpec(
+        key="gdp_share_pct",
+        column="PIB_Regional_MDH",
+        label_fr="Part du PIB régional dans le PIB national (%)",
+        description_fr="Poids économique de la région Casablanca–Settat dans le PIB national (colonne CSV nommée PIB_Regional_MDH, valeurs 31,3–32,3 %).",
+        unit="% du PIB national",
+        stock_or_flow="taux",
+        valid_aggregation="mean",
+        geographic_granularity="Région Casablanca–Settat",
+        temporal_granularity="Annuelle répétée mensuellement",
+        native_segments=("Contexte_Economique_IPC",),
+        exclude_preopening_zeros=False,
+        source_reliability="Comptes régionaux HCP (paliers annuels).",
+        statistical_limitations="Anomalie de nommage détectée lors de l'audit : l'unité réelle est un pourcentage (31,3–32,3 %), pas des MDH. Très faible variance.",
+    ),
+    "population": IndicatorSpec(
+        key="population",
+        column="Population_Totale",
+        label_fr="Population totale (RGPH)",
+        description_fr="Effectif de population par préfecture/province (recensements RGPH 1960–2024 et interpolations PCHIP).",
+        unit="habitants",
+        stock_or_flow="stock",
+        valid_aggregation="last",
+        geographic_granularity="Préfecture / Province / Grand Casablanca",
+        temporal_granularity="Mensuelle (98,8 % interpolée PCHIP entre 5 recensements)",
+        native_segments=("Contexte_Demographique",),
+        exclude_preopening_zeros=False,
+        source_reliability="30 points de recensement officiels RGPH + 2 538 interpolations PCHIP.",
+        statistical_limitations="Variable de STOCK hautement autocorrélée et interpolée : risque élevé de corrélation fallacieuse avec toute série tendancielle.",
+        mechanically_linked=("Population_Urbaine", "Nombre_Menages", "Taux_Urbanisation_Pct"),
+    ),
+    "urbanization_rate": IndicatorSpec(
+        key="urbanization_rate",
+        column="Taux_Urbanisation_Pct",
+        label_fr="Taux d'urbanisation (%)",
+        description_fr="Part de la population urbaine (Grand Casablanca, 1960–2004).",
+        unit="%",
+        stock_or_flow="taux",
+        valid_aggregation="mean",
+        geographic_granularity="Grand Casablanca",
+        temporal_granularity="Mensuelle (interpolée intercensitaire)",
+        native_segments=("Contexte_Demographique",),
+        exclude_preopening_zeros=False,
+        source_reliability="RGPH HCP + interpolation intercensitaire PCHIP.",
+        statistical_limitations="Disponible uniquement sur Grand Casablanca (540 obs., 93,45–95,80 %) : série monotone quasi-déterministe.",
+        mechanically_linked=("Population_Totale", "Population_Urbaine"),
+    ),
+    "vehicle_stock": IndicatorSpec(
+        key="vehicle_stock",
+        column="Parc_Automobile_Total",
+        label_fr="Parc automobile en circulation (stock)",
+        description_fr="Stock total de véhicules immatriculés en circulation (Casablanca, Mohammedia, Grand Casa, Maroc).",
+        unit="véhicules",
+        stock_or_flow="stock",
+        valid_aggregation="last",
+        geographic_granularity="Province / Grand Casablanca / National",
+        temporal_granularity="Paliers pluri-annuels (3 à 6 valeurs uniques par zone)",
+        native_segments=("Parc_Automobile",),
+        exclude_preopening_zeros=False,
+        source_reliability="Mixte NARSA/METL/DRET (paliers historiques avec lacunes).",
+        statistical_limitations="Variable de STOCK en paliers : ne jamais sommer entre mois ; préférer Immatriculations_Nouvelles pour l'analyse mensuelle.",
+    ),
+    "new_registrations": IndicatorSpec(
+        key="new_registrations",
+        column="Immatriculations_Nouvelles",
+        label_fr="Nouvelles immatriculations mensuelles",
+        description_fr="Flux mensuel de véhicules nouvellement immatriculés par province/préfecture.",
+        unit="véhicules/mois",
+        stock_or_flow="flux",
+        valid_aggregation="sum",
+        geographic_granularity="Province / Préfecture / Sous-zones Casablanca",
+        temporal_granularity="Mensuelle (jusqu'à 240 mois continus)",
+        native_segments=("Parc_Automobile",),
+        exclude_preopening_zeros=False,
+        source_reliability="Mixte (totaux annuels officiels NARSA/METL + désagrégation mensuelle).",
+        statistical_limitations="Ne jamais sommer Casablanca-Settat avec les provinces individuelles ni doubler Casablanca avec ses 4 sous-zones.",
+    ),
+    "accidents": IndicatorSpec(
+        key="accidents",
+        column="Nombre_Accidents",
+        label_fr="Accidents corporels de la route",
+        description_fr="Nombre mensuel d'accidents corporels enregistrés par territoire.",
+        unit="accidents/mois",
+        stock_or_flow="flux",
+        valid_aggregation="sum",
+        geographic_granularity="Province / Préfecture / Région",
+        temporal_granularity="Mensuelle (2007–2013 & 2016–2020, lacune 2014–2015)",
+        native_segments=("Securite_Routiere",),
+        exclude_preopening_zeros=False,
+        source_reliability="Réelle officielle (36 obs.) + Mixte NARSA/MTL (384 obs.) + Interpolée (48 obs.).",
+        statistical_limitations="Valeurs décimales issues de désagrégations mensuelles ; rupture 2014–2015 et changement de nomenclature territoriale.",
+        mechanically_linked=("Nombre_Deces", "Nombre_Blesses_Graves", "Nombre_Blesses_Legers"),
+    ),
+    "fatalities": IndicatorSpec(
+        key="fatalities",
+        column="Nombre_Deces",
+        label_fr="Décès routiers",
+        description_fr="Nombre mensuel de personnes tuées dans des accidents de la route.",
+        unit="décès/mois",
+        stock_or_flow="flux",
+        valid_aggregation="sum",
+        geographic_granularity="Province / Préfecture / Région",
+        temporal_granularity="Mensuelle (2007–2013 & 2016–2020)",
+        native_segments=("Securite_Routiere",),
+        exclude_preopening_zeros=False,
+        source_reliability="NARSA / MTL / Gendarmerie Royale / HCP.",
+        statistical_limitations="Mêmes limites de lacunes temporelles (2014–2015) et de désagrégation que Nombre_Accidents.",
+        mechanically_linked=("Nombre_Accidents", "Nombre_Blesses_Graves", "Nombre_Blesses_Legers"),
+    ),
+    "severe_injuries": IndicatorSpec(
+        key="severe_injuries",
+        column="Nombre_Blesses_Graves",
+        label_fr="Blessés graves routiers",
+        description_fr="Nombre mensuel de blessés graves dans les accidents corporels.",
+        unit="blessés graves/mois",
+        stock_or_flow="flux",
+        valid_aggregation="sum",
+        geographic_granularity="Province / Préfecture / Région",
+        temporal_granularity="Mensuelle (2016–2020 principalement)",
+        native_segments=("Securite_Routiere",),
+        exclude_preopening_zeros=False,
+        source_reliability="MTL / NARSA Bilans Provinciaux.",
+        statistical_limitations="Non renseigné sur une partie de la période historique 2007–2013.",
+        mechanically_linked=("Nombre_Accidents", "Nombre_Deces", "Nombre_Blesses_Legers"),
+    ),
+}
+
+INDICATOR_BY_COLUMN: dict[str, IndicatorSpec] = {
+    spec.column: spec for spec in INDICATOR_REGISTRY.values()
+}
+
+
+def get_indicator_spec(key_or_column: str) -> IndicatorSpec:
+    if key_or_column in INDICATOR_REGISTRY:
+        return INDICATOR_REGISTRY[key_or_column]
+    if key_or_column in INDICATOR_BY_COLUMN:
+        return INDICATOR_BY_COLUMN[key_or_column]
+    raise KeyError(f"Indicateur inconnu dans le registre : '{key_or_column}'")
+
+
+def registry_as_dataframe() -> pd.DataFrame:
+    rows = []
+    for spec in INDICATOR_REGISTRY.values():
+        rows.append(
+            {
+                "Indicateur": spec.label_fr,
+                "Colonne CSV": spec.column,
+                "Unité": spec.unit,
+                "Nature": spec.stock_or_flow.capitalize(),
+                "Agrégation valide": spec.valid_aggregation,
+                "Granularité géographique": spec.geographic_granularity,
+                "Granularité temporelle": spec.temporal_granularity,
+                "Segments natifs": ", ".join(spec.native_segments),
+                "Fiabilité": spec.source_reliability,
+                "Limites statistiques": spec.statistical_limitations,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def extract_clean_indicator_frame(
+    df: pd.DataFrame,
+    indicator_key: str,
+    reliability_mode: str = "all_observations",
+    exclude_national: bool = True,
+    exclude_composite: bool = True,
+    exclude_regional_aggregates: bool = False,
+    segments: list[str] | None = None,
+    zones: list[str] | None = None,
+    year_range: tuple[int, int] | None = None,
+    months: list[int] | None = None,
+) -> pd.DataFrame:
+    """
+    Extrait une vue propre et scientifiquement cohérente pour un indicateur donné :
+      - Filtre strictement sur les segments natifs (évite les colonnes macro diffusées)
+      - Exclut les benchmarks nationaux et segments composites (anti-double comptage)
+      - Applique le mode de fiabilité choisi (1, 2 ou 3)
+      - Exclut les zéros pré-ouverture lorsque applicable sans jamais imputer NaN -> 0
+      - Attache la colonne `territory_id` canonique via territory_mapping.csv.
+    """
+    spec = get_indicator_spec(indicator_key)
+    if spec.column not in df.columns:
+        return pd.DataFrame()
+
+    work = df.copy()
+    work["Segment"] = work["Segment"].astype(str).str.strip()
+    work["Zone"] = work["Zone"].astype(str).str.strip()
+    work["Statut_Donnee"] = work["Statut_Donnee"].fillna("Non renseigné").astype(str).str.strip()
+
+    # Restriction aux segments natifs (empêche la lecture des colonnes macro broadcastées)
+    work = work[work["Segment"].isin(spec.native_segments)]
+
+    if exclude_composite:
+        work = work[~work["Segment"].isin(COMPOSITE_SEGMENTS)]
+    if exclude_national:
+        work = work[~work["Segment"].isin(NATIONAL_BENCHMARK_SEGMENTS) & ~work["Zone"].isin(NATIONAL_ZONES)]
+    if exclude_regional_aggregates:
+        work = work[~work["Zone"].isin(REGIONAL_AGGREGATE_ZONES)]
+
+    # Filtrage par mode de fiabilité
+    allowed_statuses = RELIABILITY_MODES.get(reliability_mode, RELIABILITY_MODES["all_observations"])["statuses"]
+    work = work[work["Statut_Donnee"].isin(allowed_statuses)]
+
+    if segments:
+        work = work[work["Segment"].isin(segments)]
+    if zones:
+        work = work[work["Zone"].isin(zones)]
+    if year_range is not None and "Annee" in work.columns:
+        work = work[pd.to_numeric(work["Annee"], errors="coerce").between(year_range[0], year_range[1])]
+    if months and "Mois" in work.columns:
+        work = work[pd.to_numeric(work["Mois"], errors="coerce").isin(months)]
+
+    # Conversion numérique sécurisée (sans remplacer NaN par 0)
+    work["_value"] = pd.to_numeric(work[spec.column], errors="coerce")
+    work["_value"] = work["_value"].replace([np.inf, -np.inf], np.nan)
+    work = work[work["_value"].notna()].copy()
+
+    if spec.exclude_preopening_zeros:
+        work = work[work["_value"] > 0].copy()
+
+    # Date normalisée
+    if "Date" in work.columns:
+        if not pd.api.types.is_datetime64_any_dtype(work["Date"]):
+            work["_date"] = pd.to_datetime(work["Date"].astype(str).str.strip(), format="%Y-%m", errors="coerce")
+            if work["_date"].isna().any():
+                work["_date"] = work["_date"].fillna(pd.to_datetime(work["Date"], errors="coerce"))
+        else:
+            work["_date"] = work["Date"]
+    else:
+        work["_date"] = pd.NaT
+
+    # Territoire canonique (réutilise territory_mapping.csv de la Section 09)
+    mapping = load_territory_mapping()
+    if not mapping.empty:
+        m_sub = mapping[["csv_zone", "territory_id", "canonical_name", "geographic_level"]].drop_duplicates("csv_zone")
+        work = work.merge(m_sub, left_on="Zone", right_on="csv_zone", how="left").drop(columns=["csv_zone"])
+    else:
+        work["territory_id"] = work["Zone"].str.lower()
+        work["canonical_name"] = work["Zone"]
+        work["geographic_level"] = "Non classé"
+
+    return work.sort_values(["_date", "Segment", "Zone"]).reset_index(drop=True)
