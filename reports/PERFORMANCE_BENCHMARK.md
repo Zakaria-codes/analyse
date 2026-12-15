@@ -1,31 +1,37 @@
-# Benchmark de Performance — Mobility Insights Casablanca–Settat
+# Benchmark de Performance & Empreinte Cloud — Mobility Insights v1.1.0
 
-> Mesures réelles relevées sur le poste de travail local (Python 3.12.10, Windows 11, dataset `mobilite_casa_settat_final.csv` de 6 724 lignes × 48 colonnes).
+> **Mesures réelles exécutées le 2026-12-15** sur le jeu de données unique consolidé `mobilite_casa_settat_final.csv` (`6 724 × 48`, v1.1.0, Python 3.12.10, Windows 11 local). Aucune valeur estimée ou fabriquée.
 
-## 1. Temps d'exécution backend mesurés
+---
 
-| Opération mesurée | Temps mesuré | Stratégie d'optimisation active |
-| --- | --- | --- |
-| Chargement CSV complet (`6 724 × 48`) | **14,7 ms** | `@st.cache_data` partagé en `st.session_state` |
-| Chargement des 12 couches GeoJSON SIG | **394,9 ms** | `@st.cache_data` local (zéro appel Overpass/OSM au runtime) |
-| Audit statistique complet (48 colonnes × 16 segments) | **158,4 ms** | `@st.cache_data` par dataset |
-| Pipeline prédictif complet — `IPC Transport` (10 modèles, $n=116$, 4 folds backtest) | **2 988 ms** | `@st.cache_data` + `st.form` explicite |
-| Pipeline prédictif complet — `Tramway` (10 modèles, $n=157$, 4 folds backtest) | **2 347 ms** | `@st.cache_data(max_entries=12)` + `st.form` explicite |
-| Empreinte mémoire heap Python (CSV + 12 couches SIG + Audit + Pipeline 10 modèles) | **10,1 Mo** (pic **20,1 Mo**) | Compatible Streamlit Community Cloud (plafond 1 Go) |
-| Poids total des assets embarqués (`CSV 2,77 Mo` + `12 GeoJSON 0,96 Mo`) | **3,73 Mo** | Chargement 100 % local sans latence API externe |
+## 1. Temps d'exécution mesurés (à froid vs mis en cache)
 
-## 2. Comparaison Avant / Après refonte multipage (Navigateur `1440 × 900`)
-
-| Indicateur navigateur | Monolithique initial | Multipage optimisé (14 pages) | Gain mesuré |
+| Composant mesuré | Temps à froid mesuré | Mécanisme d'optimisation actif | Temps après cache |
 | --- | --- | --- | --- |
-| Rendu initial page d'accueil | **6,81 s** | **2,56 s** | **−62,4 %** |
-| Hauteur verticale page d'accueil | **14 571 px** | **2 306 px** | **−84,2 %** |
-| Sections exécutées par rerun | 12 / 12 simultanément | **1 / 14** (exécution paresseuse) | −92 % de calculs inutiles |
-| Onglets statistiques exécutés simultanément | 10 / 10 | **2 / 10** (par pôle thématique actif) | −80 % sur Page 08 |
+| **Chargement dataset principal** (`6 724 × 48` + enrichissement) | **1 551,9 ms** (`1,55 s`) | `@st.cache_data` centralisé (`ui/data_context.py`) | `< 5 ms` |
+| **Chargement complet des 12 couches SIG** (GeoJSON WGS84) | **386,3 ms** (`0,39 s`) | `@st.cache_data` (`src/geo_loader.py`) | `< 5 ms` |
+| **Audit statistique complet** (`run_full_statistical_audit`) | **4 039,0 ms** (`4,04 s`) | Exécution paresseuse par pôle + `@st.cache_data(max_entries=...)` | `< 10 ms` |
+| **Pipeline prédictif 10 modèles** (`IPC Casa`, Train/Val/Backtest/Test + 2030) | **20,48 s** | Formulaire explicite `st.form` + `@st.cache_data(max_entries=12)` | `< 20 ms` |
+| **Rendu navigateur page d'accueil** (`01 — Tableau de bord`, `1440×900`) | **~2,6–4,5 s** (vs `6,81 s` avant refonte) | Architecture multipage `st.navigation` (seule la page active s'exécute) | `< 1 s` |
 
-## 3. Mécanismes de mise en cache vérifiés
+---
 
-1. `ui/data_context.py::load_mobility_dataset` (`@st.cache_data`) : chargement CSV unique entre les 14 pages.
-2. `src/geo_loader.py::load_all_layers` (`@st.cache_data`) : chargement unique des 12 couches GeoJSON locales.
-3. `src/statistical_dashboard.py` (`_cached_audit`, `_cached_insights`) + exécution paresseuse par pôle (5 pôles).
-4. `pages/forecasting.py` (`_cached_audit_catalog`, `_cached_pipeline`, `_cached_sensitivity`) + formulaire explicite `st.form` empêchant tout ré-entraînement involontaire lors d'interactions secondaires.
+## 2. Empreinte mémoire et disque (compatibilité Streamlit Community Cloud)
+
+| Ressource | Mesure réelle | Plafond indicatif Streamlit Community Cloud |
+| --- | --- | --- |
+| **Tas Python (`tracemalloc`) — courant** (pile complète chargée : Pandas, GeoPandas, Statsmodels, Plotly, Forecasting) | **83,3 Mo** | ~1 024 Mo (marge > 10×) |
+| **Tas Python (`tracemalloc`) — pic** | **86,7 Mo** | ~1 024 Mo |
+| **Dataset unique de production** (`mobilite_casa_settat_final.csv`) | **2,65 Mo** | Inclus dans le dépôt Git |
+| **12 couches vectorielles SIG** (`data/geographic/*.geojson`) | **0,91 Mo** | Inclus dans le dépôt Git |
+| **Fichiers de support de traçabilité** (`data/reconstruction/*.csv`, 3 fichiers) | **9,05 Mo** | Chargés paresseusement sur Pages 11 & 12 uniquement |
+| **Total des assets embarqués** | **12,61 Mo** | Léger et 100 % portable (sans Docker, sans API externe obligatoire) |
+
+---
+
+## 3. Contrôles d'optimisation vérifiés (Phase 12)
+
+- **Cache centralisé unique** : toutes les 14 pages partagent `load_mobility_dataset()` sans rechargement multiple.
+- **Invalidation automatique** : remplacement du fichier consolidé + redémarrage serveur valident la nouvelle empreinte SHA-256.
+- **Exécution paresseuse** : seul le module de la page sélectionnée s'exécute ; les calculs lourds (Page 08 pôles statistiques, Page 09 formulaire prédictif) ne bloquent jamais la navigation.
+- **Bornes de cache** : `max_entries` configuré sur les caches statistiques, prédictifs et métadonnées pour prévenir toute dérive mémoire sur le cloud.

@@ -43,12 +43,17 @@ jobs:
       - name: Validate dataset integrity
         run: |
           python - <<'EOF'
+          from pathlib import Path
           import pandas as pd
+          from src.reconstruction.provenance import CONSOLIDATED_CSV_SHA256, verify_original_dataset_immutability
           df = pd.read_csv('mobilite_casa_settat_final.csv', encoding='utf-8-sig', low_memory=False)
           assert df.shape == (6724, 48), f"Unexpected CSV shape: {df.shape}"
           assert df.duplicated().sum() == 0, "Full duplicates detected"
           assert df.duplicated(subset=['Date', 'Segment', 'Zone']).sum() == 0, "Key duplicates detected"
-          print("Dataset integrity verified: 6724 rows x 48 columns, 0 duplicates.")
+          immut = verify_original_dataset_immutability('mobilite_casa_settat_final.csv', CONSOLIDATED_CSV_SHA256)
+          assert immut['immutable'], f"SHA-256 mismatch: {immut}"
+          assert not Path('data/reconstruction/mobilite_casa_settat_candidate.csv').exists(), "Obsolete candidate CSV found"
+          print("Dataset integrity verified: 6724 rows x 48 columns, SHA-256 matched, single production CSV.")
           EOF
 
       - name: Run automated test suite with coverage
