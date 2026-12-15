@@ -1,0 +1,45 @@
+# Audit Final du Projet — Mobility Insights Casablanca–Settat (v1.0.0-rc)
+
+> Audit complet conduit sur l'ensemble du dépôt (`62` fichiers Python, `14` pages Streamlit, `12` couches GeoJSON, dataset consolidé `6 724 × 48`) sur la branche `feature/final-project-release`.
+
+## 1. Synthèse de l'audit structurel & sécurité
+
+| Domaine vérifié | Résultat mesuré | Statut |
+| --- | --- | --- |
+| Syntaxe Python (AST sur 62 fichiers) | 0 erreur de syntaxe | Validé |
+| Chemins locaux Windows codés en dur | 0 occurrence | Validé |
+| Vulnérabilités (`eval`/`exec`, secrets codés en dur) | 0 occurrence | Validé |
+| Immutabilité & intégrité CSV (`mobilite_casa_settat_final.csv`) | `6 724 × 48`, 0 doublon, 0 infini, 0 valeur négative inattendue | Validé |
+| Part non directe (Mixte + Interpolée + Estimée) | **6 262 / 6 724 = 93,13 %** (`6,87 %` officielle directe / calculée) | Vérifié et affiché |
+| Couches géographiques OSM vérifiées (`data/geographic/`) | 12 GeoJSON valides (WGS84), 9 provinces, 33 zones mappées | Validé |
+
+## 2. Anomalies identifiées et résolues par niveau de sévérité
+
+### Sévérité Critique
+1. **Écart de numérotation navigation (01–09 puis 12–16) & entrées réservées (`10`, `11`)** :
+   - *Résolution* : suppression de `RESERVED_FUTURE_MODULES` dans `ui/navigation.py`, renumérotation cohérente et continue de `01` à `14` sur l'ensemble des pages, titres, fils d'Ariane, tests et documentation.
+
+### Sévérité Élevée
+2. **Transparence du nommage du modèle Gradient Boosting (`src/forecasting/models.py`)** :
+   - *Constat* : le libellé affichait `"XGBoost / GBDT Regressor"` même lorsque la bibliothèque native `xgboost` n'était pas installée.
+   - *Résolution* : libellé dynamique strict — `"GBDT régularisé L2 (NumPy/SciPy)"` par défaut, `"XGBoost Regressor (natif)"` uniquement si `xgboost` est réellement importé.
+3. **Pureté de calibration des intervalles de prévision (`src/forecasting/backtesting.py`)** :
+   - *Constat* : l'échelle d'incertitude future `sigma_fut` concaténait les résidus du jeu Test final.
+   - *Résolution* : `sigma_fut` calibré exclusivement sur les résidus pré-test du backtesting à origine glissante et en échantillon ; le jeu de Test final reste 100 % intact. Test automatisé anti-leakage ajouté (`test_interval_calibration_and_model_naming_integrity`).
+4. **Sélection de modèle sensible à une fenêtre de validation unique (`src/forecasting/evaluation.py`)** :
+   - *Constat* : un modèle complexe pouvait obtenir un bon score sur une seule fenêtre de validation malgré un `Backtest MASE > 1,0`.
+   - *Résolution* : score de sélection composite `0,50 × Val MASE + 0,50 × Backtest MASE + 0,15 × std_MASE` + règle de parcimonie (`≤ 2 %` face au meilleur baseline).
+
+### Sévérité Moyenne
+5. **Re-entraînement involontaire des modèles sur interactions secondaires (`pages/forecasting.py`)** :
+   - *Résolution* : regroupement des paramètres de prévision dans un formulaire explicite (`st.form`) avec bouton `"Lancer / Actualiser les prévisions"` et mise en cache `@st.cache_data`.
+6. **Affichage des prédictions de Validation (`src/forecasting/visualization.py`)** :
+   - *Résolution* : ajout de la courbe distincte « Prédiction Validation » (pointillés prune) à côté des prédictions Test (ambre) et futures (teal + IC 80/95 %).
+7. **Absence de pipeline CI/CD et de conteneurisation production** :
+   - *Résolution* : ajout de `.github/workflows/ci.yml`, `Dockerfile` (utilisateur non-root, healthcheck) et `.dockerignore`.
+8. **Page 10 (`Synthèse analytique et recommandations`) limitée aux constats descriptifs** :
+   - *Résolution* : intégration transversale des indicateurs SIG, des résultats prédictifs (IPC 100 % officiel & Tramway) et d'un tableau exportable de recommandations fondées sur règles transparentes.
+
+### Sévérité Faible (Limites documentées)
+9. **Politique Windows Application Control** : certains binaires Cython tiers (`statsmodels._stl`, `statsmodels._conventional`, `scikit-learn`, `xgboost`) peuvent être bloqués sur postes Windows restrictifs ; des implémentations exactes NumPy/SciPy garantissent un fonctionnement continu sans dégradation.
+10. **Limites Streamlit natives** : en-têtes longs de catégories dans la sidebar fixe (`~300 px`) et défilement des barres d'onglets sur écrans étroits.

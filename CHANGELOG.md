@@ -1,0 +1,35 @@
+# Changelog — Mobility Insights Casablanca–Settat
+
+Toutes les évolutions notables du projet sont documentées ci-dessous.
+
+## [1.0.0] — Release Candidate (`feature/final-project-release`)
+
+### Added
+- **Architecture finale 14 pages (`01`–`14`)** : réorganisation complète en 5 catégories métier sans aucun module vide ni lien mort.
+- **Module Prévisions & ML (`09 — Prévisions et intelligence prédictive`, `src/forecasting/`)** : 10 modèles (Naive, Seasonal Naive, Moving Average, SES, Holt-Winters, ARIMA, SARIMA, SARIMAX, Random Forest, GBDT régularisé L2 + Prophet optionnel), features causales zéro-leakage, split Train/Validation/Test intact, backtesting à origine glissante, intervalles 80/95 % pré-test, sensibilité aux données reconstruites et projections annuelles 2030 conditionnelles.
+- **Synthèse décisionnelle transversale (`10 — Synthèse analytique et recommandations`)** : intégration BI + SIG + Statistiques + Prévisions et tableau de recommandations exportable.
+- **CI/CD & Conteneurisation** : `.github/workflows/ci.yml` (Python 3.11 & 3.12), `Dockerfile` non-root avec healthcheck et `.dockerignore`.
+- **Suite de documentation complète** : `README.md` (diagrammes Mermaid & captures réelles), `docs/PROJECT_OVERVIEW.md`, `docs/ARCHITECTURE.md`, `docs/DATASET_DOCUMENTATION.md`, `docs/GIS_METHODOLOGY.md`, `docs/USER_GUIDE.md`, `docs/DEPLOYMENT.md`, `docs/ACADEMIC_REPORT.md`, `docs/PRESENTATION_OUTLINE.md`, `reports/FINAL_AUDIT.md`, `reports/MODEL_EVALUATION.md`, `reports/PERFORMANCE_BENCHMARK.md`, `reports/TEST_RESULTS.md`.
+- **Tests automatisés (`55` tests Pytest)** couvrant SIG, statistiques, prévisions, anti-leakage, navigation et UI.
+
+### Changed
+- **Refonte UI/UX multipage** (`ui/`, `assets/styles.css`) : design system centralisé (`DM Sans`, Navy `#132F3E`, Teal `#0F766E`, Amber `#C97A1D`), exécution paresseuse réduisant le chargement initial de `6,81 s` à `2,56 s` (−62,4 %) et la hauteur d'accueil de `14 571 px` à `2 306 px` (−84,2 %).
+- **Analyse statistique (`08`)** : réorganisation des 10 analyses en 5 pôles thématiques à exécution paresseuse.
+- **Prévision (`09`)** : formulaire explicite `st.form` évitant les ré-entraînements involontaires, courbe distincte des prédictions Validation, sélection composite Validation + Backtesting.
+
+### Fixed
+- Calibration des intervalles futurs `sigma_fut` rendue 100 % pré-test (exclusion stricte des résidus du jeu Test final).
+- Transparence du libellé GBDT : affiché `GBDT régularisé L2 (NumPy/SciPy)` lorsque `xgboost` natif n'est pas chargé.
+- Callback `on_click` pour la réinitialisation des filtres globaux (élimination de `StreamlitWidgetAlreadyInstantiatedError`).
+- Clés uniques sur chaque `st.plotly_chart` de la Page 09 (élimination de `StreamlitDuplicateElementId`).
+- Gestion des colonnes booléennes et datetime dans l'audit statistique (`src/statistical_validation.py`).
+- Contraste des placeholders multiselect dans la barre latérale sombre et repli automatique sur tablette/mobile (`initial_sidebar_state="auto"`).
+
+## [0.3.0] — Module Analyse Statistique Avancée (`80633eb`)
+- Ajout des 12 modules statistiques (`src/indicator_registry.py` à `src/statistical_dashboard.py`), 34 tests unitaires, audit statistique et méthodologie.
+
+## [0.2.0] — Module SIG & Intelligence Territoriale (`c8afe2a`)
+- Collecte vérifiée de 12 couches GeoJSON OpenStreetMap, normalisation des 33 zones (`territory_mapping.csv`), carte Folium multi-modes et 10 tests géographiques.
+
+## [0.1.0] — Tableau de bord initial & Charte visuelle
+- Tableau de bord historique consolidé (`1960–2026`), palette institutionnelle et inventaire des 18 sources officielles.
