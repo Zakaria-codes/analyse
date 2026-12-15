@@ -98,12 +98,13 @@ pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-### Tests automatisés
+### Tests automatisés & pipeline de reconstruction hors-ligne
 
 ```bash
 python -m pytest tests/ -v
+python scripts/run_reconstruction_pipeline.py --full
 ```
-Résultat vérifié : **55 passed, 0 failed, 0 skipped** (détails dans [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md)).
+Résultat vérifié : **67 passed, 0 failed, 0 skipped** (détails dans [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) et `tests/test_reconstruction.py`).
 
 ### Déploiement sur Streamlit Community Cloud
 
@@ -117,6 +118,7 @@ Guide complet (environnement virtuel, Streamlit Community Cloud & dépannage) : 
 
 - **Fiabilité transparente** : **93,13 %** (`6 262 / 6 724`) des observations mensuelles sont mixtes (`48,36 %`), interpolées (`42,47 %`) ou estimées (`2,29 %`), contre **6,87 %** (`462 / 6 724`) d'observations directes ou calculées sur réel (`IPC HCP`, `Postes permanents`, `Bus_Casa` partiel, `Sécurité routière` partielle). Cette limite est affichée explicitement sur chaque module.
 - **Évaluation prédictive honnête** ([reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md)) : sur `IPC Transport Casablanca (100 % officiel)`, les baselines simples et SARIMA atteignent `Test MASE = 0,825–0,906` (`sMAPE = 3,4–3,7 %`) ; sur `Tramway Casablanca` (soumis aux chocs COVID-19 et ouvertures T3–T4), les ruptures structurelles limitent la précision hors échantillon (`Test MASE > 1,0`), démontrant l'importance de la prudence prédictive.
+- **Validation scientifique de la reconstruction historique** ([docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md)) : un banc de **106 expériences empiriques** sur les 5 séries officielles (Kalman RTS, Denton–Cholette, Chow–Lin, PCHIP, Linéaire) produit un jeu candidat séparé (`data/reconstruction/mobilite_casa_settat_candidate.csv`, authenticité **strictement inchangée à 6,87 %**, **0 violation entière** vs 1 490 dans l'original, **0 écart TCSP 2025**, **15 929 cellules tracées** et incertitude calibrée empiriquement). Le fichier de production `mobilite_casa_settat_final.csv` reste intégralement intact.
 - **Limites SIG** : les couches OpenStreetMap représentent le réseau actuel (non les tracés historiques année par année) et les tampons 400–800 m mesurent des distances euclidiennes à vol d'oiseau.
 
 ---
@@ -137,10 +139,16 @@ HCP (RGPH 1960–2024, IPC Base 2017 2017–2026), Casa Transports / RATP Dev Ca
 | [docs/GIS_METHODOLOGY.md](docs/GIS_METHODOLOGY.md) | Méthodologie SIG, CRS, licences OSM et limites |
 | [docs/STATISTICAL_METHODOLOGY.md](docs/STATISTICAL_METHODOLOGY.md) | Méthodologie statistique avancée (5 pôles / 10 modules) |
 | [docs/FORECASTING_METHODOLOGY.md](docs/FORECASTING_METHODOLOGY.md) | Protocole prédictif, zéro leakage, backtesting et incertitude |
+| [docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md) | Méthodologie de reconstruction historique, validation empirique & réconciliation |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Guide utilisateur des 14 pages et filtres |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Installation locale, Streamlit Community Cloud & dépannage |
-| [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) | Rapport académique complet en français (21 sections) |
+| [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) | Rapport académique complet en français (22 sections) |
 | [docs/PRESENTATION_OUTLINE.md](docs/PRESENTATION_OUTLINE.md) | Plan de soutenance et scénario de démonstration en direct |
+| [reports/RECONSTRUCTION_BASELINE_AUDIT.md](reports/RECONSTRUCTION_BASELINE_AUDIT.md) | Audit forensique de référence du CSV original |
+| [reports/RECONSTRUCTION_VALIDATION.md](reports/RECONSTRUCTION_VALIDATION.md) | Résultats des 106 expériences empiriques sur séries officielles |
+| [reports/DATASET_COMPARISON.md](reports/DATASET_COMPARISON.md) | Comparaison Original vs Candidat et critères d'acceptation |
+| [reports/STATISTICAL_SENSITIVITY_ANALYSIS.md](reports/STATISTICAL_SENSITIVITY_ANALYSIS.md) | Sensibilité des corrélations et distributions à la reconstruction |
+| [reports/FORECASTING_RELIABILITY_COMPARISON.md](reports/FORECASTING_RELIABILITY_COMPARISON.md) | Comparaison de fiabilité prédictive (v1.0.0 vs amélioré, Original vs Candidat) |
 | [reports/FINAL_AUDIT.md](reports/FINAL_AUDIT.md) | Audit final priorisé et résolutions |
 | [reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md) | Benchmarks réels des modèles de prévision |
 | [reports/PERFORMANCE_BENCHMARK.md](reports/PERFORMANCE_BENCHMARK.md) | Mesures de performance avant/après |

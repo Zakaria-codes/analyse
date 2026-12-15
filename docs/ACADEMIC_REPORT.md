@@ -118,7 +118,33 @@ La Page `10 — Synthèse analytique et recommandations` agrège dynamiquement l
 
 **Mobility Insights — Casablanca–Settat (v1.0.0)** démontre qu'il est possible de bâtir une plateforme décisionnelle multipage à la fois esthétique, performante et scientifiquement honnête. En plaçant la traçabilité des sources, la prévention des biais statistiques, la validation chronologique sans fuite et la transparence sur l'incertitude au cœur de son architecture, le projet offre un outil crédible pour la soutenance académique comme pour la valorisation professionnelle en Data Engineering et Data Science.
 
-## 21. Bibliographie et sources
+## 21. Validation scientifique et amélioration de la reconstruction des données historiques
+
+### 21.1 Distinction fondamentale entre authenticité et rigueur de reconstruction
+
+L'audit initial a établi que **93,13 %** des 6 724 observations du fichier `mobilite_casa_settat_final.csv` proviennent de désagrégations annuelles, d'interpolations intercensitaires ou d'estimations calibrées, contre **6,87 %** (462 lignes) d'observations mensuelles directes officielles ou calculées sur comptages réels. Ce travail complémentaire ne prétend en aucun cas augmenter le taux d'authenticité du jeu de données — celui-ci demeure strictement identique (**6,87 %**, vérifié par empreinte SHA-256 et verrouillage intégral des 462 lignes officielles). Il vise à améliorer la **rigueur économétrique**, la **conformité physique**, la **validation empirique**, la **quantification d'incertitude** et la **traçabilité au niveau cellule**.
+
+### 21.2 Validation empirique sur les 5 séries officielles du projet
+
+Un banc automatisé de **106 expériences reproductibles (`seed = 42`)** a masqué des observations officielles vérifiées (lacunes de 1 à 24 mois, désagrégation annuelle → mensuelle hors échantillon et validation croisée intercensitaire sur 10 points RGPH) :
+
+- **Demande TC (`Bus_Casa`, 72 mois officiels)** : sur les lacunes multimensuelles, le lisseur d'espace d'états **Kalman RTS saisonnier** atteint `sMAPE = 5,39 %` contre `8,54 %` pour l'interpolation linéaire (**−37,0 % d'erreur**) et `9,16 %` pour PCHIP.
+- **Trafic routier (`Postes Permanents`, 42 mois réels)** : en désagrégation TMJA pondérée par jours calendaires, **Denton–Cholette neutre** atteint `sMAPE = 11,13 %` contre `17,42 %` pour la désagrégation pro-rata (**−36,1 %**) ; sur les lacunes intérieures, **PCHIP** obtient `6,95 %` contre `11,08 %` pour la complétion saisonnière.
+- **Sécurité routière (`Grand Casablanca`, 36 mois officiels)** : **Denton–Cholette neutre + arrondi entier de Hamilton** réduit la sMAPE de `23,10 %` à `16,76 %` (**−27,4 %**) tout en supprimant l'ensemble des **1 490 comptages décimaux impossibles** et les **91 sommes annuelles non entières**.
+- **Démographie (`Contexte_Demographique`, 10 recensements RGPH masqués)** : l'interpolation linéaire intercensitaire (`sMAPE = 9,08 %`) surpasse PCHIP (`11,97 %`, **−24,2 %**) tout en garantissant l'additivité géographique exacte entre territoires.
+- **Indices économiques (`IPC Transport Casablanca`, 100 % officiel)** : la désagrégation **Chow–Lin** avec l'auxiliaire `IPC_Carburants` réduit l'erreur de `1,71 %` à `0,61 %` (−64,3 %), mais l'IPC étant déjà 100 % officiel, aucune cellule n'est modifiée.
+
+### 21.3 Jeu de données candidat, sensibilité statistique et fiabilité prédictive
+
+Le pipeline génère un jeu de données candidat séparé (`data/reconstruction/mobilite_casa_settat_candidate.csv`, même schéma de 48 colonnes, **4 490 cellules reconstruites affinées** sur **15 929 cellules tracées** dans `reconstruction_metadata.csv`) sans altérer le fichier de production :
+
+- **Conformité physique et réconciliation** : `0` comptage décimal interdit (vs `1 490`), `0` écart régional/provincial sur la sécurité routière (vs `0,40`), `0` écart mensuel sur `TCSP_Casa_Combine = Tramway + Busway` en 2025 (vs `520` voyageurs), et forte réduction des sauts artificiels décembre→janvier (`Bus_Casa` : `41,66 % → 9,46 %` ; `Postes Permanents` : `34,23 % → 16,49 %`).
+- **Sensibilité statistique** : l'analyse comparative révèle que la forte corrélation mensuelle `Accidents vs Décès` dans l'original (`r = +0,8241`) était un artefact d'un profil saisonnier synthétique partagé, disparaissant dès que chaque série est désagrégée sans saisonnalité imposée (`r = -0,2562`, cohérent avec les bilans annuels 2016–2020).
+- **Incertitude et prévision** : **3 929 cellules reconstruites (28,3 %)** reçoivent des bornes à 80 % calibrées sur résidus empiriques (Moving-Block Bootstrap / Kalman RTS), les autres restant explicitement marquées *Indisponible (non calibrable)*. L'alignement du backtesting sur fins d'année civile (décembre), la calibration pré-test hybride et la règle de parcimonie sur séries reconstruites réduisent le `Test MASE` du Tramway de **2,798 à 1,488** (`IC 95 %` : `66,7 % → 100 %`) et relèvent la couverture `IC 95 %` de l'Autoroute A3–A31 de **8,3 % à 91,7 %**, tout en préservant l'exactitude du benchmark officiel `IPC Transport` (`MASE = 0,901`).
+
+**Recommandation scientifique :** adoption partielle et sélective du jeu de données candidat pour les familles empiriquement validées (Sécurité routière, Postes permanents, Bus, TCSP 2025, Démographie multi-RGPH), en conservant le fichier original intact comme référence de production tant que la bascule n'est pas explicitement décidée.
+
+## 22. Bibliographie et sources
 
 - **HCP (Haut-Commissariat au Plan)** : Recensements Généraux de la Population et de l'Habitat (RGPH 1960–2024) ; Base de données statistiques IPC Base 2017 (2017–2026) ; Annuaires Statistiques Régionaux Casablanca–Settat.
 - **Casa Transports SA / RATP Dev Casablanca** : Rapports d'exploitation et bilans Tramway (T1–T4) et Busway (BW1–BW2), 2012–2025.
