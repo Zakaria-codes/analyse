@@ -2,7 +2,27 @@
 
 Toutes les évolutions notables du projet sont documentées ci-dessous.
 
-## [1.0.0] — Release Candidate (`feature/final-project-release`)
+## [1.1.0] — Consolidated Scientific Release (`feature/final-consolidated-release`)
+
+### Added
+- **Consolidation sélective définitive (`mobilite_casa_settat_final.csv`, SHA-256 `af24a1f1...`)** : 5 groupes directement validés ou comptablement exacts intégrés (`3 799` modifications primaires + `4 071` KPI dépendants recalculés) ; `462 / 462` observations officielles préservées bit-à-bit (`6,87 %` inchangé).
+- **Package `src/reconstruction/` (12 modules) & CLI hors-ligne (`scripts/run_reconstruction_pipeline.py`)** : audit forensique, banc de `106` expériences de validation empirique sur 5 séries officielles, Denton–Cholette, Chow–Lin, Kalman RTS, arrondi entier Hamilton, calibration d'incertitude Moving-Block Bootstrap (`3 615` intervalles calibrés), sensibilité statistique.
+- **Rapports scientifiques & audit final** : `reports/FINAL_DATASET_VALIDATION.md`, `reports/FINAL_RELEASE_AUDIT.md`, `reports/RECONSTRUCTION_BASELINE_AUDIT.md`, `reports/RECONSTRUCTION_VALIDATION.md`, `reports/DATASET_COMPARISON.md`, `reports/STATISTICAL_SENSITIVITY_ANALYSIS.md`, `reports/FORECASTING_RELIABILITY_COMPARISON.md`, `docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md`, `RELEASE_NOTES_v1.1.0.md`.
+- **12 nouveaux tests scientifiques** dans `tests/test_reconstruction.py` portant la suite à **67 / 67 tests Pytest réussis**.
+
+### Changed
+- **Architecture à jeu de données unique** : suppression du CSV candidat temporaire de l'arbre de production (`data/reconstruction/mobilite_casa_settat_candidate.csv`, préservé dans l'historique Git) et suppression des sélecteurs temporaires Original/Candidat dans `ui/data_context.py`, `pages/statistical_intelligence.py`, `pages/forecasting.py` et `pages/data_explorer.py`.
+- **Page `11 — Fiabilité et traçabilité des données`** : communication complète de la consolidation v1.1.0 (provenance cellule par cellule, 106 tests empiriques, tableau des décisions acceptées/rejetées).
+- **Moteur prédictif (`src/forecasting/`)** : alignement automatique du backtesting rolling-origin sur fins d'année civile (décembre) pour les séries reconstruites, calibration hybride pré-test (Validation multi-pas + Backtesting) et règle de parcimonie renforcée (`Tramway MASE 2,798 → 1,488`, `A3–A31 IC 95 % 8,3 % → 91,7 %`, `Bus MASE 1,107 → 0,235`).
+- **Rapport académique (`docs/ACADEMIC_REPORT.md`)** : restructuré en 25 sections complètes avec résultats et captures réels v1.1.0.
+- **`requirements.txt` & CI** : `streamlit>=1.36.0` et vérification automatique du SHA-256 consolidé et de l'absence de CSV candidat temporaire dans `.github/workflows/ci.yml`.
+
+### Fixed
+- **1 490 comptages décimaux interdits** et **91 sommes annuelles non entières** sur `Securite_Routiere` corrigés à `0` (avec écart géographique régional `0,40 → 0,00` et élimination de la corrélation artificielle `Accidents vs Décès` `r = +0,824 → -0,256`).
+- **Écart mensuel TCSP 2025** (`TCSP_Casa_Combine − (Tramway + Busway)`) ramené de `520` à `0` voyageur.
+- **Rejet explicite des 209 modifications non validées de `Taux_Saturation_Pct`** et des transferts inter-segments non validés (`Tramway 2013–2024`, `Autoroute_A3_A31`, `ADM`, `ONCF National`).
+
+## [1.0.0] — Release Candidate (`3d6c44d`)
 
 ### Added
 - **Architecture finale 14 pages (`01`–`14`)** : réorganisation complète en 5 catégories métier sans aucun module vide ni lien mort.
