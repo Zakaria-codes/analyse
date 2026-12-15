@@ -1,12 +1,16 @@
-# Guide de Déploiement — Mobility Insights Casablanca–Settat
+# Guide d'Installation et de Déploiement — Mobility Insights Casablanca–Settat
 
-## 1. Déploiement local (Windows PowerShell / Linux / macOS)
+Application **100 % Python natif & Streamlit**, légère, portable et déployable directement depuis GitHub sur **Streamlit Community Cloud** sans aucune infrastructure supplémentaire.
+
+---
+
+## 1. Installation et exécution locale
 
 ### Prérequis
 - Python **3.11** ou **3.12**
 - `pip` à jour
 
-### Procédure Windows PowerShell
+### Windows (PowerShell)
 ```powershell
 git clone https://github.com/Zakaria-codes/analyse.git
 cd analyse
@@ -16,7 +20,7 @@ pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-### Procédure Linux / macOS
+### Linux / macOS
 ```bash
 git clone https://github.com/Zakaria-codes/analyse.git
 cd analyse
@@ -26,44 +30,49 @@ pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-L'application démarre sur `http://localhost:8501`.
+L'application est accessible localement sur `http://localhost:8501`.
 
 ---
 
-## 2. Déploiement conteneurisé (Docker)
+## 2. Déploiement sur Streamlit Community Cloud
 
-Le dépôt inclut un `Dockerfile` de production (image `python:3.12-slim`, utilisateur non-root `appuser`, `HEALTHCHECK` intégré sur `/_stcore/health`, inclusion de `mobilite_casa_settat_final.csv` et des 12 couches `data/geographic/`) et un `.dockerignore` excluant tests, rapports et fichiers temporaires.
-
-```bash
-# Construction de l'image
-docker build -t mobility-insights-casa:1.0.0 .
-
-# Lancement du conteneur
-docker run --rm -p 8501:8501 --name mobility-insights mobility-insights-casa:1.0.0
-```
-
-> **Note de vérification hôte** : `Docker version 29.9.2` est détecté sur le poste de développement ; aucun déploiement public ni registre distant n'a été poussé sans autorisation explicite.
-
----
-
-## 3. Déploiement sur Streamlit Community Cloud
-
-1. Pousser la branche validée sur GitHub (`https://github.com/Zakaria-codes/analyse`).
-2. Ouvrir [share.streamlit.io](https://share.streamlit.io) et cliquer sur **New app**.
-3. Configurer :
+1. Pousser la branche validée sur GitHub : `https://github.com/Zakaria-codes/analyse`.
+2. Se connecter à [share.streamlit.io](https://share.streamlit.io) et cliquer sur **Create app** / **New app**.
+3. Renseigner les paramètres suivants :
    - **Repository** : `Zakaria-codes/analyse`
-   - **Branch** : `main` (après validation et fusion de la release)
+   - **Branch** : `main` (après validation et fusion)
    - **Main file path** : `app.py`
    - **Python version** : `3.12`
-4. `requirements.txt` contient l'ensemble des dépendances obligatoires (`streamlit`, `pandas`, `numpy`, `scipy`, `statsmodels`, `scikit-learn`, `plotly`, `folium`, `streamlit-folium`, `geopandas`, `shapely`, `pyproj`, `branca`, `requests`, `pytest`).
-5. Aucune clé API ni secret externe n'est requis pour le fonctionnement complet de la plateforme (les données CSV et GeoJSON sont embarquées localement).
+4. Déployer. Streamlit Community Cloud installe automatiquement `requirements.txt` et applique `.streamlit/config.toml`.
+
+### Vérification de compatibilité Cloud
+- **Chemins relatifs portables** : tous les chemins utilisent `pathlib.Path(__file__).resolve()` (compatibles Windows et Linux, zéro chemin local codé en dur).
+- **Données embarquées** : `mobilite_casa_settat_final.csv` et les 12 couches `data/geographic/*.geojson` sont inclus directement dans le dépôt (aucun appel API externe au runtime).
+- **Gestion mémoire & cache** : les caches coûteux (`pages/forecasting.py`, `src/statistical_dashboard.py`) utilisent `max_entries` bornés et l'exécution paresseuse par page + formulaire explicite `st.form` sur la Page 09 pour rester largement sous le plafond RAM de Streamlit Community Cloud.
+- **Secrets** : aucun secret ni clé API n'est requis ; `.streamlit/secrets.toml` et `.env` sont exclus par `.gitignore`.
 
 ---
 
-## 4. Intégration continue (GitHub Actions)
+## 3. Tests automatisés & Intégration Continue (GitHub Actions)
 
-Le workflow `.github/workflows/ci.yml` s'exécute automatiquement sur chaque `push` et `pull_request` (matrice Python 3.11 et 3.12) :
-1. Vérification de la syntaxe AST de l'ensemble des fichiers Python.
-2. Contrôle d'intégrité du CSV (`6 724 × 48`, 0 doublon).
-3. Exécution complète de la suite `pytest` avec couverture (`--cov=src --cov=ui`).
-4. Smoke test d'importation (14 pages, 12 couches SIG, audit prédictif).
+### Exécution locale des tests
+```bash
+python -m pytest tests/ -v
+```
+
+### Pipeline CI natif Python (`.github/workflows/ci.yml`)
+Exécuté automatiquement sur chaque `push` et `pull_request` (Ubuntu + Python 3.11 & 3.12) :
+1. Installation de `requirements.txt`.
+2. Vérification AST de tous les fichiers Python.
+3. Contrôle d'intégrité du dataset CSV (`6 724 × 48`, 0 doublon).
+4. Exécution des `55` tests `pytest` avec rapport de couverture (`--cov=src --cov=ui`).
+5. Smoke test d'importation (14 pages, 12 couches SIG, audit prédictif).
+
+---
+
+## 4. Dépannage (Troubleshooting)
+
+- **Commande `streamlit` bloquée sur Windows** : utiliser systématiquement `python -m streamlit run app.py` et `python -m pytest tests/ -v`.
+- **Politique Windows Application Control sur certaines DLL Cython** : les moteurs statistiques et prédictifs basculent automatiquement sur des implémentations mathématiques exactes NumPy/SciPy (sans impact fonctionnel).
+- **Port `8501` déjà occupé** : lancer `python -m streamlit run app.py --server.port 8502`.
+- **Cache périmé après mise à jour locale** : appuyer sur la touche `C` dans Streamlit ou utiliser le menu *Clear cache*.

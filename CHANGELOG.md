@@ -8,7 +8,7 @@ Toutes les évolutions notables du projet sont documentées ci-dessous.
 - **Architecture finale 14 pages (`01`–`14`)** : réorganisation complète en 5 catégories métier sans aucun module vide ni lien mort.
 - **Module Prévisions & ML (`09 — Prévisions et intelligence prédictive`, `src/forecasting/`)** : 10 modèles (Naive, Seasonal Naive, Moving Average, SES, Holt-Winters, ARIMA, SARIMA, SARIMAX, Random Forest, GBDT régularisé L2 + Prophet optionnel), features causales zéro-leakage, split Train/Validation/Test intact, backtesting à origine glissante, intervalles 80/95 % pré-test, sensibilité aux données reconstruites et projections annuelles 2030 conditionnelles.
 - **Synthèse décisionnelle transversale (`10 — Synthèse analytique et recommandations`)** : intégration BI + SIG + Statistiques + Prévisions et tableau de recommandations exportable.
-- **CI/CD & Conteneurisation** : `.github/workflows/ci.yml` (Python 3.11 & 3.12), `Dockerfile` non-root avec healthcheck et `.dockerignore`.
+- **CI/CD & Préparation Cloud** : `.github/workflows/ci.yml` (Python 3.11 & 3.12 natif), configuration `.streamlit/config.toml` et bornage mémoire des caches pour déploiement direct sur **Streamlit Community Cloud**.
 - **Suite de documentation complète** : `README.md` (diagrammes Mermaid & captures réelles), `docs/PROJECT_OVERVIEW.md`, `docs/ARCHITECTURE.md`, `docs/DATASET_DOCUMENTATION.md`, `docs/GIS_METHODOLOGY.md`, `docs/USER_GUIDE.md`, `docs/DEPLOYMENT.md`, `docs/ACADEMIC_REPORT.md`, `docs/PRESENTATION_OUTLINE.md`, `reports/FINAL_AUDIT.md`, `reports/MODEL_EVALUATION.md`, `reports/PERFORMANCE_BENCHMARK.md`, `reports/TEST_RESULTS.md`.
 - **Tests automatisés (`55` tests Pytest)** couvrant SIG, statistiques, prévisions, anti-leakage, navigation et UI.
 

@@ -35,8 +35,8 @@
    - *Résolution* : regroupement des paramètres de prévision dans un formulaire explicite (`st.form`) avec bouton `"Lancer / Actualiser les prévisions"` et mise en cache `@st.cache_data`.
 6. **Affichage des prédictions de Validation (`src/forecasting/visualization.py`)** :
    - *Résolution* : ajout de la courbe distincte « Prédiction Validation » (pointillés prune) à côté des prédictions Test (ambre) et futures (teal + IC 80/95 %).
-7. **Absence de pipeline CI/CD et de conteneurisation production** :
-   - *Résolution* : ajout de `.github/workflows/ci.yml`, `Dockerfile` (utilisateur non-root, healthcheck) et `.dockerignore`.
+7. **Absence de pipeline CI/CD et de préparation cloud** :
+   - *Résolution* : ajout de `.github/workflows/ci.yml` (Python 3.11/3.12 natif), configuration `.streamlit/config.toml` et bornage mémoire des caches `@st.cache_data` pour déploiement direct sur Streamlit Community Cloud.
 8. **Page 10 (`Synthèse analytique et recommandations`) limitée aux constats descriptifs** :
    - *Résolution* : intégration transversale des indicateurs SIG, des résultats prédictifs (IPC 100 % officiel & Tramway) et d'un tableau exportable de recommandations fondées sur règles transparentes.
 

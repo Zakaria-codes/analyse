@@ -75,7 +75,7 @@ flowchart TD
 - **Interface & Visualisation** : Python 3.11/3.12, Streamlit (`st.navigation`, `st.Page`), Plotly, CSS Design System (`DM Sans`).
 - **Data Engineering & Statistiques** : Pandas, NumPy, SciPy, Statsmodels.
 - **SIG & Cartographie** : GeoPandas, Shapely, PyProj (WGS84 EPSG:4326 / UTM 29N EPSG:32629), Folium, Streamlit-Folium, Branca.
-- **Qualité, CI/CD & Déploiement** : Pytest (`55` tests), GitHub Actions (`.github/workflows/ci.yml`), Docker (`Dockerfile` non-root + healthcheck).
+- **Qualité, CI/CD & Déploiement** : Pytest (`55` tests), GitHub Actions Python natif (`.github/workflows/ci.yml`), déploiement direct sur **Streamlit Community Cloud**.
 
 ---
 
@@ -105,13 +105,11 @@ python -m pytest tests/ -v
 ```
 Résultat vérifié : **55 passed, 0 failed, 0 skipped** (détails dans [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md)).
 
-### Déploiement Docker
+### Déploiement sur Streamlit Community Cloud
 
-```bash
-docker build -t mobility-insights-casa .
-docker run -p 8501:8501 mobility-insights-casa
-```
-Guide complet (Streamlit Community Cloud & Docker) : [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+L'application est conçue pour un déploiement natif Python/Streamlit directement connecté au dépôt GitHub `https://github.com/Zakaria-codes/analyse` (point d'entrée `app.py`, dépendances dans `requirements.txt`, aucun secret requis).
+
+Guide complet (environnement virtuel, Streamlit Community Cloud & dépannage) : [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ---
 
@@ -140,7 +138,7 @@ HCP (RGPH 1960–2024, IPC Base 2017 2017–2026), Casa Transports / RATP Dev Ca
 | [docs/STATISTICAL_METHODOLOGY.md](docs/STATISTICAL_METHODOLOGY.md) | Méthodologie statistique avancée (5 pôles / 10 modules) |
 | [docs/FORECASTING_METHODOLOGY.md](docs/FORECASTING_METHODOLOGY.md) | Protocole prédictif, zéro leakage, backtesting et incertitude |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Guide utilisateur des 14 pages et filtres |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Déploiement local, Docker et Streamlit Community Cloud |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Installation locale, Streamlit Community Cloud & dépannage |
 | [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) | Rapport académique complet en français (21 sections) |
 | [docs/PRESENTATION_OUTLINE.md](docs/PRESENTATION_OUTLINE.md) | Plan de soutenance et scénario de démonstration en direct |
 | [reports/FINAL_AUDIT.md](reports/FINAL_AUDIT.md) | Audit final priorisé et résolutions |

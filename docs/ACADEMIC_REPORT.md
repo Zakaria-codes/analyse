@@ -19,7 +19,7 @@ Entre 1960 et 2026, le territoire de Casablanca–Settat a connu une mutation pr
 - Structurer un référentiel analytique unifié et audité (`6 724` observations, `16` segments, `48` variables).
 - Construire une application multipage ergonomique de **14 pages** combinant BI, cartographie SIG vérifiée, statistiques avancées et prévisions.
 - Mettre en place des garde-fous scientifiques automatiques : prévention du data leakage, distinction stock/flux, correction FDR, validation chronologique Train/Validation/Test intact et transparence complète sur la fiabilité des données.
-- Livrer un logiciel industrialisé, testé (`55` tests automatisés), documenté et prêt au déploiement (CI GitHub Actions + Docker).
+- Livrer un logiciel industrialisé, testé (`55` tests automatisés), documenté et prêt au déploiement natif Python sur **Streamlit Community Cloud** (avec CI GitHub Actions).
 
 ## 4. Présentation de la région Casablanca–Settat
 

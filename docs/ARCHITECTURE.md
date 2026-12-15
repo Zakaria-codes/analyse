@@ -18,7 +18,7 @@
 | `src/indicator_registry.py` & `src/statistical_*.py` | Registre de 22 indicateurs, audit, descriptives, corrélations FDR, séries temporelles, saisonnalité, inférence, régressions, ACP/clustering, fiabilité Block Bootstrap, insights |
 | `src/forecasting/` | `data_preparation.py`, `features.py`, `models.py`, `evaluation.py`, `backtesting.py`, `uncertainty.py`, `visualization.py` |
 | `tests/` | 10 suites Pytest automatisées (`55` tests) |
-| `.github/workflows/ci.yml` & `Dockerfile` | Validation CI continue (Python 3.11/3.12) et image de production non-root |
+| `.github/workflows/ci.yml` & `.streamlit/config.toml` | Validation CI continue Python natif (3.11/3.12) et configuration Streamlit Community Cloud |
 
 ## 3. Contrats internes clés
 

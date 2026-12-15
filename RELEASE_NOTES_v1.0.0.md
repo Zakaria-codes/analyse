@@ -16,12 +16,12 @@
    - 5 pôles statistiques (10 modules) + 10 modèles de prévision chronologique évalués par Train/Validation/Backtesting/Test intact avec calibration d'incertitude strictement pré-test.
 4. **Industrialisation & Qualité** :
    - **55 / 55 tests Pytest réussis** (0 échec, 0 warning).
-   - Workflow CI GitHub Actions (`.github/workflows/ci.yml`, Python 3.11 & 3.12).
-   - `Dockerfile` non-root avec healthcheck et `.dockerignore`.
+   - Workflow CI GitHub Actions Python natif (`.github/workflows/ci.yml`, Python 3.11 & 3.12).
+   - Prêt pour déploiement natif sur **Streamlit Community Cloud** (empreinte mémoire pic `20,1 Mo`, assets `3,73 Mo`, aucun secret externe).
    - Documentation technique complète, rapport académique (21 sections) et plan de soutenance.
 
 ## Limites connues & points de vigilance
 
 - **Fiabilité des données historiques** : 93,13 % des lignes mensuelles sont reconstruites ou interpolées ; les prévisions et tests statistiques doivent être interprétés comme indicatifs sur ces segments.
 - **Compatibilité Windows Application Control** : lorsque certains binaires Cython tiers (`_stl.pyd`, `_conventional.pyd`, `scikit-learn`, `xgboost`) sont bloqués par l'OS, les moteurs exacts en NumPy/SciPy prennent le relais automatiquement sous leur dénomination exacte (`GBDT régularisé L2`).
-- **Docker** : `Dockerfile` prêt et validé structurellement ; la construction d'image distante et le déploiement public restent soumis à votre validation.
+- **Déploiement Cloud** : prêt pour connexion directe sur Streamlit Community Cloud (`app.py`, `requirements.txt`, `.streamlit/config.toml`) ; aucun déploiement public effectué sans votre autorisation explicite.

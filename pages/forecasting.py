@@ -40,12 +40,12 @@ from ui.components import (
 from ui.layouts import render_standard_page_shell
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=6)
 def _cached_audit_catalog(df: pd.DataFrame, reliability_mode: str) -> pd.DataFrame:
     return audit_forecastable_series(df, reliability_mode=reliability_mode)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=12)
 def _cached_pipeline(
     df: pd.DataFrame,
     indicator_key: str,
@@ -73,7 +73,7 @@ def _cached_pipeline(
     )
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=12)
 def _cached_sensitivity(
     df: pd.DataFrame,
     indicator_key: str,

@@ -5,3 +5,9 @@ backgroundColor = "#F4F7F6"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#132F3E"
 font = "sans serif"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = true

@@ -10,7 +10,9 @@
 | Chargement des 12 couches GeoJSON SIG | **394,9 ms** | `@st.cache_data` local (zéro appel Overpass/OSM au runtime) |
 | Audit statistique complet (48 colonnes × 16 segments) | **158,4 ms** | `@st.cache_data` par dataset |
 | Pipeline prédictif complet — `IPC Transport` (10 modèles, $n=116$, 4 folds backtest) | **2 988 ms** | `@st.cache_data` + `st.form` explicite |
-| Pipeline prédictif complet — `Tramway` (10 modèles, $n=157$, 4 folds backtest) | **2 347 ms** | `@st.cache_data` + `st.form` explicite |
+| Pipeline prédictif complet — `Tramway` (10 modèles, $n=157$, 4 folds backtest) | **2 347 ms** | `@st.cache_data(max_entries=12)` + `st.form` explicite |
+| Empreinte mémoire heap Python (CSV + 12 couches SIG + Audit + Pipeline 10 modèles) | **10,1 Mo** (pic **20,1 Mo**) | Compatible Streamlit Community Cloud (plafond 1 Go) |
+| Poids total des assets embarqués (`CSV 2,77 Mo` + `12 GeoJSON 0,96 Mo`) | **3,73 Mo** | Chargement 100 % local sans latence API externe |
 
 ## 2. Comparaison Avant / Après refonte multipage (Navigateur `1440 × 900`)
 
