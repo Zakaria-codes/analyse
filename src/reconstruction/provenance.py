@@ -26,8 +26,14 @@ from src.reconstruction.indicator_registry import (
     RELIABILITY_CATEGORIES,
 )
 
-# Empreinte SHA-256 vérifiée du fichier original mobilite_casa_settat_final.csv
-ORIGINAL_CSV_SHA256 = "319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46"
+# Empreinte SHA-256 archivée de la version originale v1.0.0 (préservée dans l'historique Git)
+ARCHIVED_ORIGINAL_CSV_SHA256 = "319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46"
+
+# Empreinte SHA-256 vérifiée du jeu de données consolidé définitif de production v1.1.0
+CONSOLIDATED_CSV_SHA256 = "af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706"
+
+# Alias de compatibilité pointant vers le jeu de données de production faisant foi (v1.1.0)
+ORIGINAL_CSV_SHA256 = CONSOLIDATED_CSV_SHA256
 
 # Colonnes diffusées (broadcast) provenant d'autres segments sur des lignes transport
 BROADCAST_MACRO_COLUMNS = frozenset(

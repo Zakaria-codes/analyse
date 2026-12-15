@@ -1,6 +1,6 @@
 # Validation Empirique des Méthodes de Reconstruction Historique
 
-> **Généré automatiquement** le 2026-12-15 11:38 UTC · Graine reproductible `seed=42`  
+> **Généré automatiquement** le 2026-12-15 12:04 UTC · Graine reproductible `seed=42`  
 > **Table brute** : `data/reconstruction/reconstruction_validation_results.csv` (106 expériences évaluées)
 
 ---

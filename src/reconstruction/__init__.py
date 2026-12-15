@@ -15,6 +15,8 @@ from src.reconstruction.indicator_registry import (
     get_reconstruction_spec,
 )
 from src.reconstruction.provenance import (
+    ARCHIVED_ORIGINAL_CSV_SHA256,
+    CONSOLIDATED_CSV_SHA256,
     ORIGINAL_CSV_SHA256,
     compute_file_sha256,
     verify_original_dataset_immutability,
@@ -25,6 +27,8 @@ __all__ = [
     "RECONSTRUCTED_STATUSES",
     "RECONSTRUCTION_SPECS",
     "ReconstructionIndicatorSpec",
+    "ARCHIVED_ORIGINAL_CSV_SHA256",
+    "CONSOLIDATED_CSV_SHA256",
     "ORIGINAL_CSV_SHA256",
     "compute_file_sha256",
     "verify_original_dataset_immutability",

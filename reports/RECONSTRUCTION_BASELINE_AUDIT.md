@@ -1,6 +1,6 @@
 # Audit de Référence de la Reconstruction Historique — Mobility Insights Casablanca–Settat
 
-> **Généré automatiquement** le 2026-12-15 11:38 UTC à partir du fichier immuable `mobilite_casa_settat_final.csv`.  
+> **Généré automatiquement** le 2026-12-15 12:04 UTC à partir du fichier immuable `mobilite_casa_settat_final.csv`.  
 > **Empreinte SHA-256 (CSV original)** : `319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46`
 
 ---
