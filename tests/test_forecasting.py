@@ -190,3 +190,58 @@ def test_full_pipeline_end_to_end_on_real_csv(real_df: pd.DataFrame) -> None:
     )
     assert len(sens_df) == 3
     assert len(sens_txt) > 15
+
+
+def test_interval_calibration_and_model_naming_integrity() -> None:
+    """Vérifie que le nommage des modèles est transparent et que les intervalles ne fuient pas le jeu Test."""
+    from src.forecasting.models import HAS_NATIVE_XGBOOST, MODEL_LABELS_FR
+
+    if not HAS_NATIVE_XGBOOST:
+        assert "GBDT" in MODEL_LABELS_FR["xgboost"]
+        assert "XGBoost Regressor (natif)" not in MODEL_LABELS_FR["xgboost"]
+
+    # Vérifie que la perturbation du jeu Test final n'altère ni les hyperparamètres ni le choix de modèle
+    n = 72
+    dates = pd.Series(pd.date_range("2018-01-01", periods=n, freq="MS"))
+    t = np.arange(n, dtype=float)
+    y_base = 100.0 + 0.5 * t + 12.0 * np.sin(2.0 * np.pi * t / 12.0)
+
+    from src.forecasting.data_preparation import PreparedForecastSeries
+
+    def _make_prep(vals: np.ndarray) -> PreparedForecastSeries:
+        return PreparedForecastSeries(
+            indicator_key="ipc_transport",
+            indicator_label="Test",
+            unit="u",
+            stock_or_flow="indice",
+            segment="Test",
+            zone="Test",
+            frequency="MS",
+            series_df=pd.DataFrame({"date": dates, "value": vals, "event": ""}),
+            exog_df=pd.DataFrame(),
+            n_observed=n,
+            n_raw_observed=n,
+            completeness_pct=100.0,
+            max_gap=0,
+            is_eligible=True,
+            eligible_models=["naive", "seasonal_naive", "moving_average", "exponential_smoothing", "holt_winters"],
+            projection_2030_justified=False,
+            reliability={"official_pct": 100.0, "period_str": "2018-01 → 2023-12"},
+            seasonality_audit={"reconstructed_pct": 0.0},
+        )
+
+    y_perturbed_test = y_base.copy()
+    # Modifier massivement la fenêtre Test finale (les 12 derniers mois)
+    y_perturbed_test[-12:] = y_perturbed_test[-12:] * 3.0 + 500.0
+
+    p1 = run_full_forecasting_pipeline(_make_prep(y_base), horizon=6)
+    p2 = run_full_forecasting_pipeline(_make_prep(y_perturbed_test), horizon=6)
+
+    # Le modèle gagnant et ses hyperparamètres doivent être strictement identiques (Test intact non consulté!)
+    assert p1["best_model_key"] == p2["best_model_key"]
+    assert p1["models"][p1["best_model_key"]]["hyperparams"] == p2["models"][p2["best_model_key"]]["hyperparams"]
+    # Les prédictions sur Validation doivent être strictement identiques
+    np.testing.assert_allclose(
+        p1["models"][p1["best_model_key"]]["val_df"]["predicted"].to_numpy(),
+        p2["models"][p2["best_model_key"]]["val_df"]["predicted"].to_numpy(),
+    )

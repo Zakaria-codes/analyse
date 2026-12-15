@@ -17,22 +17,20 @@ from ui.chart_theme import (
 )
 from ui.data_context import DATA_FILE, OFFICIAL_SOURCES_RECORDS, load_mobility_dataset
 from ui.filters import apply_global_filters, get_period_presets
-from ui.navigation import ACTIVE_PAGES, RESERVED_FUTURE_MODULES, get_page_spec_by_url
+from ui.navigation import ACTIVE_PAGES, get_page_spec_by_url
 from ui.theme import COLORS, MODE_COLORS, STYLES_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_navigation_structure_and_no_empty_future_pages() -> None:
-    # Exactement 14 pages actives (01–09, 12–16) et 2 modules futurs réservés en interne (10, 11)
+    # Exactement 14 pages actives numérotées séquentiellement de 01 à 14 (aucun module réservé non implémenté)
     assert len(ACTIVE_PAGES) == 14
-    assert len(RESERVED_FUTURE_MODULES) == 2
+    expected_codes = [f"{i:02d}" for i in range(1, 15)]
+    assert [p.code for p in ACTIVE_PAGES] == expected_codes
 
-    active_codes = {p.code for p in ACTIVE_PAGES}
-    reserved_codes = {m["code"] for m in RESERVED_FUTURE_MODULES}
-    assert reserved_codes == {"10", "11"}
-    assert "09" in active_codes
-    assert active_codes.isdisjoint(reserved_codes)
+    import ui.navigation as nav_mod
+    assert not hasattr(nav_mod, "RESERVED_FUTURE_MODULES")
 
     categories = [p.category for p in ACTIVE_PAGES]
     for expected_cat in [
