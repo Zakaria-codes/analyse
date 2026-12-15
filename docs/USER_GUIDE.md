@@ -19,6 +19,6 @@ Sur tablette (`≤ 768 px`) et mobile (`≤ 480 px`), la barre latérale se repl
   - **Page `08` (Statistiques)** : indicateur natif, mode de fiabilité (3 niveaux), méthode de corrélation, seuil $\alpha$ et sélecteur des **5 pôles thématiques**.
   - **Page `09` (Prévisions)** : série cible, fréquence (Mensuelle/Annuelle), mode de fiabilité, horizon (`3`, `6`, `12`, `24`, `60` mois) et bouton explicite **« Lancer / Actualiser les prévisions »**.
 
-## 3. Exports CSV
+## 3. Exports CSV & traçabilité
 
-Toutes les pages analytiques clés (`03`, `04`, `05`, `08`, `09`, `10`, `11`, `12`) disposent de boutons **« Exporter (CSV) »** produisant des fichiers UTF-8 BOM compatibles Microsoft Excel et cohérents avec les filtres affichés.
+Toutes les pages analytiques clés (`03`, `04`, `05`, `08`, `09`, `10`, `11`, `12`) disposent de boutons **« Exporter (CSV) »** produisant des fichiers UTF-8 BOM compatibles Microsoft Excel à partir du jeu de données unique consolidé (`mobilite_casa_settat_final.csv`, v1.1.0). La Page `12` permet en outre de télécharger les trois fichiers de support documentaire : métadonnées de provenance et d'incertitude (`15 929` lignes), résultats de validation empirique (`106` tests) et journal de consolidation (`3 799` cellules).

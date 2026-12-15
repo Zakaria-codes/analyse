@@ -98,15 +98,14 @@ pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-### Tests automatisés & pipeline de reconstruction hors-ligne
+### Tests automatisés & reproductibilité scientifique
 
 ```bash
 python -m pytest tests/ -v
-python scripts/run_reconstruction_pipeline.py --full
 ```
-Résultat vérifié : **67 passed, 0 failed, 0 skipped** (détails dans [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) et `tests/test_reconstruction.py`).
+Résultat vérifié : **67 passed, 0 failed, 0 skipped** en `12,15 s` (détails dans [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) et `tests/test_reconstruction.py`).
 
-### Déploiement sur Streamlit Community Cloud
+### Déploiement sur Streamlit Community Cloud (sans Docker)
 
 L'application est conçue pour un déploiement natif Python/Streamlit directement connecté au dépôt GitHub `https://github.com/Zakaria-codes/analyse` (point d'entrée `app.py`, dépendances dans `requirements.txt`, aucun secret requis).
 
@@ -117,8 +116,8 @@ Guide complet (environnement virtuel, Streamlit Community Cloud & dépannage) : 
 ## Résultats clés & limites scientifiques
 
 - **Fiabilité transparente** : **93,13 %** (`6 262 / 6 724`) des observations mensuelles sont mixtes (`48,36 %`), interpolées (`42,47 %`) ou estimées (`2,29 %`), contre **6,87 %** (`462 / 6 724`) d'observations directes ou calculées sur réel (`IPC HCP`, `Postes permanents`, `Bus_Casa` partiel, `Sécurité routière` partielle). Cette limite est affichée explicitement sur chaque module.
-- **Évaluation prédictive honnête** ([reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md)) : sur `IPC Transport Casablanca (100 % officiel)`, les baselines simples et SARIMA atteignent `Test MASE = 0,825–0,906` (`sMAPE = 3,4–3,7 %`) ; sur `Tramway Casablanca` (soumis aux chocs COVID-19 et ouvertures T3–T4), les ruptures structurelles limitent la précision hors échantillon (`Test MASE > 1,0`), démontrant l'importance de la prudence prédictive.
-- **Validation scientifique de la reconstruction historique** ([docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md)) : un banc de **106 expériences empiriques** sur les 5 séries officielles (Kalman RTS, Denton–Cholette, Chow–Lin, PCHIP, Linéaire) produit un jeu candidat séparé (`data/reconstruction/mobilite_casa_settat_candidate.csv`, authenticité **strictement inchangée à 6,87 %**, **0 violation entière** vs 1 490 dans l'original, **0 écart TCSP 2025**, **15 929 cellules tracées** et incertitude calibrée empiriquement). Le fichier de production `mobilite_casa_settat_final.csv` reste intégralement intact.
+- **Consolidation scientifique sélective v1.1.0** ([docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md), [reports/FINAL_DATASET_VALIDATION.md](reports/FINAL_DATASET_VALIDATION.md)) : un banc de **106 expériences empiriques** sur les 5 séries officielles (`Kalman RTS`, `Denton–Cholette`, `Chow–Lin`, `PCHIP`, `Linéaire`) a permis de consolider un **jeu de données unique de production** (`mobilite_casa_settat_final.csv`, SHA-256 `af24a1f1...`) avec authenticité **strictement inchangée à 6,87 %** (`462/462` observations officielles bit-à-bit identiques à l'archive v1.0.0), **0 comptage décimal interdit** (vs `1 490`), **0 écart TCSP 2025** (vs `520`), **0 modification non validée de saturation** (`209` rejetées), **15 929 cellules tracées** et **3 615 intervalles d'incertitude calibrés**.
+- **Évaluation prédictive honnête v1.1.0** ([reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md), [reports/FORECASTING_RELIABILITY_COMPARISON.md](reports/FORECASTING_RELIABILITY_COMPARISON.md)) : sur `IPC Transport Casablanca (100 % officiel)`, `Test MASE = 0,901` (`sMAPE = 3,7 %`) ; grâce à l'alignement fin d'année du backtesting, la calibration pré-test hybride et la parcimonie sur séries reconstruites, `Tramway` passe de `MASE 2,798 → 1,488` (`IC 95 % : 100 %`), `A3–A31` relève `IC 95 %` de `8,3 % → 91,7 %` et `Bus_Casa` atteint `MASE = 0,235` (`IC 95 % : 100 %`).
 - **Limites SIG** : les couches OpenStreetMap représentent le réseau actuel (non les tracés historiques année par année) et les tampons 400–800 m mesurent des distances euclidiennes à vol d'oiseau.
 
 ---
@@ -142,17 +141,19 @@ HCP (RGPH 1960–2024, IPC Base 2017 2017–2026), Casa Transports / RATP Dev Ca
 | [docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md) | Méthodologie de reconstruction historique, validation empirique & réconciliation |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Guide utilisateur des 14 pages et filtres |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Installation locale, Streamlit Community Cloud & dépannage |
-| [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) | Rapport académique complet en français (22 sections) |
+| [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) | Rapport académique complet en français (25 sections) |
 | [docs/PRESENTATION_OUTLINE.md](docs/PRESENTATION_OUTLINE.md) | Plan de soutenance et scénario de démonstration en direct |
-| [reports/RECONSTRUCTION_BASELINE_AUDIT.md](reports/RECONSTRUCTION_BASELINE_AUDIT.md) | Audit forensique de référence du CSV original |
+| [reports/FINAL_DATASET_VALIDATION.md](reports/FINAL_DATASET_VALIDATION.md) | Validation finale du dataset consolidé v1.1.0 (acceptées / rejetées) |
+| [reports/FINAL_RELEASE_AUDIT.md](reports/FINAL_RELEASE_AUDIT.md) | Audit final de publication v1.1.0 (24 critères d'acceptation) |
+| [reports/RECONSTRUCTION_BASELINE_AUDIT.md](reports/RECONSTRUCTION_BASELINE_AUDIT.md) | Audit forensique de référence de l'archive v1.0.0 |
 | [reports/RECONSTRUCTION_VALIDATION.md](reports/RECONSTRUCTION_VALIDATION.md) | Résultats des 106 expériences empiriques sur séries officielles |
-| [reports/DATASET_COMPARISON.md](reports/DATASET_COMPARISON.md) | Comparaison Original vs Candidat et critères d'acceptation |
+| [reports/DATASET_COMPARISON.md](reports/DATASET_COMPARISON.md) | Comparaison scientifique archive v1.0.0 vs consolidation |
 | [reports/STATISTICAL_SENSITIVITY_ANALYSIS.md](reports/STATISTICAL_SENSITIVITY_ANALYSIS.md) | Sensibilité des corrélations et distributions à la reconstruction |
-| [reports/FORECASTING_RELIABILITY_COMPARISON.md](reports/FORECASTING_RELIABILITY_COMPARISON.md) | Comparaison de fiabilité prédictive (v1.0.0 vs amélioré, Original vs Candidat) |
-| [reports/FINAL_AUDIT.md](reports/FINAL_AUDIT.md) | Audit final priorisé et résolutions |
-| [reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md) | Benchmarks réels des modèles de prévision |
-| [reports/PERFORMANCE_BENCHMARK.md](reports/PERFORMANCE_BENCHMARK.md) | Mesures de performance avant/après |
-| [CHANGELOG.md](CHANGELOG.md) & [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md) | Historique et notes de version `v1.0.0` |
+| [reports/FORECASTING_RELIABILITY_COMPARISON.md](reports/FORECASTING_RELIABILITY_COMPARISON.md) | Comparaison de fiabilité prédictive (v1.0.0 vs consolidé v1.1.0) |
+| [reports/FINAL_AUDIT.md](reports/FINAL_AUDIT.md) | Audit final v1.0.0 et résolutions |
+| [reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md) | Benchmarks réels des modèles de prévision (v1.1.0) |
+| [reports/PERFORMANCE_BENCHMARK.md](reports/PERFORMANCE_BENCHMARK.md) | Mesures réelles de performance et mémoire (`86,7 Mo` pic) |
+| [CHANGELOG.md](CHANGELOG.md) & [RELEASE_NOTES_v1.1.0.md](RELEASE_NOTES_v1.1.0.md) | Historique et notes de version `v1.1.0` |
 
 ## Contexte académique & licence
 

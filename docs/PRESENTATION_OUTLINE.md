@@ -1,26 +1,26 @@
-# Plan de Soutenance & Scénario de Démonstration — Mobility Insights Casablanca–Settat
+# Plan de Soutenance & Scénario de Démonstration — Mobility Insights Casablanca–Settat (v1.1.0)
 
 > Durée recommandée : **15 minutes de présentation** + **5 minutes de démonstration en direct** + **Questions/Réponses**.
 
 ## 1. Structure du diaporama (12 diapositives)
 
-1. **Titre & contexte** : Mobility Insights — Casablanca–Settat (`1960–2026`, 14 pages, 6 724 obs., 18 sources).
-2. **Problématique & enjeux régionaux** : explosion de la mobilité dans la 1re région économique du Maroc et fragmentation des données.
-3. **Construction & audit du dataset** : 6 724 × 48, 0 doublon, transparence sur les **93,13 %** de données mixtes/interpolées/estimées vs **6,87 %** officielles directes.
-4. **Garde-fous Data Engineering** : registre centralisé de 22 indicateurs, stock vs flux, anti-double comptage TCSP/national, neutralisation broadcast macro.
-5. **Architecture logicielle multipage** : diagramme Mermaid (`app.py`, `ui/`, `pages/` 01–14, `src/`, `src/forecasting/`, CI GitHub Actions + Streamlit Community Cloud).
-6. **Pilotage stratégique & BI** : vue exécutive Page 01 (gains mesurés : chargement −62,4 %, scroll −84,2 %).
-7. **Intelligence territoriale SIG (Page 02)** : 12 couches OSM vérifiées, 220 stations, 1 924,7 km, filtrage temporel d'ouverture, buffers UTM 29N à vol d'oiseau.
-8. **Analyse statistique avancée (Page 08)** : 5 pôles / 10 modules (FDR, corrélations brutes vs $\Delta_1$, STL, ADF/KPSS, tests d'hypothèses, régressions chronologiques, ACP/clustering sur 9 provinces).
-9. **Intelligence prédictive & ML (Page 09)** : 10 modèles, zéro data leakage, Train/Val/Backtest/Test intact, incertitude 80/95 %, projections 2030.
-10. **Résultats empiriques honnêtes** : comparaison `IPC Transport (100 % officiel, Test MASE 0,83–0,90)` vs `Tramway` (chocs structurels) vs `Busway` (blocage automatique des modèles complexes sur $n=22$).
-11. **Qualité logicielle, tests & déploiement** : 55 tests `pytest` verts, validation navigateur 5 résolutions, GitHub Actions CI Python natif et déploiement direct Streamlit Community Cloud.
+1. **Titre & contexte** : Mobility Insights — Casablanca–Settat (`1960–2026`, `v1.1.0`, 14 pages, jeu de données unique consolidé `6 724 × 48`, 18 sources).
+2. **Problématique & enjeux régionaux** : dynamique de la 1re région économique du Maroc (`7,69 M` hab. au RGPH 2024) et fragmentation des données de mobilité.
+3. **Audit & consolidation sélective du dataset (v1.0 → v1.1)** : transparence absolue (**6,87 %** officielles préservées bit-à-bit, **93,13 %** reconstruites), banc de **106 expériences empiriques** sur 5 séries officielles (`Kalman RTS`, `Denton–Cholette`, `Chow–Lin`, `PCHIP`, `Linéaire`), **3 799 modifications acceptées** vs rejet des transferts non validés (`Tramway 2013–2024`, `A3–A31`, `209` saturations), `0` comptage décimal interdit (vs `1 490`), `0` écart TCSP 2025 (vs `520`).
+4. **Garde-fous Data Engineering & incertitude** : registre centralisé, stock vs flux, anti-double comptage TCSP/national, provenance cellule par cellule (`15 929` entrées) et `3 615` intervalles d'incertitude empiriquement calibrés.
+5. **Architecture logicielle multipage** : `app.py` (`st.navigation`, 14 pages), un seul chargeur de production (`ui/data_context.py`), `src/` (SIG, Statistiques, Forecasting, Reconstruction), CI GitHub Actions et déploiement natif Streamlit Community Cloud (sans Docker, pic RAM `86,7 Mo`).
+6. **Pilotage stratégique & BI** : vue exécutive Page `01` et cohérence visuelle (`DM Sans`, Navy/Teal/Amber).
+7. **Intelligence territoriale SIG (Page 02)** : 12 couches OSM vérifiées, 9 provinces, `220` stations, `1 924,7 km`, filtrage par dates d'ouverture et tampons euclidiens `400–800 m`.
+8. **Analyse statistique avancée (Page 08)** : 5 pôles / 10 modules (FDR, corrélations brutes vs $\Delta_1$, STL, ADF/KPSS, tests d'hypothèses, régressions, ACP/clustering) + exemple concret d'artefact corrigé (`Accidents vs Décès` `r = +0,824 → -0,256`).
+9. **Intelligence prédictive & ML (Page 09)** : 10 modèles, zéro data leakage, backtesting aligné sur fin d'année civile (décembre), calibration hybride pré-test et parcimonie scientifique.
+10. **Résultats prédictifs vérifiés** : `IPC Transport (100 % officiel, Test MASE 0,901)`, `Tramway (MASE 2,798 → 1,488 ; IC 95 % 100 %)`, `A3–A31 (IC 95 % 8,3 % → 91,7 %)`, `Bus (MASE 1,107 → 0,235)`, `Busway (n=22, garde-fou baselines)`.
+11. **Qualité logicielle & validation complète** : **67 / 67 tests Pytest** verts (`12,15 s`), validation navigateur sur **14/14 pages** et **5/5 résolutions** (`0` erreur, `0` débordement horizontal).
 12. **Limites scientifiques, perspectives & conclusion**.
 
 ## 2. Scénario de démonstration en direct (5 minutes)
 
-1. **Page `01 — Tableau de bord stratégique`** (45 s) : montrer les 5 KPIs, les 2 graphiques au-dessus de la ligne, changer `Période rapide` → `2012–2026` et vérifier la persistance des filtres sur `04 — Performance réseaux`, puis cliquer sur `Réinitialiser les filtres`.
-2. **Page `02 — Cartographie SIG`** (60 s) : basculer entre `Carte des infrastructures` et `Choroplèthe`, activer une couche Tramway/Busway, montrer le filtrage par date d'ouverture et l'onglet `Analyse spatiale` (tampons UTM 29N).
-3. **Page `08 — Analyse statistique avancée`** (60 s) : illustrer le sélecteur des 5 pôles (ex. *Relations et dépendances* : corrélation brute vs $\Delta_1$ + ACP provinciale).
-4. **Page `09 — Prévisions & ML`** (75 s) : montrer `Demande Tramway` (courbes Historique / Validation / Test / Futur + IC 80/95 % + projection 2030), puis basculer sur `IPC Transport (100 % Officiel)` et `Busway (série courte)` pour démontrer les garde-fous scientifiques en direct.
-5. **Page `10 — Synthèse & décisions` & `11 — Fiabilité`** (45 s) : montrer les recommandations chiffrées exportables en CSV et l'inventaire des 18 sources officielles.
+1. **Page `01 — Tableau de bord stratégique`** (45 s) : présenter les 5 KPIs, les graphiques exécutifs, changer `Période rapide` → `2012–2026`, vérifier la persistance sur `04 — Performance réseaux`, puis cliquer sur `Réinitialiser les filtres`.
+2. **Page `02 — Cartographie SIG`** (60 s) : basculer entre `Carte des infrastructures` et `Choroplèthe`, illustrer le filtrage temporel pré-ouverture et l'onglet `Analyse spatiale` (tampons `400/500/800 m`).
+3. **Page `08 — Analyse statistique avancée`** (60 s) : ouvrir le pôle *Relations et dépendances* (corrélation brute vs $\Delta_1$), puis ouvrir l'encart *Sensibilité à la reconstruction*.
+4. **Page `09 — Prévisions & ML`** (75 s) : exécuter `Demande Tramway` (montrer l'avertissement *Projection exploratoire*, la règle de parcimonie et l'onglet `Incertitude et fiabilité` avec l'audit *Vintage-Aware*), puis comparer avec `IPC Transport (100 % Officiel)`.
+5. **Page `11 — Fiabilité & qualité` & `12 — Exploration & export`** (60 s) : montrer la sous-section d'audit v1.1.0 (provenance cellule par cellule, 106 tests, décisions acceptées/rejetées) et les exports du dataset unique + fichiers de traçabilité sur Page 12.

@@ -1,11 +1,13 @@
-# Documentation du Dataset — `mobilite_casa_settat_final.csv`
+# Documentation du Dataset Unique Consolidé — `mobilite_casa_settat_final.csv` (v1.1.0)
 
 ## 1. Caractéristiques vérifiées
 
-- **Dimensions** : **6 724 lignes × 48 colonnes** (encodage UTF-8 BOM).
+- **Version faisant foi** : `v1.1.0` (consolidation sélective validée empiriquement ; empreinte SHA-256 : `af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706` ; version originale v1.0.0 archivée dans Git : `319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46`).
+- **Dimensions** : **6 724 lignes × 48 colonnes** (encodage UTF-8).
 - **Période** : **1960-01 → 2026-08** (67 années civiles, fréquence mensuelle).
-- **Intégrité structurelle** : `0` doublon complet, `0` doublon sur la clé `(Date, Segment, Zone)`, `0` date invalide, `0` valeur infinie (`±inf`), `0` valeur négative inattendue hors taux de variation.
+- **Intégrité structurelle & physique** : `0` doublon complet, `0` doublon `(Date, Segment, Zone)`, `0` date invalide, `0` valeur infinie (`±inf`), `0` comptage décimal interdit (vs `1 490` en v1.0.0), `0` écart TCSP 2025 (vs `520`), `0` écart géographique régional sécurité routière.
 - **Segments analytiques** : `16` segments couvrant `33` libellés de zones normalisés via `data/geographic/territory_mapping.csv`.
+- **Fichiers de support associés** (non alternatifs) : `data/reconstruction/reconstruction_metadata.csv` (`15 929` cellules tracées, `3 615` intervalles d'incertitude calibrés), `reconstruction_validation_results.csv` (`106` expériences) et `reconstruction_change_log.csv` (`3 799` modifications primaires).
 
 ## 2. Répartition exacte des statuts de fiabilité
 

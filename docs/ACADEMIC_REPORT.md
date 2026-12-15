@@ -1,156 +1,159 @@
-# Rapport Académique — Mobility Insights : Plateforme d'Intelligence Territoriale, Statistique et Prédictive pour la Région Casablanca–Settat
+# Rapport Académique — Mobility Insights : Casablanca–Settat (v1.1.0)
 
-> **Note de transparence** : ce rapport s'appuie exclusivement sur les données consolidées (`mobilite_casa_settat_final.csv`), les couches OpenStreetMap vérifiées et les résultats réellement calculés et testés par la plateforme. Les mentions institutionnelles (établissement, encadrant, répartition nominative des membres) sont laissées à compléter par les auteurs lors de la remise officielle.
+**Plateforme décisionnelle d'intelligence territoriale, d'analyse statistique avancée, de reconstruction historique validée et de prévision de la mobilité urbaine (1960–2026)**
 
 ---
 
 ## 1. Introduction générale
 
-L'analyse des mobilités urbaines et interurbaines constitue un enjeu central d'aménagement du territoire, de compétitivité économique et de qualité de vie. Dans les métropoles à croissance rapide, la fragmentation des sources statistiques — opérateurs de transport public, gestionnaires d'autoroutes, administrations routières, recensements démographiques et instituts statistiques — freine la compréhension globale des dynamiques de déplacement. Le projet **Mobility Insights — Casablanca–Settat** répond à ce défi en concevant et en déployant une plateforme complète de Data Engineering, Business Intelligence, SIG, analyse statistique avancée et prévision chronologique dédiée à la première région économique du Maroc.
+La région **Casablanca–Settat** concentre le premier pôle démographique et économique du Maroc (`7,69 millions` d'habitants au RGPH 2024, environ `31,3–32,3 %` du PIB national). Face à la croissance rapide de la demande de déplacements et aux investissements structurants en transports collectifs en site propre (Tramway T1–T4, Busway BW1–BW2, corridor ferroviaire TNR, axes autoroutiers A3–A31), le pilotage public exige des outils capables de croiser l'analyse descriptive (BI), la cartographie territoriale (SIG), l'inférence statistique rigoureuse et la modélisation prédictive. **Mobility Insights — Casablanca–Settat (v1.1.0)** répond à ce besoin sous la forme d'une plateforme web Python/Streamlit native de **14 pages analytiques** reposant sur un jeu de données historique consolidé unique (`6 724 × 48`).
 
 ## 2. Contexte et problématique
 
-Entre 1960 et 2026, le territoire de Casablanca–Settat a connu une mutation profonde : urbanisation accélérée, extension du parc automobile, mise en service successive des lignes de Tramway (`T1` en décembre 2012, `T2` en janvier 2019, `T3`/`T4` en septembre 2024) et de Busway (`BW1`/`BW2` en mars 2024), intensification du corridor ferroviaire TNR Casa–Berrechid–Settat et congestion autoroutière sur les axes A3–A31. La problématique scientifique adressée est double :
-1. Comment consolider et exploiter des séries historiques multi-sources hétérogènes **sans introduire de double comptage, de mélange d'unités ni de biais d'interprétation** ?
-2. Dans quelle mesure des méthodes statistiques et prédictives rigoureuses restent-elles exploitables lorsque **93,13 %** des observations mensuelles résultent de désagrégations, d'interpolations ou d'estimations ?
+Les données publiques de mobilité disponibles dans la région sont dispersées entre de multiples institutions (HCP, Casa Transports, ONCF, ADM, MEE/DGR, NARSA, Gendarmerie Royale, M'dina Bus, Cour des Comptes), publiées à des fréquences hétérogènes (mensuelle pour l'IPC, annuelle pour les bilans d'exploitation, décennale pour le RGPH) et à des échelles géographiques imbriquées (ville, préfecture, province, corridor, région, national). Cette hétérogénéité expose toute analyse naïve à quatre biais majeurs : double comptage multimodal (`TCSP = Tramway + Busway`), mélange des benchmarks nationaux et régionaux, agrégation erronée de stocks et de flux, et surestimation de la fiabilité statistique des séries mensuelles reconstruites.
 
 ## 3. Objectifs du projet
 
-- Structurer un référentiel analytique unifié et audité (`6 724` observations, `16` segments, `48` variables).
-- Construire une application multipage ergonomique de **14 pages** combinant BI, cartographie SIG vérifiée, statistiques avancées et prévisions.
-- Mettre en place des garde-fous scientifiques automatiques : prévention du data leakage, distinction stock/flux, correction FDR, validation chronologique Train/Validation/Test intact et transparence complète sur la fiabilité des données.
-- Livrer un logiciel industrialisé, testé (`55` tests automatisés), documenté et prêt au déploiement natif Python sur **Streamlit Community Cloud** (avec CI GitHub Actions).
+1. Consolider en un **jeu de données unique faisant foi** (`mobilite_casa_settat_final.csv`, 48 colonnes) 66 années d'indicateurs multimodaux, démographiques, économiques et de sécurité routière.
+2. Valider empiriquement les méthodes de reconstruction historique sur les observations officielles disponibles et documenter la provenance et l'incertitude cellule par cellule.
+3. Intégrer quatre piliers analytiques au sein d'une interface multipage moderne : **Business Intelligence**, **Intelligence Territoriale (SIG)**, **Analyse Statistique Avancée** et **Modélisation Prédictive**.
+4. Garantir la reproductibilité intégrale (tests automatisés, CLI hors-ligne, déploiement natif sans Docker).
 
-## 4. Présentation de la région Casablanca–Settat
+## 4. Présentation de Casablanca–Settat
 
-La région Casablanca–Settat regroupe **9 préfectures et provinces** (`Casablanca`, `Mohammedia`, `El Jadida`, `Settat`, `Berrechid`, `Benslimane`, `Nouaceur`, `Médiouna`, `Sidi Bennour`). Elle concentre environ **31,3 % à 32,3 % du PIB national** selon les données HCP intégrées à la base, et articule un cœur métropolitain très dense autour de Casablanca–Mohammedia avec des pôles industriels, logistiques et universitaires périphériques (Nouaceur, Berrechid, Settat, El Jadida).
+La région regroupe **9 préfectures et provinces** : préfectures de **Casablanca** (`3 218 036` hab. en 2024, en légère déconcentration depuis `3 359 818` en 2014) et **Mohammedia** (`514 057` hab.), et provinces de **Nouaceur** (`672 324` hab., forte croissance périurbaine), **Médiouna** (`345 787`), **Berrechid** (`640 657`), **Settat** (`652 292`), **Benslimane** (`279 517`), **El Jadida** (`914 367`) et **Sidi Bennour** (`451 930`). L'infrastructure structurante articule le réseau TCSP casablancais (`T1–T4`, `BW1–BW2`), le corridor ferroviaire Casa–Berrechid–Settat (TNR) et les axes autoroutiers A3–A31.
 
-## 5. Collecte et construction du dataset
+## 5. Collecte des données
 
-Le fichier principal `mobilite_casa_settat_final.csv` (conservé strictement intact) consolide **18 sources officielles** (HCP RGPH & IPC Base 2017, Casa Transports / RATP Dev Casablanca, ONCF / AMMC, Autoroutes du Maroc ADM, NARSA / METL / DRET, MEE / DGR, MTL, Gendarmerie Royale, Wilaya, M'dina Bus / Casabus Alsa / RATC / ECI Al Baida) sur la plage **1960-01 → 2026-08**. Les données géographiques (`data/geographic/`) proviennent exclusivement d'extractions **OpenStreetMap / Geofabrik** vérifiées (licence ODbL 1.0) regroupées en 12 fichiers GeoJSON normalisés en WGS84 (`EPSG:4326`).
+Le jeu de données rassemble **18 sources institutionnelles officielles** couvrant la période `1960-01` à `2026-08` (HCP RGPH & IPC Base 2017, Casa Transports / RATP Dev, ONCF / AMMC, ADM, NARSA / METL / DRET, MEE / DGR Recensement circulation & Postes permanents, MTL, Gendarmerie Royale, Wilaya, RATC, M'dina Bus, Casabus Alsa, Cour des Comptes). Les couches géographiques vectorielles proviennent d'OpenStreetMap / Geofabrik (`© OpenStreetMap contributors`, licence ODbL 1.0) et ont été validées en WGS84 (`EPSG:4326`).
 
-## 6. Prétraitement et qualité des données
+## 6. Construction du dataset historique
 
-L'audit automatisé (`reports/statistical_audit.md`, `reports/FINAL_AUDIT.md`) confirme :
-- `0` doublon complet, `0` doublon de clé `(Date, Segment, Zone)`, `0` date invalide, `0` valeur infinie, `0` valeur négative anormale.
-- **Distribution des statuts** : `420` `Reelle_Officielle` (`6,25 %`), `42` `Calculee_Donnees_Reelles` (`0,62 %`), `3 252` `Mixte_Reelle_Estimee` (`48,36 %`), `2 856` `Interpolee` (`42,47 %`), `154` `Estimee_Modele` (`2,29 %`).
-- **Corrections et garde-fous logiciels** : neutralisation des colonnes macro diffusées (lecture stricte sur segment natif via `src/indicator_registry.py`), exclusion par défaut de `TCSP_Casa_Combine` et des benchmarks nationaux, exclusion des 49 zéros pré-ouverture sans imputation `NaN → 0`, correction documentaire d'unité sur `PIB_Regional_MDH` (`% du PIB national`), et normalisation des 33 libellés territoriaux via `territory_mapping.csv`.
+La table consolidée compte **6 724 observations mensuelles** × **48 variables** réparties en **16 segments analytiques** et **33 zones géographiques** normalisées via `data/geographic/territory_mapping.csv`. Un registre centralisé (`src/indicator_registry.py`) classe chaque indicateur par unité, nature (`flux`, `stock`, `taux`, `indice`), règle d'agrégation valide (`sum`, `last`, `mean`), segments natifs et dépendances mécaniques.
 
-## 7. Architecture technique
+## 7. Audit et qualité des données
 
-L'application adopte une architecture modulaire en couches (`docs/ARCHITECTURE.md`) :
-- `app.py` : point d'entrée multipage allégé (`st.navigation` + `st.Page`, 14 pages numérotées `01` à `14`).
-- `ui/` & `assets/styles.css` : design system centralisé (`DM Sans`, Navy `#132F3E`, Teal `#0F766E`, Amber `#C97A1D`), thème Plotly unifié, composants réutilisables et filtres globaux persistants (`st.session_state`).
-- `pages/` : 14 pages analytiques à exécution paresseuse.
-- `src/` : moteurs indépendants SIG (`geo_*`), statistiques (`12` modules) et prévision (`src/forecasting/`, `7` modules).
+L'audit forensique de la version originale v1.0.0 (`SHA-256 : 319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46`) a révélé :
+- **462 observations officielles ou calculées sur réel (`6,87 %`)** contre **6 262 observations reconstruites (`93,13 %`)** (`Mixte_Reelle_Estimee` : 48,36 % ; `Interpolee` : 42,47 % ; `Estimee_Modele` : 2,29 %).
+- **1 490 valeurs décimales interdites** sur les 4 colonnes de comptage de `Securite_Routiere` et **91 sommes annuelles non entières**, plus un écart régional/provincial de `0,40`.
+- Des **discontinuités artificielles décembre → janvier** (*step problem*) atteignant `41,66 %` sur `Bus_Casa` (`4,96×` la variation intra-annuelle) et `34,23 %` sur `Trafic_Routier_Postes_Permanents` (`2,41×`).
+- Un écart comptable jusqu'à **520 voyageurs/mois** en 2025 entre `TCSP_Casa_Combine` et `Tramway_Casa + Busway_Casa`.
+- Une **anomalie d'intitulé sur `PIB_Regional_MDH`**, dont les valeurs (`31,3–32,3`) correspondent à une **part (%) du PIB national** et non à des millions de dirhams ; aucune valeur en MDH n'a été fabriquée en l'absence de comptes régionaux officiels complets.
 
-## 8. Analyse exploratoire
+## 8. Reconstruction historique
 
-L'analyse exploratoire (Pages `01`, `03`–`07`) met en lumière :
-- L'essor structurel du **Tramway de Casablanca** (atteignant `85,8 M` voyageurs cumulés sur la dernière année complète filtrée après l'extension T3–T4) face au choc majeur de la crise COVID-19 en 2020–2021.
-- La différenciation fonctionnelle entre réseaux urbains (temps moyens `24–27 min` sur Busway/Tramway) et corridors interurbains (`53 min` sur TNR Casa–Settat).
-- La concentration territoriale des nouvelles immatriculations et des accidents corporels sur la préfecture de Casablanca, ainsi que la hausse marquée des indices IPC Transport et IPC Carburants (Base 2017) depuis 2021–2022.
+Le package modulaire `src/reconstruction/` (12 modules) distingue les méthodes selon la sémantique de chaque indicateur :
+- **Interpolation & espace d'états (`interpolation.py`)** : linéaire, log-linéaire, PCHIP, Log-PCHIP, paliers discrets (`stepwise`), interpolation saisonnière (moyenne mobile centrée 2×12) et **lisseur d'espace d'états Kalman Rauch–Tung–Striebel (RTS)**.
+- **Désagrégation temporelle (`temporal_disaggregation.py`)** : référence uniforme pondérée jours calendaires, proportionnelle (pro-rata), **Denton–Cholette proportionnel et additif (1971/1984)** par système KKT exact, et **Chow–Lin (1971) GLS AR(1)**.
+- Les indicateurs discrets ou constants (`Tarif_Moyen_MAD`, `Temps_Trajet_Moyen_Min`, `Frequence_Passage_Heure`, `Recettes_Transport_MDH`, stocks d'infrastructure) sont strictement préservés sans variance artificielle.
 
-## 9. Business Intelligence et visualisation
+## 9. Validation scientifique des méthodes
 
-Le tableau de bord stratégique (`01 — Tableau de bord stratégique`) synthétise en vue exécutive au-dessus de la ligne de flottaison : 5 KPIs contextualisés (effectif, réseaux actifs, couverture territoriale, ancrage bilans & réel, volume Tramway), la trajectoire historique normalisée Base 100, la saturation comparée et la couverture par grand domaine. Tous les graphiques Plotly suivent une palette sémantique constante par mode de transport et évitent les camemberts superflus ou graphiques 3D.
+Un banc automatisé de **106 expériences reproductibles (`seed = 42`)** a été exécuté exclusivement sur les **5 familles d'observations officielles vérifiées** (`reports/RECONSTRUCTION_VALIDATION.md`) :
 
-## 10. Cartographie territoriale
+| Famille (Banc officiel) | Protocole | Référence → Retenue | sMAPE | Gain relatif |
+| --- | --- | --- | --- | --- |
+| **Demande TC (`Bus_Casa`, 72 mois officiels)** | Masquage lacunes (1m, 3m, 6m, 12m) | Linéaire → **Kalman RTS saisonnier** | 8,54 % → **5,39 %** | **+37,0 %** |
+| **Trafic routier (`Postes Permanents`, 42 mois réels)** | Désagrégation TMJA (24 mois) | Pro-rata OOS → **Denton–Cholette neutre** | 17,42 % → **11,13 %** | **+36,1 %** |
+| **Trafic routier (`Postes Permanents`, 2021–2022)** | Masquage lacunes (1m, 3m, 6m) | Sais. (11,08 %) / Lin. (7,17 %) → **PCHIP** | 7,17 % → **6,95 %** | **+3,0 %** (+37,3 % vs sais.) |
+| **Sécurité routière (`Grand Casa`, 36 mois officiels)** | Désagrégation Accidents & Décès | Pro-rata 2007 → **Denton–Cholette neutre + Hamilton** | 23,10 % → **16,76 %** | **+27,4 %** |
+| **Sécurité routière (`Grand Casa`, 2012–2013)** | Masquage lacunes (1m, 3m, 6m) | Linéaire → **Kalman RTS + entier** | 26,46 % → **25,45 %** | **+3,8 %** |
+| **Démographie (`RGPH`, 10 holdouts intérieurs)** | Leave-One-Interior-Census-Out | PCHIP → **Linéaire intercensitaire** | 11,97 % → **9,08 %** | **+24,2 %** |
+| **Indices économiques (`IPC Transport Casa`, n=116)** | Désagrégation (aux = `IPC_Carburants`) | Pro-rata/Uniforme → **Chow–Lin** | 1,71 % → **0,61 %** | **+64,3 %** *(IPC non modifié : 100 % officiel)* |
 
-La Page `02 — Cartographie territoriale` intègre un SIG complet sous Folium/GeoPandas (`docs/GIS_METHODOLOGY.md`) :
-- **12 couches vérifiées** : limites régionale, provinciales (9) et communales, lignes et stations Tramway T1–T4 (`15` axes majeurs et `220` stations/gares cartographiées sur `1 924,7 km` de réseaux), Busway BW1–BW2, réseau ONCF, autoroutes A3/A31 et routes classées.
-- **7 modes cartographiques** (Infrastructures, Choroplèthe, Demande, Saturation, Sécurité, Démographie, Multimodal), filtrage temporel respectant les dates d'ouverture officielles et analyses spatiales métriques en **UTM 29N (`EPSG:32629`)** avec tampons 400 / 500 / 800 m explicitement étiquetés « à vol d'oiseau ».
+## 10. Réconciliation des observations
 
-## 11. Analyse statistique avancée
+La consolidation sélective v1.1.0 (`SHA-256 : af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706`) **accepte uniquement** les 5 groupes directement validés ou comptablement exacts (**3 799 cellules primaires** + **4 071 KPI dépendants recalculés**) et **rejette explicitement** les transferts non validés (`Tramway 2013–2024`, `Autoroute_A3_A31`, `ADM`, `ONCF National`, éliminant les `209` modifications non validées de `Taux_Saturation_Pct`). Résultats vérifiés (`reports/FINAL_DATASET_VALIDATION.md`) :
+- **462 / 462 observations officielles** préservées bit-à-bit ; authenticité strictement inchangée à **6,87 %**.
+- Comptages décimaux interdits : **1 490 → 0** ; sommes annuelles non entières : **91 → 0** ; écart régional/provincial sécurité routière : **0,40 → 0,00** ; écart mensuel max TCSP 2025 : **520 → 0 voyageur**.
+- Saut artificiel décembre→janvier : `Bus_Casa` **41,66 % → 9,46 %** (`4,96× → 1,09×`), `Postes Permanents` **34,23 % → 16,49 %** (`2,41× → 1,21×`, CAGR identique `−3,65 %`).
 
-La Page `08 — Analyse statistique avancée` regroupe **10 modules analytiques en 5 pôles thématiques** à exécution paresseuse (`docs/STATISTICAL_METHODOLOGY.md`) :
-1. *Exploration statistique* : statistiques descriptives complètes, ECDF, KDE, boxplots/violins et comparaisons multi-dimensions.
-2. *Relations et dépendances* : corrélations Pearson/Spearman/Kendall avec correction **Benjamini–Hochberg (FDR)**, comparaison **brut vs différencié ($\Delta_1$)** anti-tendances fallacieuses, corrélation partielle, cross-corrélation décalée, **ACP standardisée** et **clustering territorial** (K-Means++ / Ward strictement sur les 9 provinces).
-3. *Analyse temporelle* : MoM, YoY, CAGR, moyennes mobiles, STL/additive/multiplicative, ACF/PACF, tests **ADF & KPSS**, ruptures structurelles et profils saisonniers ventilés **Officiel direct vs Reconstruit**.
-4. *Inférence et modélisation* : vérification automatique Shapiro–Wilk/Levene, tests paramétriques/non paramétriques + tailles d'effet (Cohen's $d$, Hedges' $g$, $\eta^2$, $\epsilon^2$, V de Cramér), régressions MCO/polynomiale/robuste/Ridge/Lasso avec **split chronologique**, VIF, Breusch–Pagan, Durbin–Watson et distance de Cook.
-5. *Fiabilité et conclusions* : comparaison des 3 modes de fiabilité, Moving Block Bootstrap et moteur d'insights dynamiques.
+## 11. Quantification de l'incertitude
 
-## 12. Séries temporelles
+Les métadonnées de provenance au niveau cellule (`data/reconstruction/reconstruction_metadata.csv`, **15 929 entrées** uniques) distinguent l'authenticité au niveau ligne (`Statut_Donnee`) de la fiabilité par indicateur. Aucune borne arbitraire (±10 % / ±20 %) n'est assignée : **3 615 cellules reconstruites** disposent d'intervalles à 80 % calibrés exclusivement sur les résidus empiriques de validation (Moving-Block Bootstrap $b = 3$) ou sur l'écart-type a posteriori Kalman RTS ; les autres sont marquées *Indisponible (non calibrable)*.
 
-L'audit temporel démontre des comportements contrastés : `IPC Transport` et `IPC Carburants` (116 mois continus 100 % officiels), `Tramway` (157 mois continus), `Autoroutes A3–A31` (108 mois), `TNR` et `Postes permanents` (84 mois), mais des contraintes majeures sur `Bus_Casa` (lacune de 24 mois traitée par extraction du bloc continu récent) et `Busway_Casa` (22 mois actifs, insuffisant pour STL et modèles complexes).
+## 12. Architecture technique
 
-## 13. Modèles de prévision
+L'application repose sur une architecture Python/Streamlit native (sans Docker) organisée autour d'un point d'entrée unique (`app.py`, `st.navigation` + `st.Page` sur **14 pages exactes**), un chargeur centralisé unique (`ui/data_context.py`), un design system partagé (`ui/theme.py`, `ui/components.py`, `ui/chart_theme.py`, `assets/styles.css`) et quatre packages métier : `src/geo_*` (SIG), `src/statistical_*` (statistiques), `src/forecasting/` (prévisions) et `src/reconstruction/` (audit, validation, réconciliation, incertitude). Les mesures réelles (`reports/PERFORMANCE_BENCHMARK.md`) confirment un pic mémoire Python de **86,7 Mo** et `12,61 Mo` d'assets embarqués, compatibles avec Streamlit Community Cloud.
 
-Le package `src/forecasting/` (`docs/FORECASTING_METHODOLOGY.md`) met en œuvre **10 modèles** avec prévention stricte du data leakage :
-- *Références* : Naïf, Naïf saisonnier, Moyenne mobile.
-- *Statistiques* : Lissage exponentiel (SES), Holt-Winters amorti, ARIMA, SARIMA, SARIMAX (variables exogènes projetées causalement).
-- *Machine Learning récursif* : Random Forest Regressor (CART), GBDT régularisé L2 (NumPy/SciPy exact ; XGBoost natif si disponible).
-- *Optionnel* : Prophet (détection automatique sans échec si non installé).
+## 13. Business Intelligence
 
-## 14. Évaluation et comparaison des modèles
+Les pages `01` et `03` à `07` offrent une lecture exécutive et thématique complète : tableau de bord stratégique, dynamique temporelle mensuelle/annuelle, comparaison des performances modales sans double comptage, trajectoires historiques multi-décennies, parc automobile/réseau routier/sécurité routière, et cadrage démographique et économique. Des filtres globaux partagés via `st.session_state` (période, famille, segment, zone, statut) assurent la cohérence transversale.
 
-Les résultats réels issus du protocole **Train / Validation (tuning) / Backtesting glissant / Test final intact** (`reports/MODEL_EVALUATION.md`) démontrent :
-- **IPC Transport — Casablanca (100 % officiel, $n=116$)** : `Moyenne mobile` / `SARIMA` atteignent `Test MASE = 0,825–0,901` (`sMAPE = 3,4–3,7 %`) avec une couverture IC 95 % de `75–100 %`, confirmant une prévisibilité maîtrisée sur une série officielle sans choc d'infrastructure.
-- **Tramway Casablanca ($n=157$, 0,6 % officiel direct)** : les chocs structurels récents (montée en charge T3–T4 après 2024) rendent le jeu de test final particulièrement exigeant (`Test MASE = 1,252` pour ARIMA et `1,488` pour le Naïf), illustrant la supériorité fréquente de modèles parcimonieux en régime de rupture.
-- **Busway Casablanca ($n=22$)** : les garde-fous limitent automatiquement l'évaluation aux 3 modèles simples (`Test MASE = 0,228` sur Moyenne mobile) et bloquent toute extrapolation 2030 non justifiée.
+![Tableau de bord stratégique v1.1.0](../assets/images/page01_dashboard_v110.png)
 
-## 15. Interface utilisateur
+## 14. Intelligence territoriale et GIS
 
-La refonte multipage et le design system centralisé (`reports/ui_ux_audit.md`) ont réduit le temps de chargement initial de **6,81 s à 2,56 s (−62,4 %)** et la hauteur de la page d'accueil de **14 571 px à 2 306 px (−84,2 %)**, avec **0 débordement horizontal** vérifié sur 5 résolutions (`1920×1080`, `1440×900`, `1366×768`, `768×1024`, `390×844`).
+La Page `02 — Cartographie territoriale` (`src/geo_*.py`) intègre **12 couches vectorielles GeoJSON vérifiées** couvrant les **9 provinces/préfectures**, `15` itinéraires structurants (`T1–T4`, `BW1–BW2`, corridor ferroviaire, autoroutes A3–A31, routes principales) et `220` stations/gares (`1 924,7 km` cartographiés). Elle propose 7 modes cartographiques Folium, des filtres temporels respectant les dates d'ouverture des infrastructures, des indicateurs de densité spatiale (projetés en `EPSG:26191` / `EPSG:3857`) et des tampons d'accessibilité à vol d'oiseau (`400 m`, `500 m`, `800 m`) explicitement étiquetés comme approximations euclidiennes.
 
-## 16. Tests et validation
+## 15. Analyse statistique avancée
 
-La suite automatisée comporte **55 tests Pytest répartis sur 10 modules** (`reports/TEST_RESULTS.md`), tous passés (`55 passed, 0 failed, 0 skipped`), couvrant l'intégrité du dataset, les 12 couches SIG, les calculs statistiques contrôlés, la preuve formelle d'absence de fuite temporelle sur les features et sur le jeu Test intact, et la navigation exacte `01`–`14`. Chaque page a également été validée en direct dans un navigateur réel avec **0 exception Streamlit**.
+La Page `08 — Analyse statistique avancée` regroupe 10 modules scientifiques en 5 pôles : statistiques descriptives pondérées et distributions (ECDF, KDE, boxplots, violons), corrélations Pearson/Spearman/Kendall/partielles/décalées avec correction FDR Benjamini–Hochberg et comparaison brute vs différenciée, tests d'hypothèses guidés par les prérequis (Shapiro–Wilk, Levene, Student/Welch, Mann–Whitney, ANOVA/Kruskal–Wallis, Chi²) avec tailles d'effet, régressions OLS/polynomiale/robuste/Ridge/Lasso (diagnostics VIF, résidus, Q–Q), ACP et clustering territorial provincial.
 
-## 17. Résultats et interprétations
+**Enseignement clé de sensibilité statistique (`reports/STATISTICAL_SENSITIVITY_ANALYSIS.md`) :** dans le dataset original v1.0.0, la corrélation mensuelle `Accidents vs Décès` en région (`2016, 2017, 2020`) atteignait `r = +0,8241` (`ΔMoM r = +0,9581`) uniquement parce que les deux colonnes partageaient le même profil saisonnier synthétique. La consolidation v1.1.0 (Denton–Cholette neutre sans saisonnalité imposée) ramène cette relation à `r = -0,2562`, cohérent avec les bilans annuels officiels (hausse des accidents en 2020 mais baisse des décès).
 
-La Page `10 — Synthèse analytique et recommandations` agrège dynamiquement l'ensemble des piliers (BI, SIG, statistiques et prévisions) en recommandations prioritaires traçables : suivi de la saturation des réseaux sous tension, déploiement de collectes mensuelles directes pour réduire les 93,13 % de données reconstruites, enrichissement station-par-station du SIG et utilisation des fourchettes IC 95 % pour la planification.
+## 16. Analyse des séries temporelles
 
-## 18. Limites scientifiques
+Le pôle temporel implémente variations MoM/YoY, CAGR, moyennes mobiles (3, 6, 12 mois), volatilité glissante, indices Base 100, décomposition additive/multiplicative/STL, fonctions ACF/PACF, tests de stationnarité ADF/KPSS, détection de ruptures structurelles et profils saisonniers année × mois, avec blocage explicite de STL sur séries trop courtes (ex. Busway, $n = 22$) et avertissement systématique sur la saisonnalité reconstruite.
 
-1. **Part élevée de données reconstruites (93,13 %)** : les intervalles de prévision et tests inférentiels mesurent la variabilité d'échantillonnage mais ne quantifient pas l'erreur de modèle des séries reconstruites.
-2. **Ruptures de régime exogènes** : aucun modèle univarié/exogène simple ne prévoit les futures décisions d'investissement (nouvelles lignes, réformes tarifaires) ni les chocs sanitaires.
-3. **Limites SIG** : géométries actuelles OpenStreetMap (non historiques) et accessibilité euclidienne (vol d'oiseau) faute de graphe piéton complet et de comptages par station.
-4. **Environnement Windows Application Control** : substitution transparente des extensions Cython bloquées par des implémentations exactes NumPy/SciPy (nommées explicitement sans ambiguïté).
+## 17. Modélisation prédictive
 
-## 19. Perspectives d'amélioration
+La Page `09 — Prévisions et intelligence prédictive` (`src/forecasting/`) évalue jusqu'à **10 modèles** (`Naïf`, `Naïf saisonnier`, `Moyenne mobile`, `SES`, `Holt-Winters`, `ARIMA`, `SARIMA`, `SARIMAX`, `Random Forest CART`, `GBDT régularisé L2`) sous séparation chronologique stricte **Train / Validation / Test final intact**, features causales (`lag <= t - 1`, zéro data leakage vérifié par test automatisé), backtesting rolling-origin aligné sur **fin d'année civile (décembre)** pour les séries reconstruites (prévention de la fuite intra-annuelle), calibration hybride pré-test des intervalles 80 % / 95 % et règle de parcimonie scientifique sur séries reconstruites.
 
-- Intégration de flux mensuels directs par API ou open data (billetterie TCSP, comptages permanents MEE/DGR, bulletins NARSA).
-- Analyse d'accessibilité piétonne sur graphe routier réel (isochrones 5/10/15 minutes) et comptages de fréquentation par station.
-- Ajout futur, une fois des données haute fréquence directes disponibles, de modules dédiés de détection d'anomalies temps réel et de simulation de scénarios de transfert modal.
+## 18. Évaluation des modèles
 
-## 20. Conclusion générale
+Résultats réels mesurés sur le jeu consolidé v1.1.0 (`reports/MODEL_EVALUATION.md`, `reports/FORECASTING_RELIABILITY_COMPARISON.md`) :
 
-**Mobility Insights — Casablanca–Settat (v1.0.0)** démontre qu'il est possible de bâtir une plateforme décisionnelle multipage à la fois esthétique, performante et scientifiquement honnête. En plaçant la traçabilité des sources, la prévention des biais statistiques, la validation chronologique sans fuite et la transparence sur l'incertitude au cœur de son architecture, le projet offre un outil crédible pour la soutenance académique comme pour la valorisation professionnelle en Data Engineering et Data Science.
+| Série cible | Part off. | Modèle retenu (pré-test) | Test MASE (v1.0 → v1.1) | Couv. IC 80 / 95 % | Larg. IC 80 % |
+| --- | --- | --- | --- | --- | --- |
+| **IPC Transport — Casablanca** | **100,0 %** | Moyenne mobile | `0,901` → **`0,901`** | `66,7 / 75,0 %` | `7,5 %` |
+| **Demande Tramway — Casablanca** | 0,6 % | Naïf (persistance) | `2,798` → **`1,488`** | `100,0 / 100,0 %` | `88,7 %` |
+| **Autoroutes A3–A31 (TMJA)** | 0,0 % | Random Forest (CART) | `1,050` → **`1,008`** | `41,7 / 91,7 %` | `24,7 %` |
+| **Demande Bus — Grand Casa** | 25,0 % | Holt-Winters (amorti) | `1,107` → **`0,235`** | `91,7 / 100,0 %` | `18,1 %` |
+| **Demande Busway (n = 22)** | 0,0 % | Moyenne mobile | `0,228` → **`0,228`** | `100,0 / 100,0 %` | `22,1 %` |
 
-## 21. Validation scientifique et amélioration de la reconstruction des données historiques
+La validation chronologique imbriquée (−12 mois) confirme la stabilité des résultats et 15 trajectoires réconciliées montrent une dispersion prédictive de `11,4 %` (Tramway) à `15,4 %` (A3–A31) imputable uniquement à l'incertitude de reconstruction.
 
-### 21.1 Distinction fondamentale entre authenticité et rigueur de reconstruction
+## 19. Interface utilisateur
 
-L'audit initial a établi que **93,13 %** des 6 724 observations du fichier `mobilite_casa_settat_final.csv` proviennent de désagrégations annuelles, d'interpolations intercensitaires ou d'estimations calibrées, contre **6,87 %** (462 lignes) d'observations mensuelles directes officielles ou calculées sur comptages réels. Ce travail complémentaire ne prétend en aucun cas augmenter le taux d'authenticité du jeu de données — celui-ci demeure strictement identique (**6,87 %**, vérifié par empreinte SHA-256 et verrouillage intégral des 462 lignes officielles). Il vise à améliorer la **rigueur économétrique**, la **conformité physique**, la **validation empirique**, la **quantification d'incertitude** et la **traçabilité au niveau cellule**.
+Le design system centralisé (`#132F3E`, `#1B4154`, `#0F766E`, `#C97A1D`, `#F4F7F6`, typographie `DM Sans`) unifie les 14 pages en 5 catégories, sans aucun sélecteur temporaire de version de dataset. La Page `11 — Fiabilité et traçabilité des données` expose de façon transparente la provenance cellule par cellule, les 106 tests de validation et le tableau des décisions acceptées/rejetées de la consolidation v1.1.0.
 
-### 21.2 Validation empirique sur les 5 séries officielles du projet
+![Audit de reconstruction v1.1.0 sur la page 11](../assets/images/page11_reconstruction_v110.png)
 
-Un banc automatisé de **106 expériences reproductibles (`seed = 42`)** a masqué des observations officielles vérifiées (lacunes de 1 à 24 mois, désagrégation annuelle → mensuelle hors échantillon et validation croisée intercensitaire sur 10 points RGPH) :
+## 20. Tests et validation
 
-- **Demande TC (`Bus_Casa`, 72 mois officiels)** : sur les lacunes multimensuelles, le lisseur d'espace d'états **Kalman RTS saisonnier** atteint `sMAPE = 5,39 %` contre `8,54 %` pour l'interpolation linéaire (**−37,0 % d'erreur**) et `9,16 %` pour PCHIP.
-- **Trafic routier (`Postes Permanents`, 42 mois réels)** : en désagrégation TMJA pondérée par jours calendaires, **Denton–Cholette neutre** atteint `sMAPE = 11,13 %` contre `17,42 %` pour la désagrégation pro-rata (**−36,1 %**) ; sur les lacunes intérieures, **PCHIP** obtient `6,95 %` contre `11,08 %` pour la complétion saisonnière.
-- **Sécurité routière (`Grand Casablanca`, 36 mois officiels)** : **Denton–Cholette neutre + arrondi entier de Hamilton** réduit la sMAPE de `23,10 %` à `16,76 %` (**−27,4 %**) tout en supprimant l'ensemble des **1 490 comptages décimaux impossibles** et les **91 sommes annuelles non entières**.
-- **Démographie (`Contexte_Demographique`, 10 recensements RGPH masqués)** : l'interpolation linéaire intercensitaire (`sMAPE = 9,08 %`) surpasse PCHIP (`11,97 %`, **−24,2 %**) tout en garantissant l'additivité géographique exacte entre territoires.
-- **Indices économiques (`IPC Transport Casablanca`, 100 % officiel)** : la désagrégation **Chow–Lin** avec l'auxiliaire `IPC_Carburants` réduit l'erreur de `1,71 %` à `0,61 %` (−64,3 %), mais l'IPC étant déjà 100 % officiel, aucune cellule n'est modifiée.
+- **Tests automatisés (`python -m pytest tests/ -v`)** : **67 passed, 0 failed, 0 skipped** en `12,15 s` sur 11 modules (`reports/TEST_RESULTS.md`), incluant le contrôle SHA-256 consolidé, la préservation bit-à-bit des 462 lignes officielles, l'absence de fuite temporelle et la conformité physique globale.
+- **Validation navigateur en direct (`http://localhost:8510`)** : **14 / 14 pages validées** (`0` exception Streamlit, `0` erreur console) et **5 / 5 résolutions responsive validées** (`1920×1080`, `1440×900`, `1366×768`, `768×1024`, `390×844`, `0` débordement horizontal).
 
-### 21.3 Jeu de données candidat, sensibilité statistique et fiabilité prédictive
+## 21. Résultats obtenus
 
-Le pipeline génère un jeu de données candidat séparé (`data/reconstruction/mobilite_casa_settat_candidate.csv`, même schéma de 48 colonnes, **4 490 cellules reconstruites affinées** sur **15 929 cellules tracées** dans `reconstruction_metadata.csv`) sans altérer le fichier de production :
+La plateforme consolide en un outil décisionnel unique : un dataset de production scientifiquement assaini (`0` violation entière, `0` écart TCSP 2025, `0` écart géo sécurité routière), une traçabilité intégrale (`15 929` cellules documentées, `3 615` intervalles calibrés), 14 pages rapides (`86,7 Mo` pic RAM), une cartographie SIG complète (`9/9` provinces, `220` stations) et des recommandations dynamiques fondées sur les faits (Page `10`).
 
-- **Conformité physique et réconciliation** : `0` comptage décimal interdit (vs `1 490`), `0` écart régional/provincial sur la sécurité routière (vs `0,40`), `0` écart mensuel sur `TCSP_Casa_Combine = Tramway + Busway` en 2025 (vs `520` voyageurs), et forte réduction des sauts artificiels décembre→janvier (`Bus_Casa` : `41,66 % → 9,46 %` ; `Postes Permanents` : `34,23 % → 16,49 %`).
-- **Sensibilité statistique** : l'analyse comparative révèle que la forte corrélation mensuelle `Accidents vs Décès` dans l'original (`r = +0,8241`) était un artefact d'un profil saisonnier synthétique partagé, disparaissant dès que chaque série est désagrégée sans saisonnalité imposée (`r = -0,2562`, cohérent avec les bilans annuels 2016–2020).
-- **Incertitude et prévision** : **3 929 cellules reconstruites (28,3 %)** reçoivent des bornes à 80 % calibrées sur résidus empiriques (Moving-Block Bootstrap / Kalman RTS), les autres restant explicitement marquées *Indisponible (non calibrable)*. L'alignement du backtesting sur fins d'année civile (décembre), la calibration pré-test hybride et la règle de parcimonie sur séries reconstruites réduisent le `Test MASE` du Tramway de **2,798 à 1,488** (`IC 95 %` : `66,7 % → 100 %`) et relèvent la couverture `IC 95 %` de l'Autoroute A3–A31 de **8,3 % à 91,7 %**, tout en préservant l'exactitude du benchmark officiel `IPC Transport` (`MASE = 0,901`).
+## 22. Limites scientifiques
 
-**Recommandation scientifique :** adoption partielle et sélective du jeu de données candidat pour les familles empiriquement validées (Sécurité routière, Postes permanents, Bus, TCSP 2025, Démographie multi-RGPH), en conservant le fichier original intact comme référence de production tant que la bascule n'est pas explicitement décidée.
+1. **Part élevée d'observations reconstruites (`93,13 %`)** : aucun traitement mathématique ne remplace des relevés mensuels directs non publiés.
+2. **Séries sans banc mensuel officiel direct** : `Immatriculations_Nouvelles`, `TNR_Casa_Settat`, `Taxi_Casa`, `Tramway 2013–2024` et `Autoroute_A3_A31` ne disposent pas de référence mensuelle directe pluriannuelle ; leurs valeurs originales ont donc été conservées avec avertissement explicite.
+3. **Anomalie d'unité `PIB_Regional_MDH`** : colonne exprimée en `%` du PIB national (`31,3–32,3 %`) non convertie sans comptes régionaux officiels en MDH.
+4. **Indépendance partielle de la fenêtre test 2025** : déjà observée en v1.0.0, d'où l'ajout systématique d'une validation chronologique imbriquée (−12 mois).
+5. **Limites SIG** : géométries OpenStreetMap actuelles (non historiques) et accessibilité euclidienne (vol d'oiseau).
 
-## 22. Bibliographie et sources
+## 23. Perspectives
+
+- Intégration de flux mensuels directs en open data / API (billetterie TCSP, comptages permanents MEE/DGR, bulletins mensuels NARSA).
+- Analyse d'accessibilité piétonne sur graphe routier réel (isochrones 5/10/15 minutes) et données de validation par station.
+- Ajout futur de modules de détection d'anomalies temps réel et de simulation de transfert modal dès que des séries mensuelles directes seront disponibles.
+
+## 24. Conclusion générale
+
+**Mobility Insights — Casablanca–Settat (v1.1.0)** illustre une démarche complète d'ingénierie des données et de Data Science où l'honnêteté scientifique prime sur l'esthétique des scores. En consolidant sélectivement les seules améliorations validées empiriquement, en rejetant les transferts douteux, en préservant intactes les 462 observations officielles et en exposant clairement chaque limite et chaque incertitude, la plateforme constitue un livrable robuste, reproductible et directement défendable devant un jury académique comme en contexte professionnel.
+
+## 25. Références et sources
 
 - **HCP (Haut-Commissariat au Plan)** : Recensements Généraux de la Population et de l'Habitat (RGPH 1960–2024) ; Base de données statistiques IPC Base 2017 (2017–2026) ; Annuaires Statistiques Régionaux Casablanca–Settat.
 - **Casa Transports SA / RATP Dev Casablanca** : Rapports d'exploitation et bilans Tramway (T1–T4) et Busway (BW1–BW2), 2012–2025.
 - **ONCF / AMMC** : Rapports annuels et indicateurs ferroviaires (TNR Casa–Settat, Train Régional et National), 2019–2025.
 - **Autoroutes du Maroc (ADM)** : Rapports financiers et indicateurs de trafic autoroutier (A3–A31 et réseau national), 2017–2025.
-- **MEE / DGR & MTL / NARSA / DRET / Gendarmerie Royale** : Recensement de la circulation routière, postes permanents de comptage, immatriculations, parc automobile et bilans d'accidentalité (1965–2024).
-- **M'dina Bus / Casabus Alsa / RATC / ECI Al Baida / Cour des Comptes / Wilaya** : Bilans historiques bus urbains et taxis (1997–2022).
+- **MEE / DGR, MTL, NARSA, DRET, Gendarmerie Royale** : Recensement de la circulation routière, postes permanents de comptage, immatriculations, parc automobile et bilans d'accidentalité (1965–2024).
+- **M'dina Bus, Casabus Alsa, RATC, ECI Al Baida, Cour des Comptes, Wilaya** : Bilans historiques bus urbains et taxis (1997–2022).
 - **OpenStreetMap & Geofabrik** : Couches vectorielles routières, ferroviaires, TCSP et limites administratives (`© OpenStreetMap contributors`, licence ODbL 1.0).
-- **Références méthodologiques** : Hyndman & Athanasopoulos, *Forecasting: Principles and Practice* (3e éd.) ; Cleveland et al. (1990), *STL: A Seasonal-Trend Decomposition Procedure Based on Loess* ; Benjamini & Hochberg (1995), *Controlling the False Discovery Rate*.
+- **Références scientifiques** : Denton (1971) & Cholette (1984), *Adjustment of Sub-Annual Series to Yearly Benchmarks* ; Chow & Lin (1971), *Best Linear Unbiased Interpolation, Distribution, and Extrapolation of Time Series* ; Fritsch & Carlson (1980), *Monotone Piecewise Cubic Interpolation* ; Rauch, Tung & Striebel (1965), *Maximum Likelihood Estimates of Linear Dynamic Systems* ; Hyndman & Athanasopoulos, *Forecasting: Principles and Practice* (3e éd.) ; Cleveland et al. (1990), *STL* ; Benjamini & Hochberg (1995), *FDR*.

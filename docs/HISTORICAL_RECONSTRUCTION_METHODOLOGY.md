@@ -1,8 +1,8 @@
 # Méthodologie de Reconstruction Historique, Validation Empirique et Traçabilité Scientifique
 
-**Projet :** Mobility Insights — Casablanca–Settat  
-**Jeu de données de production (immuable) :** `mobilite_casa_settat_final.csv` (`6 724 × 48`, SHA-256 : `319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46`)  
-**Jeu de données candidat (lecture seule) :** `data/reconstruction/mobilite_casa_settat_candidate.csv` (`6 724 × 48`)
+**Projet :** Mobility Insights — Casablanca–Settat (`v1.1.0`)  
+**Jeu de données de production unique consolidé :** `mobilite_casa_settat_final.csv` (`6 724 × 48`, SHA-256 : `af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706`)  
+**Archive originale v1.0.0 (historique Git `c16d9ed`) :** SHA-256 `319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46`
 
 ---
 
@@ -67,16 +67,16 @@ Le package `src/reconstruction/` implémente deux grandes familles d'algorithmes
 
 ---
 
-## 6. Sélection sélective et réconciliation sous contraintes (`reconciliation.py`)
+## 6. Sélection sélective et consolidation définitive v1.1.0 (`reconciliation.py`, `reports/FINAL_DATASET_VALIDATION.md`)
 
-Seules les familles bénéficiant d'une amélioration empiriquement démontrée ou corrigeant une violation physique/comptable sont modifiées dans le candidat (**4 490 cellules modifiées sur 15 929 cellules tracées**, toutes exclusivement reconstruites) :
+Seules les 5 familles bénéficiant d'une **validation empirique directe sur leurs propres séries officielles** ou d'une **réconciliation comptable exacte** ont été consolidées dans `mobilite_casa_settat_final.csv` (**3 799 cellules primaires modifiées** + **4 071 KPI dépendants synchronisés** sur **15 929 cellules tracées**). Tous les transferts inter-segments non validés (`Tramway 2013–2024`, `Autoroute_A3_A31`, `ADM`, `ONCF National`, et `209` saturations) ont été **explicitement rejetés** :
 
-- **Observations officielles verrouillées** : **462 / 462 (100 % identiques)** ; taux d'authenticité strictement inchangé (**6,87 %**).
+- **Observations officielles verrouillées** : **462 / 462 (100 % bit-à-bit identiques à l'archive v1.0.0)** ; taux d'authenticité strictement inchangé (**6,87 %**).
 - **Arrondi entier conservateur (Hamilton / plus forts restes)** : ramène les comptages décimaux interdits de **1 490 à 0** et les sommes annuelles non entières de **91 à 0**.
 - **Réconciliation géographique (`Securite_Routiere` 2016, 2017, 2020)** : écart `Casablanca-Settat − Σ(provinces + zone rurale)` ramené de **0,40 à 0,00**.
 - **Réconciliation multimodale TCSP 2025** : `TCSP_Casa_Combine(m) = Tramway(m) + Busway(m)` exact chaque mois (`85 800 000 + 24 200 000 = 110 000 000`), écart ramené de **520 à 0 voyageur**.
-- **Sauts artificiels décembre → janvier** : `Bus_Casa` **41,66 % → 9,46 %** (ratio 4,96× → 1,09×) ; `Postes Permanents` **34,23 % → 16,49 %** (ratio 2,41× → 1,21×) ; `Autoroutes ADM` **6,25 % → 1,44 %**.
-- **Indicateurs conservés intacts (rejet des modifications non justifiées)** : `IPC_Transport`, `IPC_Carburants` (100 % officiels), `Immatriculations_Nouvelles`, `Parc_Automobile_Total`, `Taxi_Casa`, `TNR_Casa_Settat`, `Tarif_Moyen_MAD`, `Temps_Trajet_Moyen_Min`, `Frequence_Passage_Heure`, `Recettes_Transport_MDH`, `PIB_Regional_MDH`, `Taux_Chomage_Pct`, `Taux_Activite_Pct`, `Reseau_Km_Reel`, `Nombre_Lignes`, `Nombre_Stations`, `Nombre_Vehicules_Flotte`.
+- **Sauts artificiels décembre → janvier** : `Bus_Casa` **41,66 % → 9,46 %** (ratio 4,96× → 1,09×) ; `Postes Permanents` **34,23 % → 16,49 %** (ratio 2,41× → 1,21×, CAGR `−3,65 %` préservé).
+- **Indicateurs conservés intacts (rejet des transferts non validés)** : `Tramway_Casa 2013–2024`, `Autoroute_A3_A31`, `Autoroutes_National_ADM`, `Train_National_ONCF`, `Taux_Saturation_Pct` (`0` modification), `IPC_Transport` & `IPC_Carburants` (100 % officiels), `Immatriculations_Nouvelles`, `Parc_Automobile_Total`, `Taxi_Casa`, `TNR_Casa_Settat`, `Tarif_Moyen_MAD`, `Temps_Trajet_Moyen_Min`, `Frequence_Passage_Heure`, `Recettes_Transport_MDH`, `PIB_Regional_MDH` (anomalie `%` vs `MDH` documentée), `Taux_Chomage_Pct`, `Taux_Activite_Pct`, `Reseau_Km_Reel`, `Nombre_Lignes`, `Nombre_Stations`, `Nombre_Vehicules_Flotte`.
 
 ---
 
@@ -87,7 +87,7 @@ Aucun pourcentage arbitraire (±10 %, ±20 %) n'est assigné. Les bornes à 80 %
 2. **Quantiles empiriques de validation** sur les lacunes courtes.
 3. **Écart-type a posteriori Kalman RTS** pour les lacunes lissées par espace d'états (`Bus_Casa 2014–2018`, `Securite_Routiere Grand Casa 2008–2011`).
 
-Résultat : **3 929 cellules reconstruites (28,3 %)** disposent d'intervalles calibrés empiriquement ; les autres sont explicitement marquées *Indisponible (non calibrable)*.
+Résultat : **3 615 cellules reconstruites** disposent d'intervalles calibrés empiriquement dans `data/reconstruction/reconstruction_metadata.csv` ; les autres sont explicitement marquées *Indisponible (non calibrable)*.
 
 ---
 
