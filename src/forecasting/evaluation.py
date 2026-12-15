@@ -92,11 +92,15 @@ def compute_forecast_metrics(
     }
 
 
-def select_best_model(comparison_df: pd.DataFrame) -> tuple[str, str]:
+def select_best_model(
+    comparison_df: pd.DataFrame,
+    reconstructed_pct: float = 0.0,
+) -> tuple[str, str]:
     """
     Sélectionne automatiquement le meilleur modèle sur la base stricte des performances
     de validation et de la stabilité en backtesting (jamais sur le jeu Test final),
-    avec principe de parcimonie par rapport aux modèles de référence.
+    avec principe de parcimonie renforcé lorsque la série est majoritairement reconstruite
+    ou lorsque les modèles complexes ne battent pas la référence naïve en backtesting.
     """
     if comparison_df is None or comparison_df.empty:
         return "naive", "Aucun modèle évalué ; repli sur la référence naïve."
@@ -108,31 +112,57 @@ def select_best_model(comparison_df: pd.DataFrame) -> tuple[str, str]:
         first_key = str(comparison_df["model_key"].iloc[0])
         return first_key, "Scores de validation indisponibles ; premier modèle éligible retenu."
 
-    # Score combiné : moyenne pondérée Validation + Backtesting glissant (si dispo) + pénalité d'instabilité
+    # Score combiné pré-test : Validation + Backtesting glissant + pénalité d'instabilité
     bt_std = work["Backtest std MASE"].fillna(0.0) if "Backtest std MASE" in work.columns else 0.0
     if score_col == "Val MASE" and "Backtest MASE" in work.columns and work["Backtest MASE"].notna().any():
         bt_mase = work["Backtest MASE"].fillna(work["Val MASE"])
         work["_selection_score"] = 0.50 * work["Val MASE"].astype(float) + 0.50 * bt_mase.astype(float) + 0.15 * bt_std
     else:
         work["_selection_score"] = work[score_col].astype(float) + 0.15 * bt_std
+
+    # Pénalité pré-test en cas de sous-couverture sévère des intervalles sur la fenêtre Validation (jamais sur Test)
+    if "Val Couv. IC 80 %" in work.columns:
+        val_cov = work["Val Couv. IC 80 %"].fillna(80.0).astype(float)
+        under_cov_pen = np.where(val_cov < 50.0, 0.15 * (50.0 - val_cov) / 50.0, 0.0)
+        work["_selection_score"] = work["_selection_score"] + under_cov_pen
+
     work = work.sort_values("_selection_score", ascending=True).reset_index(drop=True)
 
     top_row = work.iloc[0]
     best_key = str(top_row["model_key"])
     best_score = float(top_row["_selection_score"])
 
-    # Règle de parcimonie : si un modèle complexe améliore un modèle simple de moins de 2 %, préférer le modèle simple
+    # Règle de parcimonie scientifique (100 % pré-test, sans jamais consulter le jeu Test) :
+    #   1. Si la série est majoritairement reconstruite (>= 50 %) ET qu'aucun modèle complexe
+    #      ne démontre un Backtest MASE < 1,0 (incapable de battre la référence naïve en backtesting),
+    #      privilégier systématiquement la meilleure baseline simple robuste.
+    #   2. Sinon, appliquer une marge de parcimonie de 15 % sur série reconstruite (2 % sur série officielle).
+    high_recon = reconstructed_pct >= 50.0
+    top_bt_mase = float(top_row["Backtest MASE"]) if ("Backtest MASE" in top_row and pd.notna(top_row["Backtest MASE"])) else 0.0
+    parsimony_factor = 1.15 if high_recon else 1.02
+
     if best_key not in SIMPLE_BASELINES:
         simple_rows = work[work["model_key"].isin(SIMPLE_BASELINES)]
         if not simple_rows.empty:
             best_simple = simple_rows.iloc[0]
             simple_score = float(best_simple["_selection_score"])
-            if simple_score <= best_score * 1.02:
+            no_complex_bt_skill = bool(high_recon and top_bt_mase >= 1.0)
+            if no_complex_bt_skill or (simple_score <= best_score * parsimony_factor):
                 best_key = str(best_simple["model_key"])
+                reason_ctx = (
+                    f"série à {reconstructed_pct:.1f} % reconstruite et Backtest MASE du meilleur modèle complexe = {top_bt_mase:.3f} ≥ 1,0"
+                    if no_complex_bt_skill
+                    else (
+                        f"série à {reconstructed_pct:.1f} % reconstruite (marge parcimonie 15 %)"
+                        if high_recon
+                        else "écart < 2 % en validation"
+                    )
+                )
                 rationale = (
-                    f"« {best_simple['Modèle']} » retenu par principe de parcimonie : performance de validation "
-                    f"({score_col} = {best_simple[score_col]:.3f}) équivalente à < 2 % près au meilleur modèle complexe "
-                    f"(« {top_row['Modèle']} », {score_col} = {top_row[score_col]:.3f}), avec une meilleure stabilité."
+                    f"« {best_simple['Modèle']} » retenu par principe de parcimonie ({reason_ctx}) : "
+                    f"baseline robuste ({score_col} = {best_simple[score_col]:.3f}) préférée au modèle complexe "
+                    f"« {top_row['Modèle']} » ({score_col} = {top_row[score_col]:.3f}) afin d'éviter le sur-ajustement "
+                    "sur données reconstruites ou ruptures structurelles. Le jeu de test final est resté strictement intact."
                 )
                 return best_key, rationale
 

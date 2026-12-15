@@ -20,6 +20,8 @@ from src.forecasting.data_preparation import PreparedForecastSeries
 from src.forecasting.evaluation import compute_forecast_metrics, select_best_model
 from src.forecasting.models import MODEL_LABELS_FR, fit_and_forecast
 from src.forecasting.uncertainty import (
+    compute_interval_coverage,
+    compute_interval_width_pct,
     compute_prediction_intervals,
     estimate_residual_scale,
 )
@@ -113,10 +115,14 @@ def run_rolling_origin_backtest(
     horizon: int = 6,
     hyperparams: dict[str, Any] | None = None,
     allow_non_negative: bool = True,
+    align_to_year_end: bool = False,
 ) -> dict[str, Any]:
     """
     Exécute un backtesting à origine glissante (expanding window / TimeSeriesSplit)
     afin de mesurer la stabilité hors échantillon multi-origines et calibrer les résidus.
+    Lorsque `align_to_year_end=True` (séries mensuelles désagrégées sur bilans annuels),
+    aligne les coupures sur des fins d'année civile (décembre) pour prévenir la fuite
+    intra-annuelle liée au total annuel officiel.
     """
     n = len(y)
     season = 12 if frequency == "MS" else 1
@@ -131,11 +137,26 @@ def run_rolling_origin_backtest(
             "std_mase": None,
             "mean_mae": None,
             "residuals": np.array([], dtype=float),
+            "year_end_aligned": False,
         }
 
-    # Calculer jusqu'à `n_splits` origines régulièrement espacées
+    # Calculer jusqu'à `n_splits` origines régulièrement espacées (ou alignées sur décembre si demandé)
     max_origin = n - h_eff
-    origins = np.unique(np.linspace(min_train, max_origin, num=min(n_splits, max(1, max_origin - min_train + 1)), dtype=int))
+    year_end_used = False
+    if align_to_year_end and frequency == "MS":
+        dt_series = pd.to_datetime(dates)
+        dec_origins = [
+            i for i in range(min_train, max_origin + 1)
+            if dt_series.iloc[i - 1].month == 12
+        ]
+        if len(dec_origins) >= 2:
+            pick = np.unique(np.linspace(0, len(dec_origins) - 1, num=min(n_splits, len(dec_origins)), dtype=int))
+            origins = np.array([dec_origins[p] for p in pick], dtype=int)
+            year_end_used = True
+        else:
+            origins = np.unique(np.linspace(min_train, max_origin, num=min(n_splits, max(1, max_origin - min_train + 1)), dtype=int))
+    else:
+        origins = np.unique(np.linspace(min_train, max_origin, num=min(n_splits, max(1, max_origin - min_train + 1)), dtype=int))
 
     fold_rows: list[dict[str, Any]] = []
     pred_frames: list[pd.DataFrame] = []
@@ -195,6 +216,7 @@ def run_rolling_origin_backtest(
         "std_mase": round(float(mase_vals.std(ddof=1)), 3) if len(mase_vals) >= 2 else 0.0,
         "mean_mae": round(float(mae_vals.mean()), 3) if not mae_vals.empty else None,
         "residuals": resids_all,
+        "year_end_aligned": year_end_used,
     }
 
 
@@ -341,6 +363,14 @@ def run_full_forecasting_pipeline(
     d_tv, y_tv = dates.iloc[:val_end], y[:val_end]
     d_te, y_te = dates.iloc[val_end:], y[val_end:]
 
+    reconstructed_pct = float(
+        prepared.seasonality_audit.get(
+            "reconstructed_pct",
+            max(0.0, 100.0 - float(prepared.reliability.get("official_pct", 0.0))),
+        )
+    )
+    align_year_end = bool(prepared.frequency == "MS" and reconstructed_pct >= 50.0)
+
     comp_rows: list[dict[str, Any]] = []
     model_artifacts: dict[str, dict[str, Any]] = {}
 
@@ -349,6 +379,8 @@ def run_full_forecasting_pipeline(
         best_hp, val_met, val_pred = tune_model_on_validation(
             m_key, d_tr, y_tr, d_val, y_val, prepared.exog_df, frequency=prepared.frequency, allow_non_negative=allow_non_negative
         )
+        val_residuals = y_val - val_pred
+
         # 2. Backtesting rolling-origin strictement sur Train + Validation (avant le jeu Test intact)
         bt = run_rolling_origin_backtest(
             m_key,
@@ -360,8 +392,26 @@ def run_full_forecasting_pipeline(
             horizon=min(6, max(2, len(y_val))),
             hyperparams=best_hp,
             allow_non_negative=allow_non_negative,
+            align_to_year_end=align_year_end,
         )
+
+        # Couverture pré-test sur la fenêtre Validation (à partir des résidus Train / Backtest uniquement)
+        tr_fit = fit_and_forecast(
+            m_key,
+            d_tr,
+            y_tr,
+            horizon=len(y_val),
+            frequency=prepared.frequency,
+            exog_df=prepared.exog_df,
+            hyperparams=best_hp,
+            allow_non_negative=allow_non_negative,
+        )
+        sigma_val_check = estimate_residual_scale(tr_fit.residuals_in_sample, bt["residuals"])
+        val_pis_check = compute_prediction_intervals(val_pred, sigma_val_check, model_key=m_key, allow_non_negative=allow_non_negative)
+        val_picp_80 = compute_interval_coverage(y_val, val_pis_check["lower_80"], val_pis_check["upper_80"])
+
         # 3. Évaluation finale sur le jeu Test intact (entraîné sur Train + Validation)
+        #    Calibration d'incertitude STRICTEMENT pré-test (backtest + validation multi-pas + en échantillon)
         te_res = fit_and_forecast(
             m_key,
             d_tv,
@@ -372,7 +422,7 @@ def run_full_forecasting_pipeline(
             hyperparams=best_hp,
             allow_non_negative=allow_non_negative,
         )
-        sigma_te = estimate_residual_scale(te_res.residuals_in_sample, bt["residuals"])
+        sigma_te = estimate_residual_scale(te_res.residuals_in_sample, bt["residuals"], validation_residuals=val_residuals)
         te_pis = compute_prediction_intervals(te_res.point_forecast, sigma_te, model_key=m_key, allow_non_negative=allow_non_negative)
         te_met = compute_forecast_metrics(
             y_te,
@@ -384,9 +434,10 @@ def run_full_forecasting_pipeline(
             lower_95=te_pis["lower_95"],
             upper_95=te_pis["upper_95"],
         )
+        te_width_80 = compute_interval_width_pct(te_res.point_forecast, te_pis["lower_80"], te_pis["upper_80"])
 
         # 4. Ré-entraînement complet sur 100 % de l'historique pour la prévision future
-        # Calibration d'incertitude STRICTEMENT pré-test (résidus backtesting + résidus en échantillon, sans jamais toucher y_te)
+        # Calibration d'incertitude STRICTEMENT pré-test (sans jamais consulter y_te)
         full_res = fit_and_forecast(
             m_key,
             dates,
@@ -397,7 +448,7 @@ def run_full_forecasting_pipeline(
             hyperparams=best_hp,
             allow_non_negative=allow_non_negative,
         )
-        sigma_fut = estimate_residual_scale(full_res.residuals_in_sample, bt["residuals"])
+        sigma_fut = estimate_residual_scale(full_res.residuals_in_sample, bt["residuals"], validation_residuals=val_residuals)
         fut_pis = compute_prediction_intervals(full_res.point_forecast, sigma_fut, model_key=m_key, allow_non_negative=allow_non_negative)
 
         last_dt = pd.Timestamp(dates.iloc[-1])
@@ -456,6 +507,7 @@ def run_full_forecasting_pipeline(
                 "Val MAE": val_met["mae"],
                 "Val sMAPE (%)": val_met["smape"],
                 "Val MASE": val_met["mase"],
+                "Val Couv. IC 80 %": val_picp_80,
                 "Backtest MASE": bt["mean_mase"],
                 "Backtest std MASE": bt["std_mase"],
                 "Test MAE": te_met["mae"],
@@ -466,12 +518,26 @@ def run_full_forecasting_pipeline(
                 "Test R² (compl.)": te_met["r2"],
                 "Couv. IC 80 %": te_met["picp_80"],
                 "Couv. IC 95 %": te_met["picp_95"],
+                "Larg. IC 80 % (%)": te_width_80,
             }
         )
 
     comparison_df = pd.DataFrame(comp_rows)
-    best_key, rationale_fr = select_best_model(comparison_df)
+    best_key, rationale_fr = select_best_model(comparison_df, reconstructed_pct=reconstructed_pct)
     best_art = model_artifacts[best_key]
+
+    vintage_audit = {
+        "reconstructed_pct": reconstructed_pct,
+        "year_end_aligned_backtest": bool(best_art["backtest"].get("year_end_aligned", False)),
+        "evaluation_regime": (
+            "Évaluation temps réel réaliste (série 100 % officielle mensuelle)"
+            if reconstructed_pct < 5.0
+            else (
+                "Évaluation rétrospective contrainte (données mensuelles désagrégées sur bilans annuels ; "
+                "coupures backtesting alignées sur fins d'année civile pour éviter la fuite intra-annuelle)"
+            )
+        ),
+    }
 
     # Projection annuelle 2030 si justifiée
     proj_2030_df = build_annual_2030_projection(
@@ -505,4 +571,5 @@ def run_full_forecasting_pipeline(
         "selection_rationale_fr": rationale_fr,
         "models": model_artifacts,
         "projection_2030_df": proj_2030_df,
+        "vintage_audit": vintage_audit,
     }

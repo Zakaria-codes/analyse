@@ -25,30 +25,71 @@ Z_95 = 1.95996
 def estimate_residual_scale(
     in_sample_residuals: np.ndarray,
     backtest_residuals: np.ndarray | None = None,
+    validation_residuals: np.ndarray | None = None,
+    gamma: float = 0.45,
 ) -> float:
     """
-    Estime l'échelle d'erreur de prévision à 1 pas en privilégiant les résidus hors échantillon
-    du backtesting lorsqu'ils sont disponibles, avec garde-fou robuste (MAD) contre les chocs isolés.
+    Estime l'échelle d'erreur de prévision à 1 pas STRICTEMENT pré-test en combinant :
+      - Les résidus hors échantillon du backtesting rolling-origin
+      - Les résidus multi-pas de la fenêtre de Validation (normalisés par `h ** gamma`)
+      - Un garde-fou empirique (quantiles conformes / RMS) évitant l'effondrement des intervalles
+        lorsqu'un modèle sur-ajuste un profil saisonnier synthétique.
+    Ne consulte jamais le jeu de Test final.
     """
-    src = (
-        np.asarray(backtest_residuals, dtype=float)
-        if (backtest_residuals is not None and len(backtest_residuals) >= 6)
-        else np.asarray(in_sample_residuals, dtype=float)
-    )
-    src = src[np.isfinite(src)]
-    if len(src) < 3:
-        return 0.0
+    scales: list[float] = []
 
-    # Éliminer les tout premiers points d'initialisation éventuels
-    if len(src) > 12 and backtest_residuals is None:
-        src = src[min(6, len(src) // 5) :]
+    if backtest_residuals is not None and len(backtest_residuals) >= 6:
+        bt = np.asarray(backtest_residuals, dtype=float)
+        bt = bt[np.isfinite(bt)]
+        if len(bt) >= 6:
+            bt_rms = float(np.sqrt(np.mean(bt ** 2)))
+            bt_mad = float(1.4826 * np.median(np.abs(bt)))
+            scales.append(0.6 * bt_rms + 0.4 * bt_mad)
 
-    std_val = float(np.std(src, ddof=1))
-    mad_val = float(1.4826 * np.median(np.abs(src - np.median(src))))
-    # Combiner std et MAD pour éviter qu'un choc COVID unique fasse exploser l'intervalle ou qu'une zone plate le réduise à 0
-    if mad_val > 1e-12:
-        return float(0.5 * std_val + 0.5 * mad_val)
-    return std_val
+    if validation_residuals is not None and len(validation_residuals) >= 3:
+        vr = np.asarray(validation_residuals, dtype=float)
+        mask_v = np.isfinite(vr)
+        if int(mask_v.sum()) >= 3:
+            h_idx = np.arange(1, len(vr) + 1, dtype=float)[mask_v]
+            # Normaliser l'erreur à l'horizon h vers l'échelle à 1 pas
+            norm_vr = vr[mask_v] / (h_idx ** gamma)
+            v_rms = float(np.sqrt(np.mean(norm_vr ** 2)))
+            v_q80 = float(np.quantile(np.abs(norm_vr), 0.80) / Z_80)
+            scales.append(0.55 * v_rms + 0.45 * v_q80)
+
+    ins = np.asarray(in_sample_residuals, dtype=float)
+    ins = ins[np.isfinite(ins)]
+    if len(ins) > 12:
+        ins = ins[min(6, len(ins) // 5) :]
+    ins_scale = 0.0
+    if len(ins) >= 3:
+        std_val = float(np.std(ins, ddof=1))
+        mad_val = float(1.4826 * np.median(np.abs(ins - np.median(ins))))
+        ins_scale = float(0.5 * std_val + 0.5 * mad_val) if mad_val > 1e-12 else std_val
+
+    if not scales:
+        return ins_scale
+
+    # Prendre le maximum pondéré (évite qu'un backtest artificiellement plat sur profil répété écrase l'erreur de validation)
+    pretest_scale = float(max(np.mean(scales), 0.80 * np.max(scales)))
+    if ins_scale > 0:
+        return float(max(pretest_scale, 0.50 * ins_scale))
+    return pretest_scale
+
+
+def compute_interval_width_pct(
+    point_forecast: np.ndarray,
+    lower: np.ndarray,
+    upper: np.ndarray,
+) -> float | None:
+    """Calcule la largeur relative moyenne de l'intervalle `(upper - lower) / |point_forecast|` en %."""
+    pf = np.asarray(point_forecast, dtype=float)
+    lo = np.asarray(lower, dtype=float)
+    hi = np.asarray(upper, dtype=float)
+    mask = np.isfinite(pf) & np.isfinite(lo) & np.isfinite(hi) & (np.abs(pf) > 1e-6)
+    if int(mask.sum()) == 0:
+        return None
+    return round(float(np.mean((hi[mask] - lo[mask]) / np.abs(pf[mask])) * 100.0), 1)
 
 
 def compute_prediction_intervals(
