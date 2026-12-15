@@ -12,6 +12,7 @@ import streamlit as st
 import plotly.express as px
 
 from src.section_09_territorial import render_section_09_territorial
+from src.statistical_dashboard import render_statistical_intelligence_section
 
 
 # ============================================================
@@ -3266,7 +3267,16 @@ with st.expander("Méthodologie et précautions d'interprétation"):
 
 
 # ============================================================
-# 18. PIED DE PAGE
+# 18. ANALYSE STATISTIQUE AVANCÉE & INTELLIGENCE DES MOBILITÉS (12)
+# ============================================================
+
+st.divider()
+st.header("12 — Analyse statistique avancée et intelligence des mobilités")
+render_statistical_intelligence_section(df)
+
+
+# ============================================================
+# 19. PIED DE PAGE
 # ============================================================
 
 st.divider()
