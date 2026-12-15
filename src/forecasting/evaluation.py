@@ -108,9 +108,13 @@ def select_best_model(comparison_df: pd.DataFrame) -> tuple[str, str]:
         first_key = str(comparison_df["model_key"].iloc[0])
         return first_key, "Scores de validation indisponibles ; premier modèle éligible retenu."
 
-    # Score combiné : performance Validation + pénalité légère d'instabilité en backtest
+    # Score combiné : moyenne pondérée Validation + Backtesting glissant (si dispo) + pénalité d'instabilité
     bt_std = work["Backtest std MASE"].fillna(0.0) if "Backtest std MASE" in work.columns else 0.0
-    work["_selection_score"] = work[score_col].astype(float) + 0.15 * bt_std
+    if score_col == "Val MASE" and "Backtest MASE" in work.columns and work["Backtest MASE"].notna().any():
+        bt_mase = work["Backtest MASE"].fillna(work["Val MASE"])
+        work["_selection_score"] = 0.50 * work["Val MASE"].astype(float) + 0.50 * bt_mase.astype(float) + 0.15 * bt_std
+    else:
+        work["_selection_score"] = work[score_col].astype(float) + 0.15 * bt_std
     work = work.sort_values("_selection_score", ascending=True).reset_index(drop=True)
 
     top_row = work.iloc[0]

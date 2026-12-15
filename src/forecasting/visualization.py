@@ -26,6 +26,7 @@ def plot_forecast_trajectory(
     unit: str,
     model_label: str,
     subtitle: str = "",
+    val_df: pd.DataFrame | None = None,
 ) -> go.Figure:
     """
     Affiche clairement séparés :
@@ -63,6 +64,19 @@ def plot_forecast_trajectory(
                 line=dict(color=COLORS["steel"], width=2.2),
                 marker=dict(size=5),
                 hovertemplate=f"%{{x|%Y-%m}}<br>Test réel : %{{y:,.1f}} {unit}<extra></extra>",
+            )
+        )
+
+    # 2b. Prédictions sur la période Validation (tuning)
+    if val_df is not None and not val_df.empty:
+        fig.add_trace(
+            go.Scatter(
+                x=val_df["date"],
+                y=val_df["predicted"],
+                mode="lines",
+                name=f"Prédiction Validation ({model_label})",
+                line=dict(color=COLORS["plum"], width=1.8, dash="dot"),
+                hovertemplate=f"%{{x|%Y-%m}}<br>Prédit (Validation) : %{{y:,.1f}} {unit}<extra></extra>",
             )
         )
 

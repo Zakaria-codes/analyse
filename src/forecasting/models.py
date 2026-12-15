@@ -665,8 +665,8 @@ MODEL_LABELS_FR = {
     "arima": "ARIMA",
     "sarima": "SARIMA (saisonnier)",
     "sarimax": "SARIMAX (exogènes causaux)",
-    "random_forest": "Random Forest Regressor",
-    "xgboost": "XGBoost / GBDT Regressor",
+    "random_forest": "Random Forest Regressor (CART)",
+    "xgboost": "XGBoost Regressor (natif)" if HAS_NATIVE_XGBOOST else "GBDT régularisé L2 (NumPy/SciPy)",
 }
 
 

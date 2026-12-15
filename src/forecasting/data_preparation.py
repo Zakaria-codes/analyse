@@ -37,8 +37,8 @@ MODEL_TIERS: dict[str, dict[str, Any]] = {
     "arima": {"min_obs_m": 24, "min_obs_y": 8, "tier": "Statistique", "label_fr": "ARIMA"},
     "sarima": {"min_obs_m": 36, "min_obs_y": 999, "tier": "Statistique avancé", "label_fr": "SARIMA (saisonnier)"},
     "sarimax": {"min_obs_m": 36, "min_obs_y": 999, "tier": "Statistique exogène", "label_fr": "SARIMAX (exogènes causaux)"},
-    "random_forest": {"min_obs_m": 48, "min_obs_y": 14, "tier": "Machine Learning", "label_fr": "Random Forest Regressor"},
-    "xgboost": {"min_obs_m": 48, "min_obs_y": 14, "tier": "Machine Learning", "label_fr": "XGBoost / GBDT Regressor"},
+    "random_forest": {"min_obs_m": 48, "min_obs_y": 14, "tier": "Machine Learning", "label_fr": "Random Forest Regressor (CART)"},
+    "xgboost": {"min_obs_m": 48, "min_obs_y": 14, "tier": "Machine Learning", "label_fr": "GBDT régularisé L2 (style XGBoost)"},
 }
 
 # Catalogue des séries cibles principales éligibles à la prévision

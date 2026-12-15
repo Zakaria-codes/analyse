@@ -386,6 +386,7 @@ def run_full_forecasting_pipeline(
         )
 
         # 4. Ré-entraînement complet sur 100 % de l'historique pour la prévision future
+        # Calibration d'incertitude STRICTEMENT pré-test (résidus backtesting + résidus en échantillon, sans jamais toucher y_te)
         full_res = fit_and_forecast(
             m_key,
             dates,
@@ -396,8 +397,7 @@ def run_full_forecasting_pipeline(
             hyperparams=best_hp,
             allow_non_negative=allow_non_negative,
         )
-        all_oos_resids = np.concatenate([bt["residuals"], y_te - te_res.point_forecast]) if len(bt["residuals"]) > 0 else (y_te - te_res.point_forecast)
-        sigma_fut = estimate_residual_scale(full_res.residuals_in_sample, all_oos_resids)
+        sigma_fut = estimate_residual_scale(full_res.residuals_in_sample, bt["residuals"])
         fut_pis = compute_prediction_intervals(full_res.point_forecast, sigma_fut, model_key=m_key, allow_non_negative=allow_non_negative)
 
         last_dt = pd.Timestamp(dates.iloc[-1])
@@ -412,6 +412,13 @@ def run_full_forecasting_pipeline(
                 "upper_80": fut_pis["upper_80"],
                 "lower_95": fut_pis["lower_95"],
                 "upper_95": fut_pis["upper_95"],
+            }
+        )
+        val_df = pd.DataFrame(
+            {
+                "date": pd.to_datetime(d_val).to_numpy(),
+                "actual": y_val,
+                "predicted": val_pred,
             }
         )
         test_df = pd.DataFrame(
@@ -434,6 +441,7 @@ def run_full_forecasting_pipeline(
             "val_metrics": val_met,
             "test_metrics": te_met,
             "backtest": bt,
+            "val_df": val_df,
             "test_df": test_df,
             "future_df": future_df,
             "sigma_fut": sigma_fut,

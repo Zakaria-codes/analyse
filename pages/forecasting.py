@@ -121,11 +121,11 @@ def render_page() -> None:
         warning=True,
     )
 
-    # ── Panneau de configuration interactif ──────────────────────────────────
+    # ── Panneau de configuration interactif (formulaire explicite pour éviter les recalculs involontaires) ──
     catalog_by_id = {item["id"]: item for item in FORECAST_TARGET_CATALOG}
-    with st.container(border=True):
-        st.markdown("##### Paramètres de prévision")
-        c1, c2, c3, c4 = st.columns([2.2, 1.1, 1.5, 1.0])
+    with st.form("fc_config_form", border=True):
+        st.markdown("##### Paramètres de prévision (cliquez sur « Lancer les prévisions » pour recalculer)")
+        c1, c2, c3, c4 = st.columns([2.2, 1.0, 1.5, 1.0])
         with c1:
             target_id = st.selectbox(
                 "Série cible à prévoir",
@@ -151,22 +151,15 @@ def render_page() -> None:
                 key="fc_rel_mode",
             )
         with c4:
-            if freq == "MS":
-                horizon = st.selectbox(
-                    "Horizon",
-                    options=[3, 6, 12, 24, 60],
-                    format_func=lambda h: f"{h} mois",
-                    index=2,
-                    key="fc_horizon_m",
-                )
-            else:
-                horizon = st.selectbox(
-                    "Horizon",
-                    options=[1, 2, 3, 5],
-                    format_func=lambda h: f"{h} an(s)",
-                    index=2,
-                    key="fc_horizon_y",
-                )
+            horizon_opts = [3, 6, 12, 24, 60] if freq == "MS" else [1, 2, 3, 5]
+            horizon = st.selectbox(
+                "Horizon",
+                options=horizon_opts,
+                format_func=lambda h: f"{h} mois" if freq == "MS" else f"{h} an(s)",
+                index=2,
+                key="fc_horizon_val",
+            )
+        st.form_submit_button("Lancer / Actualiser les prévisions", type="primary")
 
     target_spec = catalog_by_id[target_id]
 
@@ -291,6 +284,7 @@ def render_page() -> None:
             unit=prepared.unit,
             model_label=best_art["model_label"],
             subtitle=f"Dernière observation : {last_hist_dt} | Part officielle : {prepared.reliability.get('official_pct', 0.0):.1f} % | Bandes IC 80 % et 95 %",
+            val_df=best_art.get("val_df"),
         )
         render_plotly(fig_main, key=f"fc_plot_main_{target_id}_{freq}_{rel_mode}_{horizon}")
 
@@ -332,6 +326,7 @@ def render_page() -> None:
             unit=prepared.unit,
             model_label=art["model_label"],
             subtitle=f"Hyperparamètres retenus sur Validation : {art['hyperparams'] or 'Par défaut'}",
+            val_df=art.get("val_df"),
         )
         render_plotly(fig_int, key=f"fc_plot_interactive_{target_id}_{sel_m}_{freq}_{rel_mode}_{horizon}")
 
