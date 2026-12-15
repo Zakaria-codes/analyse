@@ -180,39 +180,60 @@ def _recompute_derived_transport_columns(
     if primary_col == "Voyageurs_Mois":
         new_daily = cand.loc[sub_idx, "Usagers_ou_Vehicules_Jour_Estime"].to_numpy(dtype=float).copy()
         for i in range(len(sub_idx)):
-            if not is_off[i] and np.isfinite(cand_p[i]) and np.isfinite(new_daily[i]):
+            if not is_off[i] and np.isfinite(cand_p[i]) and np.isfinite(orig_p[i]) and abs(cand_p[i] - orig_p[i]) > 1e-6 and np.isfinite(new_daily[i]):
                 new_daily[i] = round(float(cand_p[i] / days[i]), 1)
         cand.loc[sub_idx, "Usagers_ou_Vehicules_Jour_Estime"] = new_daily
 
-    # 2. Ajuster Taux_Saturation_Pct proportionnellement au ratio cand_p / orig_p (à capacité constante)
+    # 2. Ajuster Taux_Saturation_Pct uniquement si le flux primaire de la ligne a été réellement modifié
     if cand.loc[sub_idx, "Taux_Saturation_Pct"].notna().any():
         sat = cand.loc[sub_idx, "Taux_Saturation_Pct"].to_numpy(dtype=float).copy()
         for i in range(len(sub_idx)):
-            if not is_off[i] and np.isfinite(sat[i]) and np.isfinite(orig_p[i]) and orig_p[i] > 1e-6 and np.isfinite(cand_p[i]):
+            if (
+                not is_off[i]
+                and np.isfinite(sat[i])
+                and np.isfinite(orig_p[i])
+                and orig_p[i] > 1e-6
+                and np.isfinite(cand_p[i])
+                and abs(cand_p[i] - orig_p[i]) > 1e-6
+            ):
                 sat[i] = round(min(150.0, max(0.0, sat[i] * (cand_p[i] / orig_p[i]))), 1)
         cand.loc[sub_idx, "Taux_Saturation_Pct"] = sat
 
-    # 3. Ajuster Indice_Frequentation_Base100 proportionnellement
+    # 3. Ajuster Indice_Frequentation_Base100 uniquement sur les lignes effectivement modifiées
     if cand.loc[sub_idx, "Indice_Frequentation_Base100"].notna().any():
         idx100 = cand.loc[sub_idx, "Indice_Frequentation_Base100"].to_numpy(dtype=float).copy()
         for i in range(len(sub_idx)):
-            if not is_off[i] and np.isfinite(idx100[i]) and np.isfinite(orig_p[i]) and orig_p[i] > 1e-6 and np.isfinite(cand_p[i]):
+            if (
+                not is_off[i]
+                and np.isfinite(idx100[i])
+                and np.isfinite(orig_p[i])
+                and orig_p[i] > 1e-6
+                and np.isfinite(cand_p[i])
+                and abs(cand_p[i] - orig_p[i]) > 1e-6
+            ):
                 idx100[i] = round(max(0.0, idx100[i] * (cand_p[i] / orig_p[i])), 1)
         cand.loc[sub_idx, "Indice_Frequentation_Base100"] = idx100
 
-    # 4. Recalculer Variation_Mensuelle_Pct et Variation_Annuelle_Pct sur lignes reconstruites non nulles
+    # 4. Recalculer Variation_Mensuelle_Pct et Variation_Annuelle_Pct sur lignes reconstruites affectées
     v_mom = cand.loc[sub_idx, "Variation_Mensuelle_Pct"].to_numpy(dtype=float).copy()
     v_yoy = cand.loc[sub_idx, "Variation_Annuelle_Pct"].to_numpy(dtype=float).copy()
     serial = yrs * 12 + mos
+    changed_mask = np.isfinite(cand_p) & np.isfinite(orig_p) & (np.abs(cand_p - orig_p) > 1e-6)
     for i in range(len(sub_idx)):
         if is_off[i]:
             continue
         if i >= 1 and serial[i] - serial[i - 1] == 1 and np.isfinite(v_mom[i]):
-            if np.isfinite(cand_p[i]) and np.isfinite(cand_p[i - 1]) and cand_p[i - 1] > 1e-6:
-                v_mom[i] = round(100.0 * (cand_p[i] - cand_p[i - 1]) / cand_p[i - 1], 2)
+            if changed_mask[i] or changed_mask[i - 1]:
+                if np.isfinite(cand_p[i]) and np.isfinite(cand_p[i - 1]) and cand_p[i - 1] > 1e-6:
+                    v_mom[i] = round(100.0 * (cand_p[i] - cand_p[i - 1]) / cand_p[i - 1], 2)
+                else:
+                    v_mom[i] = np.nan
         if i >= 12 and serial[i] - serial[i - 12] == 12 and np.isfinite(v_yoy[i]):
-            if np.isfinite(cand_p[i]) and np.isfinite(cand_p[i - 12]) and cand_p[i - 12] > 1e-6:
-                v_yoy[i] = round(100.0 * (cand_p[i] - cand_p[i - 12]) / cand_p[i - 12], 2)
+            if changed_mask[i] or changed_mask[i - 12]:
+                if np.isfinite(cand_p[i]) and np.isfinite(cand_p[i - 12]) and cand_p[i - 12] > 1e-6:
+                    v_yoy[i] = round(100.0 * (cand_p[i] - cand_p[i - 12]) / cand_p[i - 12], 2)
+                else:
+                    v_yoy[i] = np.nan
     cand.loc[sub_idx, "Variation_Mensuelle_Pct"] = v_mom
     cand.loc[sub_idx, "Variation_Annuelle_Pct"] = v_yoy
 
@@ -354,6 +375,12 @@ def build_candidate_dataset(
             )
 
     # =========================================================================
+    # 1b. RECALCUL DES KPI DÉPENDANTS (MoM / YoY) SUR SÉCURITÉ ROUTIÈRE
+    # =========================================================================
+    for zone in sorted(cand.loc[cand["Segment"] == "Securite_Routiere", "Zone"].unique()):
+        _recompute_derived_transport_columns(original_df, cand, "Securite_Routiere", zone, "Nombre_Accidents")
+
+    # =========================================================================
     # 2. TRAFIC ROUTIER POSTES PERMANENTS (42 mois Calculee_Donnees_Reelles verrouillés)
     #    - Lacunes intérieures 2018, 2019, 2023 et fin 2024 : PCHIP validé (-37,3 % vs complétion saisonnière)
     #    - 2020 (choc COVID-19) conservé intact car le confinement mars-juin 2020 est exogène
@@ -475,45 +502,14 @@ def build_candidate_dataset(
         _recompute_derived_transport_columns(original_df, cand, "Bus_Casa", "Grand Casablanca", "Voyageurs_Mois")
 
     # =========================================================================
-    # 4. TRAMWAY_CASA, BUSWAY_CASA (2025), TCSP_CASA_COMBINE (2025), ONCF, A3-A31, ADM
-    #    - Denton-Cholette proportionnel par régime structurel (sans lisser le choc COVID 2020
-    #      ni l'ouverture T3/T4 en 2024-09)
-    #    - Réconciliation exacte TCSP_Casa_Combine(m) == Tramway(m) + Busway(m) en 2025
+    # 4. RÉCONCILIATION MULTIMODALE TCSP 2025 UNIQUEMENT
+    #    Décision d'audit scientifique (Phase 2 v1.1.0) :
+    #      - ACCEPTÉ : Réconciliation comptable exacte TCSP 2025 (85,8 M + 24,2 M = 110,0 M chaque mois,
+    #        ramenant l'écart mensuel de 520 à 0 voyageur).
+    #      - REJETÉ (original conservé) : Denton-Cholette transféré sur Tramway 2013–2024, Autoroute A3–A31,
+    #        Autoroutes Nationales ADM et Train National ONCF (absence de banc mensuel officiel direct,
+    #        détérioration prédictive sur Tramway/A3–A31 et 209 modifications non validées de Taux_Saturation_Pct).
     # =========================================================================
-    # 4a. Tramway_Casa : régimes 2013–2018 (T1), 2019 (T1+T2 pré-COVID), 2021–2024 (reprise+T3/T4), 2025 (T1-T4)
-    for yr_block, label_p in (
-        (list(range(2013, 2019)), "2013–2018 (régime T1)"),
-        ([2021, 2022, 2023, 2024], "2021–2024 (reprise post-COVID)"),
-    ):
-        tm = (cand["Segment"] == "Tramway_Casa") & cand["Annee"].isin(yr_block) & (~cand["Statut_Donnee"].isin(OFFICIAL_STATUSES))
-        rec = _apply_denton_to_block(
-            cand,
-            tm,
-            "Voyageurs_Mois",
-            constraint_type="sum",
-            use_neutral_indicator=False,
-            integer_valued=True,
-        )
-        for yr, (tgt, aft) in rec.items():
-            reconcil_logs.append(
-                {"Segment": "Tramway_Casa", "Zone": "Casablanca", "Indicateur": "Voyageurs_Mois", "Annee": yr, "Cible": tgt, "Apres": aft, "Ecart": round(aft - tgt, 6)}
-            )
-        _tag_block(
-            cand.loc[tm].index,
-            "Voyageurs_Mois",
-            "Denton-Cholette proportionnel + arrondi entier Hamilton",
-            f"Élimination de l'effet escalier décembre→janvier ({label_p}) avec conservation stricte des bilans annuels Casa Transports.",
-            "Bilans annuels Casa Transports / RATP Dev Casablanca",
-            label_p,
-            RELIABILITY_CATEGORIES["weakly_validated_constrained"],
-            "Validation transférée (domaine TC)",
-            gap_len=12,
-            val_family="passenger_demand",
-            val_method_key="denton_cholette_proportional",
-            val_gap_key=12,
-        )
-
-    # 4b. Réconciliation multimodale TCSP 2025 (85,8 M + 24,2 M = 110,0 M exacts chaque mois)
     tcsp_res = reconcile_tcsp_2025(cand)
     if tcsp_res.get("applied"):
         for seg_tcsp in ("Tramway_Casa", "Busway_Casa", "TCSP_Casa_Combine"):
@@ -536,99 +532,6 @@ def build_candidate_dataset(
     _recompute_derived_transport_columns(original_df, cand, "Tramway_Casa", "Casablanca", "Voyageurs_Mois")
     _recompute_derived_transport_columns(original_df, cand, "Busway_Casa", "Casablanca", "Voyageurs_Mois")
     _recompute_derived_transport_columns(original_df, cand, "TCSP_Casa_Combine", "Casablanca", "Voyageurs_Mois")
-
-    # 4c. Train_National_ONCF (2022–2025 consécutif)
-    oncf_m = (cand["Segment"] == "Train_National_ONCF") & cand["Annee"].between(2022, 2025) & cand["Voyageurs_Mois"].notna()
-    rec_oncf = _apply_denton_to_block(
-        cand,
-        oncf_m,
-        "Voyageurs_Mois",
-        constraint_type="sum",
-        use_neutral_indicator=False,
-        integer_valued=True,
-    )
-    for yr, (tgt, aft) in rec_oncf.items():
-        reconcil_logs.append(
-            {"Segment": "Train_National_ONCF", "Zone": "Maroc (National)", "Indicateur": "Voyageurs_Mois", "Annee": yr, "Cible": tgt, "Apres": aft, "Ecart": round(aft - tgt, 6)}
-        )
-    _tag_block(
-        cand.loc[oncf_m].index,
-        "Voyageurs_Mois",
-        "Denton-Cholette proportionnel + arrondi entier Hamilton",
-        "Suppression du saut artificiel décembre→janvier (19,5 % dans l'original) avec conservation exacte des bilans annuels ONCF/AMMC.",
-        "Rapports annuels ONCF / AMMC",
-        "2022–2025",
-        RELIABILITY_CATEGORIES["weakly_validated_constrained"],
-        "Validation transférée (domaine TC)",
-        gap_len=12,
-        val_family="passenger_demand",
-        val_method_key="denton_cholette_proportional",
-        val_gap_key=12,
-    )
-    _recompute_derived_transport_columns(original_df, cand, "Train_National_ONCF", "Maroc (National)", "Voyageurs_Mois")
-
-    # 4d. Autoroute_A3_A31 (TMJA pondéré jours calendaires : régimes 2017–2019 pré-COVID et 2021–2025 post-COVID)
-    for yr_block, lbl in (([2017, 2018, 2019], "2017–2019 pré-COVID"), ([2021, 2022, 2023, 2024, 2025], "2021–2025 post-COVID")):
-        am = (cand["Segment"] == "Autoroute_A3_A31") & cand["Annee"].isin(yr_block)
-        rec_a = _apply_denton_to_block(
-            cand,
-            am,
-            "Usagers_ou_Vehicules_Jour_Estime",
-            constraint_type="calendar_weighted_mean",
-            use_neutral_indicator=False,
-            integer_valued=False,
-            round_decimals=1,
-        )
-        for yr, (tgt, aft) in rec_a.items():
-            reconcil_logs.append(
-                {"Segment": "Autoroute_A3_A31", "Zone": "Casa-Berrechid-Settat", "Indicateur": "Usagers_ou_Vehicules_Jour_Estime", "Annee": yr, "Cible": round(tgt, 2), "Apres": round(aft, 2), "Ecart": round(aft - tgt, 4)}
-            )
-        _tag_block(
-            cand.loc[am].index,
-            "Usagers_ou_Vehicules_Jour_Estime",
-            "Denton-Cholette proportionnel (TMJA pondéré jours calendaires)",
-            f"Réconciliation exacte du TMJA pondéré par jours calendaires ({lbl}) et lissage des transitions décembre→janvier.",
-            "MEE/DGR Recensement Circulation Routière & ADM",
-            lbl,
-            RELIABILITY_CATEGORIES["weakly_validated_constrained"],
-            "Validation transférée (trafic routier)",
-            gap_len=12,
-            val_family="road_traffic",
-            val_method_key="denton_cholette_neutral",
-            val_gap_key=12,
-        )
-    _recompute_derived_transport_columns(original_df, cand, "Autoroute_A3_A31", "Casa-Berrechid-Settat", "Usagers_ou_Vehicules_Jour_Estime")
-
-    # 4e. Autoroutes_National_ADM (2022–2025 : éliminer la répétition rigide 1.0000 et le saut janvier)
-    adm_m = (cand["Segment"] == "Autoroutes_National_ADM") & cand["Annee"].between(2022, 2025) & cand["Usagers_ou_Vehicules_Jour_Estime"].notna()
-    rec_adm = _apply_denton_to_block(
-        cand,
-        adm_m,
-        "Usagers_ou_Vehicules_Jour_Estime",
-        constraint_type="calendar_weighted_mean",
-        use_neutral_indicator=False,
-        integer_valued=False,
-        round_decimals=1,
-    )
-    for yr, (tgt, aft) in rec_adm.items():
-        reconcil_logs.append(
-            {"Segment": "Autoroutes_National_ADM", "Zone": "Maroc (National)", "Indicateur": "Usagers_ou_Vehicules_Jour_Estime", "Annee": yr, "Cible": round(tgt, 2), "Apres": round(aft, 2), "Ecart": round(aft - tgt, 4)}
-        )
-    _tag_block(
-        cand.loc[adm_m].index,
-        "Usagers_ou_Vehicules_Jour_Estime",
-        "Denton-Cholette proportionnel (TMJA pondéré jours calendaires)",
-        "Élimination de la répétition identique du profil (corr=1,000) et des sauts janvier tout en conservant le TMJA annuel officiel ADM.",
-        "Rapports financiers ADM",
-        "2022–2025",
-        RELIABILITY_CATEGORIES["weakly_validated_constrained"],
-        "Validation transférée (trafic routier)",
-        gap_len=12,
-        val_family="road_traffic",
-        val_method_key="denton_cholette_neutral",
-        val_gap_key=12,
-    )
-    _recompute_derived_transport_columns(original_df, cand, "Autoroutes_National_ADM", "Maroc (National)", "Usagers_ou_Vehicules_Jour_Estime")
 
     # =========================================================================
     # 5. CONTEXTE DÉMOGRAPHIQUE (Population_Totale sur les 4 territoires multi-RGPH)
@@ -673,6 +576,8 @@ def build_candidate_dataset(
                 val_method_key="linear_interpolation",
                 val_gap_key=120,
             )
+            # Recalculer Variation_Mensuelle_Pct et Variation_Annuelle_Pct sur les lignes interpolées modifiées
+            _recompute_derived_transport_columns(original_df, cand, "Contexte_Demographique", zone, "Population_Totale")
 
     # =========================================================================
     # 6. CONTRÔLE STRICT D'INTÉGRITÉ DES LIGNES OFFICIELLES
