@@ -191,11 +191,13 @@ def _render_reconstruction_reliability_subsection() -> None:
         return
 
     callout_box(
-        "Principe d'intégrité : la qualité méthodologique n'augmente pas le taux d'authenticité",
-        "Le jeu de données de production (`mobilite_casa_settat_final.csv`) demeure strictement intact "
-        "(462 observations officielles / calculées sur réel = 6,87 %). Le jeu de données candidat améliore la "
-        "cohérence physique (1 490 comptages décimaux corrigés -> 0 ; écart TCSP 2025 : 520 -> 0), réduit les "
-        "sauts artificiels décembre→janvier et calibre l'incertitude uniquement sur résidus empiriques.",
+        "Principe d'intégrité v1.1.0 : la consolidation scientifique n'augmente pas le taux d'authenticité",
+        "Le jeu de données unique de production consolidé (`mobilite_casa_settat_final.csv`, v1.1.0) préserve "
+        "intégralement les 462 observations officielles et calculées sur données réelles (taux d'authenticité "
+        "strictement inchangé à 6,87 %). La distinction est faite entre authenticité au niveau ligne (`Statut_Donnee`) "
+        "et provenance au niveau indicateur (`reconstruction_metadata.csv`). Seules les améliorations directement "
+        "validées ou comptablement exactes ont été intégrées ; les modifications non validées (Tramway 2013–2024, "
+        "A3–A31, ADM, ONCF National, 209 saturations) ont été explicitement rejetées.",
         warning=False,
     )
 
@@ -208,9 +210,9 @@ def _render_reconstruction_reliability_subsection() -> None:
     kpi_row(
         [
             {"label": "Cellules tracées (métadonnées)", "value": f"{n_meta:,}".replace(",", " "), "unit": "cellules", "tone": "teal"},
-            {"label": "Cellules affinées (candidat)", "value": f"{n_mod:,}".replace(",", " "), "unit": "reconstruites", "tone": "amber"},
-            {"label": "Incertitude calibrée", "value": f"{unc_pct:.1f}", "unit": "% des reconstruites", "tone": "default"},
-            {"label": "Violations entières (candidat)", "value": "0", "unit": "vs 1 490 original", "tone": "success"},
+            {"label": "Modifications acceptées", "value": f"{n_mod:,}".replace(",", " "), "unit": "cellules primaires", "tone": "amber"},
+            {"label": "Incertitude calibrée", "value": f"{unc_pct:.1f}", "unit": f"% ({n_unc:,})".replace(",", " "), "tone": "default"},
+            {"label": "Violations entières / TCSP", "value": "0 / 0", "unit": "vs 1 490 / 520 v1.0", "tone": "success"},
         ]
     )
 
@@ -250,8 +252,8 @@ def _render_reconstruction_reliability_subsection() -> None:
     tab_prov, tab_val, tab_comp = st.tabs(
         [
             "Provenance & méthodes",
-            "Validation empirique (Phase 4)",
-            "Original vs Candidat & réconciliation",
+            "Validation empirique (106 tests)",
+            "Consolidation v1.0 → v1.1 (acceptées / rejetées)",
         ]
     )
 
@@ -313,28 +315,29 @@ def _render_reconstruction_reliability_subsection() -> None:
     with tab_comp:
         reconcil_summary = pd.DataFrame(
             [
-                {"Contrôle scientifique": "Observations officielles verrouillées", "Original": "462 (6,87 %)", "Candidat": "462 (6,87 % — inchangé)"},
-                {"Contrôle scientifique": "Valeurs décimales sur comptages entiers", "Original": "1 490", "Candidat": "0"},
-                {"Contrôle scientifique": "Sommes annuelles non entières (Sécurité Routière)", "Original": "91", "Candidat": "0"},
-                {"Contrôle scientifique": "Écart régional vs somme provinces (Sécurité Routière)", "Original": "0,40", "Candidat": "0,00"},
-                {"Contrôle scientifique": "Écart mensuel max TCSP 2025 (voyageurs)", "Original": "520", "Candidat": "0"},
-                {"Contrôle scientifique": "Saut janvier |MoM| Bus_Casa", "Original": "41,66 % (ratio 4,96×)", "Candidat": "9,46 % (ratio 1,09×)"},
-                {"Contrôle scientifique": "Saut janvier |MoM| Postes Permanents", "Original": "34,23 % (ratio 2,41×)", "Candidat": "16,49 % (ratio 1,21×)"},
-                {"Contrôle scientifique": "Anomalie PIB_Regional_MDH (% vs MDH)", "Original": "Documentée", "Candidat": "Préservée intacte (aucune fabrication)"},
+                {"Contrôle scientifique": "Observations officielles verrouillées", "Archive v1.0.0": "462 (6,87 %)", "Consolidé v1.1.0": "462 (6,87 % — inchangé)", "Décision": "Préservé"},
+                {"Contrôle scientifique": "Sécurité routière — comptages décimaux", "Archive v1.0.0": "1 490 décimales / 91 sommes", "Consolidé v1.1.0": "0 décimale / 0 écart géo", "Décision": "Accepté (validation directe)"},
+                {"Contrôle scientifique": "Démographie multi-RGPH (4 zones)", "Archive v1.0.0": "PCHIP (sMAPE 11,97 %)", "Consolidé v1.1.0": "Linéaire (sMAPE 9,08 %, additif)", "Décision": "Accepté (CV 10 RGPH)"},
+                {"Contrôle scientifique": "Bus_Casa (2014–2018 & Mixte)", "Archive v1.0.0": "Saut jan. 41,66 % (4,96×)", "Consolidé v1.1.0": "Kalman/Denton : 9,46 % (1,09×)", "Décision": "Accepté (72 mois officiels)"},
+                {"Contrôle scientifique": "Postes Permanents (29 mois intérieurs)", "Archive v1.0.0": "Saut jan. 34,23 % (2,41×)", "Consolidé v1.1.0": "PCHIP : 16,49 % (CAGR −3,65 %)", "Décision": "Accepté (42 mois réels)"},
+                {"Contrôle scientifique": "Hiérarchie TCSP 2025 (Tram + Busway)", "Archive v1.0.0": "Écart max 520 voy./mois", "Consolidé v1.1.0": "Écart exact 0 voy. (110 M)", "Décision": "Accepté (comptable)"},
+                {"Contrôle scientifique": "Tramway 2013–2024 & Saturation", "Archive v1.0.0": "Original Casa Transports", "Consolidé v1.1.0": "Conservé intact (0 sat. modifiée)", "Décision": "Rejeté (non transférable)"},
+                {"Contrôle scientifique": "A3–A31, ADM & ONCF National", "Archive v1.0.0": "Original MEE/ADM/ONCF", "Consolidé v1.1.0": "Conservé intact", "Décision": "Rejeté (aucun banc direct)"},
+                {"Contrôle scientifique": "PIB_Regional_MDH (% vs MDH)", "Archive v1.0.0": "31,3–32,3 % (unité ambiguë)", "Consolidé v1.1.0": "Préservé intact & documenté", "Décision": "Conservé (non fabriqué)"},
             ]
         )
-        render_dataframe(styled_table(reconcil_summary), height=330)
+        render_dataframe(styled_table(reconcil_summary), height=370)
         if not chg_df.empty:
             chg_summary = (
-                chg_df.groupby(["Indicator", "Method"], as_index=False)
+                chg_df.groupby(["Segment", "Indicator", "Method"], as_index=False)
                 .agg(
                     Cellules_modifiees=("Delta", "size"),
                     Ecart_rel_median_pct=("Delta_Pct", lambda s: round(float(s.abs().median()), 2) if s.notna().any() else 0.0),
                 )
                 .sort_values("Cellules_modifiees", ascending=False)
             )
-            st.markdown("##### Synthèse des modifications par indicateur et méthode")
-            render_dataframe(styled_table(chg_summary), height=280)
+            st.markdown("##### Synthèse des 3 799 modifications primaires acceptées (v1.1.0)")
+            render_dataframe(styled_table(chg_summary), height=300)
 
 
 render_page()
