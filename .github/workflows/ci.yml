@@ -1,0 +1,73 @@
+name: CI — Validation, Tests & Smoke Check
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install runtime and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest-cov
+
+      - name: Verify Python syntax and imports
+        run: |
+          python - <<'EOF'
+          import ast
+          from pathlib import Path
+          files = [p for p in Path('.').rglob('*.py') if '.venv' not in p.parts and '__pycache__' not in p.parts]
+          for f in files:
+              ast.parse(f.read_text(encoding='utf-8'), filename=str(f))
+          print(f"Syntax OK across {len(files)} Python files.")
+          EOF
+
+      - name: Validate dataset integrity
+        run: |
+          python - <<'EOF'
+          import pandas as pd
+          df = pd.read_csv('mobilite_casa_settat_final.csv', encoding='utf-8-sig', low_memory=False)
+          assert df.shape == (6724, 48), f"Unexpected CSV shape: {df.shape}"
+          assert df.duplicated().sum() == 0, "Full duplicates detected"
+          assert df.duplicated(subset=['Date', 'Segment', 'Zone']).sum() == 0, "Key duplicates detected"
+          print("Dataset integrity verified: 6724 rows x 48 columns, 0 duplicates.")
+          EOF
+
+      - name: Run automated test suite with coverage
+        run: |
+          python -m pytest tests/ -v --cov=src --cov=ui --cov-report=term-missing
+
+      - name: Application import smoke test
+        run: |
+          python - <<'EOF'
+          from ui.navigation import ACTIVE_PAGES
+          from ui.data_context import load_mobility_dataset
+          from src.geo_loader import load_all_layers
+          from src.forecasting.data_preparation import audit_forecastable_series
+          assert len(ACTIVE_PAGES) == 14
+          df = load_mobility_dataset()
+          layers = load_all_layers()
+          audit = audit_forecastable_series(df)
+          assert len(df) == 6724
+          assert len(layers) >= 12
+          assert len(audit) >= 10
+          print("Smoke test passed cleanly.")
+          EOF
