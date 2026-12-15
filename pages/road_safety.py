@@ -1,0 +1,259 @@
+"""06 — Parc automobile, réseau routier et sécurité routière."""
+
+from __future__ import annotations
+
+import plotly.express as px
+import streamlit as st
+
+from ui.chart_theme import apply_plotly_theme, format_number, positive_mean, render_plotly
+from ui.components import empty_state, kpi_row, page_footer, reliability_banner, source_caption
+from ui.layouts import render_standard_page_shell
+
+
+def render_page() -> None:
+    ctx = render_standard_page_shell(
+        category="ANALYSE DES MOBILITÉS",
+        title="06 — Parc automobile, réseau routier et sécurité routière",
+        objective=(
+            "Analyser territorialement la motorisation (parc, immatriculations, taxis), "
+            "l'accidentalité routière et le réseau routier classé de la région Casablanca–Settat."
+        ),
+    )
+    if ctx is None:
+        return
+    df_full, filtered_df = ctx
+
+    parc_df = filtered_df[filtered_df["Segment"] == "Parc_Automobile"].copy()
+    taxi_df = filtered_df[filtered_df["Segment"] == "Taxi_Casa"].copy()
+    secu_df = filtered_df[filtered_df["Segment"] == "Securite_Routiere"].copy()
+    routes_df = filtered_df[filtered_df["Segment"] == "Reseau_Routier_Terrestre"].copy()
+
+    if parc_df.empty and taxi_df.empty and secu_df.empty and routes_df.empty:
+        empty_state(
+            "Aucune observation des segments Parc, Routes ou Sécurité routière",
+            "Activez la famille « Parc Auto, Routes & Sécurité » ou réinitialisez les filtres latéraux.",
+        )
+        page_footer()
+        return
+
+    # KPIs de synthèse
+    kpi_row(
+        [
+            {
+                "label": "Observations Parc & Taxis",
+                "value": f"{len(parc_df) + len(taxi_df):,}".replace(",", " "),
+                "unit": "lignes",
+                "period": "NARSA / METL / Wilaya",
+                "tone": "teal",
+            },
+            {
+                "label": "Immatriculations moy./mois",
+                "value": format_number(positive_mean(parc_df["Immatriculations_Nouvelles"]), 0),
+                "unit": "véh./mois",
+                "period": "Moy. toutes zones filtrées",
+                "tone": "default",
+            },
+            {
+                "label": "Accidents moy./mois",
+                "value": format_number(positive_mean(secu_df["Nombre_Accidents"]), 1),
+                "unit": "accidents",
+                "period": "2007–2020 (si actif)",
+                "tone": "amber",
+            },
+            {
+                "label": "Observations Réseau routier",
+                "value": f"{len(routes_df):,}".replace(",", " "),
+                "unit": "lignes",
+                "period": "MEE / HCP",
+                "tone": "default",
+            },
+        ]
+    )
+
+    tab_parc, tab_secu, tab_routes = st.tabs(
+        [
+            "Parc automobile, Immatriculations & Taxis",
+            "Sécurité routière (Accidents & Victimes)",
+            "Infrastructure routière classée",
+        ]
+    )
+
+    with tab_parc:
+        if parc_df.empty and taxi_df.empty:
+            st.info("Aucune observation des segments « Parc Automobile » ou « Taxis » dans la sélection.")
+        else:
+            if not parc_df.empty:
+                aggregate_parc = {"Casablanca-Settat", "Grand Casablanca"}
+                national_parc = {"Morocco (National)", "Maroc (National)"}
+
+                parc_scale = st.radio(
+                    "Échelle territoriale pour les immatriculations & le parc",
+                    options=[
+                        "Détail provincial & préfectoral (hors totaux agrégés)",
+                        "Totaux régionaux (Casablanca–Settat / Grand Casablanca)",
+                        "Benchmark national (Maroc)",
+                    ],
+                    horizontal=True,
+                    key="p06_parc_scale",
+                )
+                if parc_scale.startswith("Détail"):
+                    p_view = parc_df[~parc_df["Zone"].isin(aggregate_parc | national_parc)]
+                elif parc_scale.startswith("Totaux"):
+                    p_view = parc_df[parc_df["Zone"].isin(aggregate_parc)]
+                else:
+                    p_view = parc_df[parc_df["Zone"].isin(national_parc)]
+
+                pc1, pc2 = st.columns(2, gap="medium")
+                with pc1:
+                    imm_data = p_view.dropna(subset=["Immatriculations_Nouvelles"]).sort_values("Date")
+                    if not imm_data.empty:
+                        fig = px.line(
+                            imm_data,
+                            x="Date",
+                            y="Immatriculations_Nouvelles",
+                            color="Zone",
+                            labels={"Date": "Date", "Immatriculations_Nouvelles": "Nouvelles immatriculations / mois", "Zone": "Territoire"},
+                            title="Évolution mensuelle des immatriculations nouvelles",
+                        )
+                        render_plotly(apply_plotly_theme(fig, 440))
+                    else:
+                        st.info("Pas de série d'immatriculations pour cette échelle sur la période.")
+
+                with pc2:
+                    stock_data = p_view.dropna(subset=["Parc_Automobile_Total"]).sort_values("Date")
+                    if not stock_data.empty:
+                        fig = px.line(
+                            stock_data,
+                            x="Date",
+                            y="Parc_Automobile_Total",
+                            color="Zone",
+                            labels={"Date": "Date", "Parc_Automobile_Total": "Véhicules en circulation", "Zone": "Territoire"},
+                            title="Évolution du stock de parc automobile",
+                        )
+                        render_plotly(apply_plotly_theme(fig, 440))
+                    elif not imm_data.empty:
+                        imm_by_zone = imm_data.groupby("Zone", as_index=False)["Immatriculations_Nouvelles"].mean().sort_values("Immatriculations_Nouvelles", ascending=False)
+                        fig = px.bar(
+                            imm_by_zone,
+                            x="Zone",
+                            y="Immatriculations_Nouvelles",
+                            color="Zone",
+                            text_auto=".0f",
+                            labels={"Zone": "Territoire", "Immatriculations_Nouvelles": "Moyenne mensuelle"},
+                            title="Immatriculations mensuelles moyennes par territoire",
+                        )
+                        fig.update_layout(showlegend=False)
+                        render_plotly(apply_plotly_theme(fig, 440))
+
+            if not taxi_df.empty:
+                t_data = taxi_df.dropna(subset=["Nombre_Taxis"]).sort_values("Date")
+                if not t_data.empty:
+                    fig = px.line(
+                        t_data,
+                        x="Date",
+                        y="Nombre_Taxis",
+                        color="Zone",
+                        markers=True,
+                        labels={"Date": "Date", "Nombre_Taxis": "Flotte de taxis (petits + grands)", "Zone": "Périmètre"},
+                        title="Évolution de la flotte de taxis à Casablanca (2003–2014)",
+                    )
+                    render_plotly(apply_plotly_theme(fig, 360))
+
+    with tab_secu:
+        if secu_df.empty:
+            st.info("Aucune observation « Sécurité Routière » (couverture 2007–2020) dans la sélection.")
+        else:
+            regional_secu = {"Casablanca-Settat", "Grand Casablanca", "Casablanca - Médiouna - Nouaceur"}
+            sc_ctrl1, sc_ctrl2 = st.columns([1.3, 1.0])
+            with sc_ctrl1:
+                secu_scale = st.radio(
+                    "Périmètre géographique",
+                    options=["Provinces & Préfectures détaillées", "Agrégats régionaux (Casablanca–Settat / Grand Casa)"],
+                    horizontal=True,
+                    key="p06_secu_scale",
+                )
+            with sc_ctrl2:
+                secu_map = {
+                    "Accidents corporels": "Nombre_Accidents",
+                    "Décès": "Nombre_Deces",
+                    "Blessés graves": "Nombre_Blesses_Graves",
+                    "Blessés légers": "Nombre_Blesses_Legers",
+                }
+                secu_label = st.selectbox("Indicateur d'accidentalité", list(secu_map.keys()), key="p06_secu_metric")
+                secu_col = secu_map[secu_label]
+
+            s_view = secu_df[~secu_df["Zone"].isin(regional_secu)] if secu_scale.startswith("Provinces") else secu_df[secu_df["Zone"].isin(regional_secu)]
+            s_view = s_view.dropna(subset=[secu_col]).sort_values("Date")
+
+            if s_view.empty:
+                st.info("Aucune donnée pour cet indicateur et ce périmètre sur la période filtrée.")
+            else:
+                sc1, sc2 = st.columns([1.25, 1.0], gap="medium")
+                with sc1:
+                    fig = px.line(
+                        s_view,
+                        x="Date",
+                        y=secu_col,
+                        color="Zone",
+                        labels={"Date": "Date", secu_col: f"{secu_label} / mois", "Zone": "Zone"},
+                        title=f"Évolution mensuelle : {secu_label}",
+                    )
+                    render_plotly(apply_plotly_theme(fig, 440))
+                with sc2:
+                    zone_tot = s_view.groupby("Zone", as_index=False)[secu_col].mean().sort_values(secu_col, ascending=False)
+                    fig = px.bar(
+                        zone_tot,
+                        x="Zone",
+                        y=secu_col,
+                        color="Zone",
+                        text_auto=".1f",
+                        labels={"Zone": "Territoire", secu_col: "Moyenne mensuelle"},
+                        title=f"Moyenne mensuelle par territoire ({secu_label})",
+                    )
+                    fig.update_layout(showlegend=False)
+                    render_plotly(apply_plotly_theme(fig, 440))
+
+    with tab_routes:
+        if routes_df.empty:
+            st.info("Aucune observation « Réseau Routier Classé » (couverture 2017–2024) dans la sélection.")
+        else:
+            prov_routes = routes_df[~routes_df["Zone"].isin({"Casablanca-Settat", "Maroc (Réseau Routier National)"})]
+            reg_nat = routes_df[routes_df["Zone"].isin({"Casablanca-Settat", "Maroc (Réseau Routier National)"})]
+
+            rc1, rc2 = st.columns(2, gap="medium")
+            with rc1:
+                if not prov_routes.empty:
+                    prov_agg = prov_routes.groupby("Zone", as_index=False)["Reseau_Km_Reel"].mean().sort_values("Reseau_Km_Reel", ascending=False)
+                    fig = px.bar(
+                        prov_agg,
+                        x="Zone",
+                        y="Reseau_Km_Reel",
+                        color="Zone",
+                        text_auto=".0f",
+                        labels={"Zone": "Province / Préfecture", "Reseau_Km_Reel": "Kilomètres classés"},
+                        title="Réseau routier classé par province / préfecture (km)",
+                    )
+                    fig.update_layout(showlegend=False)
+                    render_plotly(apply_plotly_theme(fig, 410))
+                else:
+                    st.info("Détail provincial routier disponible sur l'année de référence 2020.")
+            with rc2:
+                if not reg_nat.empty:
+                    fig = px.line(
+                        reg_nat.sort_values("Date"),
+                        x="Date",
+                        y="Reseau_Km_Reel",
+                        color="Zone",
+                        markers=True,
+                        labels={"Date": "Date", "Reseau_Km_Reel": "Linéaire routier (km)", "Zone": "Périmètre"},
+                        title="Linéaire routier classé : Région Casa–Settat vs National",
+                    )
+                    render_plotly(apply_plotly_theme(fig, 410))
+
+    combined = filtered_df[filtered_df["Segment"].isin({"Parc_Automobile", "Taxi_Casa", "Securite_Routiere", "Reseau_Routier_Terrestre"})]
+    reliability_banner(combined)
+    source_caption("NARSA / METL / DRET, MTL, Gendarmerie Royale, MEE / HCP, Wilaya")
+    page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()))
+
+
+render_page()

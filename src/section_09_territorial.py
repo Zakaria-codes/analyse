@@ -150,15 +150,18 @@ def render_section_09_territorial(
     render_dataframe: Callable,
     styled_table: Callable,
     section_intro: Callable,
+    show_header: bool = True,
+    show_group_tab: bool = True,
 ) -> None:
-    """Point d'entrée UI complet de la Section 09 — Cartographie territoriale et intelligence géographique."""
-    st.divider()
-    st.header("09 — Cartographie territoriale et intelligence géographique")
-    section_intro(
-        "Plateforme SIG interactive de la région Casablanca–Settat : limites administratives, "
-        "réseaux de transport vérifiés (Tramway T1–T4, Busway BW1–BW2, Rail ONCF, Autoroutes ADM), "
-        "indicateurs territoriaux connectés à la base consolidée et analyse spatiale métrique."
-    )
+    """Point d'entrée UI complet de la Cartographie territoriale et intelligence géographique."""
+    if show_header:
+        st.divider()
+        st.header("09 — Cartographie territoriale et intelligence géographique")
+        section_intro(
+            "Plateforme SIG interactive de la région Casablanca–Settat : limites administratives, "
+            "réseaux de transport vérifiés (Tramway T1–T4, Busway BW1–BW2, Rail ONCF, Autoroutes ADM), "
+            "indicateurs territoriaux connectés à la base consolidée et analyse spatiale métrique."
+        )
 
     # Chargement local mis en cache (zéro appel API au runtime)
     layers_raw = load_all_layers()
@@ -175,14 +178,16 @@ def render_section_09_territorial(
             "Exécutez `python scripts/collect_geographic_data.py` pour collecter les données OpenStreetMap vérifiées."
         )
 
-    tab_map, tab_spatial, tab_sources, tab_group = st.tabs(
-        [
-            "🗺️ Carte interactive & Territoires",
-            "📐 Analyse spatiale & Accessibilité",
-            "🧭 Sources SIG, Validation & Couverture",
-            "🤝 Contributions du groupe & Documents",
-        ]
-    )
+    tab_labels = [
+        "Carte interactive & Territoires",
+        "Analyse spatiale & Accessibilité",
+        "Sources SIG, Validation & Couverture",
+    ]
+    if show_group_tab:
+        tab_labels.append("Contributions du groupe & Documents")
+    tabs_created = st.tabs(tab_labels)
+    tab_map, tab_spatial, tab_sources = tabs_created[0], tabs_created[1], tabs_created[2]
+    tab_group = tabs_created[3] if show_group_tab else None
 
     # Initialisation de l'état de vue cartographique (conservation position/zoom)
     st.session_state.setdefault("geo_center", list(DEFAULT_CENTER))
@@ -728,47 +733,48 @@ def render_section_09_territorial(
                 render_dataframe(styled_table(mapping_df))
 
     # =========================================================================
-    # ONGLET 4 : CONTRIBUTIONS DU GROUPE (PRÉSERVÉ INTÉGRALEMENT)
+    # ONGLET 4 : CONTRIBUTIONS DU GROUPE (PRÉSERVÉ SI AFFICHÉ EN MODE AUTONOME)
     # =========================================================================
-    with tab_group:
-        with st.expander("📈 Analyses complémentaires", expanded=False):
-            st.info(
-                "Espace réservé aux analyses complémentaires : graphiques, "
-                "résultats statistiques, modélisations économétriques et conclusions "
-                "transmis par les autres membres."
-            )
+    if tab_group is not None:
+        with tab_group:
+            with st.expander("Analyses complémentaires", expanded=False):
+                st.info(
+                    "Espace réservé aux analyses complémentaires : graphiques, "
+                    "résultats statistiques, modélisations économétriques et conclusions "
+                    "transmis par les autres membres."
+                )
 
-        with st.expander("📚 Sources complémentaires et documentation du groupe", expanded=True):
-            st.markdown("#### Documents du projet")
-            st.markdown(
+            with st.expander("Sources complémentaires et documentation du groupe", expanded=True):
+                st.markdown("#### Documents du projet")
+                st.markdown(
+                    """
+                - Rapports et analyses des membres.
+                - Sources officielles et références statistiques (HCP, Casa Transports, ONCF, ADM, NARSA, MEE/DGR).
+                - Documentation technique et méthodologique.
+                - Présentations et livrables finaux.
                 """
-            - Rapports et analyses des membres.
-            - Sources officielles et références statistiques (HCP, Casa Transports, ONCF, ADM, NARSA, MEE/DGR).
-            - Documentation technique et méthodologique.
-            - Présentations et livrables finaux.
-            """
-            )
+                )
 
-            st.markdown("#### Ajouter des documents")
-            uploaded_files = st.file_uploader(
-                "Importer des documents (PDF, Word, PowerPoint, Excel)",
-                type=["pdf", "docx", "pptx", "xlsx"],
-                accept_multiple_files=True,
-                key="group_documents",
-            )
+                st.markdown("#### Ajouter des documents")
+                uploaded_files = st.file_uploader(
+                    "Importer des documents (PDF, Word, PowerPoint, Excel)",
+                    type=["pdf", "docx", "pptx", "xlsx"],
+                    accept_multiple_files=True,
+                    key="group_documents",
+                )
 
-            if uploaded_files:
-                st.success(f"{len(uploaded_files)} document(s) importé(s).")
-                for idx, file in enumerate(uploaded_files):
-                    st.write(f"📄 {file.name}")
-                    st.download_button(
-                        label=f"Télécharger {file.name}",
-                        data=file.getvalue(),
-                        file_name=file.name,
-                        key=f"download_{idx}_{file.name}",
-                    )
+                if uploaded_files:
+                    st.success(f"{len(uploaded_files)} document(s) importé(s).")
+                    for idx, file in enumerate(uploaded_files):
+                        st.write(f"Document : {file.name}")
+                        st.download_button(
+                            label=f"Télécharger {file.name}",
+                            data=file.getvalue(),
+                            file_name=file.name,
+                            key=f"download_{idx}_{file.name}",
+                        )
 
-            st.caption(
-                "Les fichiers importés sont disponibles pendant la session en cours. "
-                "Pour les conserver durablement, un stockage externe ou serveur devra être configuré."
-            )
+                st.caption(
+                    "Les fichiers importés sont disponibles pendant la session en cours. "
+                    "Pour les conserver durablement, un stockage externe ou serveur devra être configuré."
+                )
