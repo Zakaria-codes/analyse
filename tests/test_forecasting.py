@@ -1,0 +1,192 @@
+"""Tests automatisés pour le module de prévision et d'intelligence prédictive."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.forecasting.backtesting import (
+    chronological_train_val_test_split,
+    run_full_forecasting_pipeline,
+)
+from src.forecasting.data_preparation import (
+    audit_forecastable_series,
+    prepare_forecast_series,
+)
+from src.forecasting.evaluation import compute_forecast_metrics, select_best_model
+from src.forecasting.features import build_supervised_dataset, forecast_exogenous_causally
+from src.forecasting.models import fit_and_forecast
+from src.forecasting.uncertainty import (
+    compute_forecast_reliability_sensitivity,
+    compute_interval_coverage,
+    compute_prediction_intervals,
+)
+
+DATA_PATH = Path(__file__).resolve().parents[1] / "mobilite_casa_settat_final.csv"
+
+
+@pytest.fixture(scope="module")
+def real_df() -> pd.DataFrame:
+    return pd.read_csv(DATA_PATH)
+
+
+def test_series_eligibility_and_complex_model_guards(real_df: pd.DataFrame) -> None:
+    # Busway (22 mois) : doit bloquer les modèles complexes et la projection 2030
+    bw = prepare_forecast_series(real_df, "monthly_passengers", segment="Busway_Casa")
+    assert bw.is_eligible is True
+    assert bw.n_observed < 24
+    assert "naive" in bw.eligible_models
+    assert "sarima" not in bw.eligible_models
+    assert "random_forest" not in bw.eligible_models
+    assert "xgboost" not in bw.eligible_models
+    assert bw.projection_2030_justified is False
+
+    # Tarif moyen Tramway (2 valeurs paliers) : rejeté comme quasi-constant
+    fare = prepare_forecast_series(real_df, "average_fare", segment="Tramway_Casa")
+    assert fare.is_eligible is False
+
+    # IPC Transport Casablanca (116 mois, 100 % officiel) : éligible tous paliers + 2030
+    ipc = prepare_forecast_series(real_df, "ipc_transport", segment="Contexte_Economique_IPC", zone="Casablanca")
+    assert ipc.is_eligible is True
+    assert ipc.reliability["official_pct"] == 100.0
+    assert "sarima" in ipc.eligible_models
+    assert "xgboost" in ipc.eligible_models
+    assert ipc.projection_2030_justified is True
+
+    # Audit global du catalogue
+    audit = audit_forecastable_series(real_df)
+    assert len(audit) >= 10
+
+
+def test_zero_temporal_data_leakage_in_features() -> None:
+    dates = pd.date_range("2018-01-01", periods=60, freq="MS")
+    vals_a = np.linspace(100.0, 220.0, 60) + 10.0 * np.sin(2.0 * np.pi * np.arange(60) / 12.0)
+    vals_b = vals_a.copy()
+    # Modifier massivement le futur à partir de l'index 40
+    vals_b[40:] = vals_b[40:] * 5.0 + 9999.0
+
+    X_a, _, _ = build_supervised_dataset(pd.Series(dates), vals_a, frequency="MS", min_warmup=12)
+    X_b, _, _ = build_supervised_dataset(pd.Series(dates), vals_b, frequency="MS", min_warmup=12)
+
+    # La ligne correspondant à t=40 (index 40 - 12 = 28) ne doit contenir AUCUNE information de vals[40:]
+    row_idx_t40 = 40 - 12
+    np.testing.assert_allclose(X_a.iloc[: row_idx_t40 + 1].to_numpy(), X_b.iloc[: row_idx_t40 + 1].to_numpy())
+
+    # Projection exogène causale : longueur exacte et valeurs finies
+    ex_tr = pd.DataFrame({"date": dates[:40], "exog_ipc": np.linspace(100, 120, 40)})
+    ex_fut, notes = forecast_exogenous_causally(ex_tr, pd.DatetimeIndex(dates[40:52]))
+    assert len(ex_fut) == 12
+    assert np.isfinite(ex_fut["exog_ipc"]).all()
+    assert "exog_ipc" in notes
+
+
+def test_all_ten_models_on_controlled_seasonal_signal() -> None:
+    n = 72
+    dates = pd.Series(pd.date_range("2018-01-01", periods=n, freq="MS"))
+    t = np.arange(n, dtype=float)
+    y = 100.0 + 0.8 * t + 18.0 * np.sin(2.0 * np.pi * t / 12.0)
+    exog = pd.DataFrame({"date": dates, "exog_driver": 50.0 + 0.4 * t})
+
+    y_tr, y_te = y[:60], y[60:]
+    d_tr = dates.iloc[:60]
+
+    all_models = [
+        "naive",
+        "seasonal_naive",
+        "moving_average",
+        "exponential_smoothing",
+        "holt_winters",
+        "arima",
+        "sarima",
+        "sarimax",
+        "random_forest",
+        "xgboost",
+    ]
+    mases: dict[str, float] = {}
+    for m_key in all_models:
+        res = fit_and_forecast(m_key, d_tr, y_tr, horizon=12, frequency="MS", exog_df=exog.iloc[:60])
+        assert len(res.point_forecast) == 12
+        assert np.all(np.isfinite(res.point_forecast))
+        assert np.all(res.point_forecast >= 0.0)
+        met = compute_forecast_metrics(y_te, res.point_forecast, y_tr, season=12)
+        assert met["mae"] is not None
+        assert met["mase"] is not None
+        mases[m_key] = float(met["mase"])
+
+    # Les modèles saisonniers doivent nettement surpasser la référence naïve sur un signal saisonnier pur
+    assert mases["holt_winters"] < mases["naive"]
+    assert mases["sarima"] < mases["naive"]
+
+
+def test_evaluation_metrics_and_intervals() -> None:
+    y_train = np.array([10, 12, 11, 13, 12, 14, 15, 16], dtype=float)
+    y_true = np.array([0.0, 20.0, 22.0])  # contient un zéro -> MAPE doit être None
+    y_pred = np.array([1.0, 19.0, 23.0])
+
+    pis = compute_prediction_intervals(y_pred, sigma_1=2.0, model_key="arima", allow_non_negative=True)
+    assert np.all(pis["lower_95"] <= pis["lower_80"])
+    assert np.all(pis["lower_80"] <= y_pred)
+    assert np.all(y_pred <= pis["upper_80"])
+    assert np.all(pis["upper_80"] <= pis["upper_95"])
+    assert np.all(pis["lower_95"] >= 0.0)
+
+    met = compute_forecast_metrics(
+        y_true, y_pred, y_train, season=1,
+        lower_80=pis["lower_80"], upper_80=pis["upper_80"],
+        lower_95=pis["lower_95"], upper_95=pis["upper_95"],
+    )
+    assert met["mae"] == pytest.approx(1.0)
+    assert met["mape"] is None  # garde-fou division par zéro
+    assert met["smape"] is not None
+    assert met["picp_95"] == 100.0
+    assert compute_interval_coverage(y_true, pis["lower_95"], pis["upper_95"]) == 100.0
+
+    # Règle de parcimonie dans select_best_model
+    comp = pd.DataFrame(
+        [
+            {"model_key": "xgboost", "Modèle": "XGBoost", "Val MASE": 0.500, "Backtest std MASE": 0.05},
+            {"model_key": "seasonal_naive", "Modèle": "Naïf saisonnier", "Val MASE": 0.505, "Backtest std MASE": 0.02},
+        ]
+    )
+    best_k, rationale = select_best_model(comp)
+    assert best_k == "seasonal_naive"
+    assert "parcimonie" in rationale.lower()
+
+
+def test_full_pipeline_end_to_end_on_real_csv(real_df: pd.DataFrame) -> None:
+    tr_end, val_end = chronological_train_val_test_split(120, frequency="MS")
+    assert tr_end < val_end < 120
+
+    # Série 100 % officielle (IPC Transport Casablanca)
+    prep_ipc = prepare_forecast_series(real_df, "ipc_transport", segment="Contexte_Economique_IPC", zone="Casablanca")
+    pipe = run_full_forecasting_pipeline(
+        prep_ipc,
+        horizon=12,
+        selected_models=["naive", "seasonal_naive", "exponential_smoothing", "holt_winters", "arima", "sarima"],
+    )
+    assert pipe["success"] is True
+    assert pipe["best_model_key"] in pipe["models"]
+    sm = pipe["split_meta"]
+    assert sm["train_end"] < sm["val_start"]
+    assert sm["val_end"] < sm["test_start"]
+
+    best_fut = pipe["models"][pipe["best_model_key"]]["future_df"]
+    assert len(best_fut) == 12
+    assert (best_fut["lower_95"] <= best_fut["lower_80"]).all()
+    assert (best_fut["upper_80"] <= best_fut["upper_95"]).all()
+
+    # Projection annuelle 2030 générée et terminant en 2030
+    proj = pipe["projection_2030_df"]
+    assert not proj.empty
+    assert int(proj["Année"].max()) == 2030
+
+    # Analyse de sensibilité sur 3 modes de fiabilité
+    sens_df, sens_txt = compute_forecast_reliability_sensitivity(
+        real_df, "ipc_transport", "Contexte_Economique_IPC", "Casablanca",
+        model_key=pipe["best_model_key"], horizon=6, frequency="MS",
+    )
+    assert len(sens_df) == 3
+    assert len(sens_txt) > 15

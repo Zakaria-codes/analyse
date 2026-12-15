@@ -113,6 +113,16 @@ ACTIVE_PAGES: tuple[PageSpec, ...] = (
         icon=":material/query_stats:",
         uses_global_filters=False,
     ),
+    PageSpec(
+        code="09",
+        category="DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
+        title="09 — Prévisions et intelligence prédictive",
+        nav_label="09 — Prévisions & ML",
+        script_path="pages/forecasting.py",
+        url_path="previsions-mobilite",
+        icon=":material/auto_graph:",
+        uses_global_filters=False,
+    ),
     # ── AIDE À LA DÉCISION ───────────────────────────────────────────────────
     PageSpec(
         code="12",
@@ -169,13 +179,6 @@ ACTIVE_PAGES: tuple[PageSpec, ...] = (
 
 # Modules futurs réservés en interne (NON exposés dans st.navigation tant qu'ils ne sont pas implémentés)
 RESERVED_FUTURE_MODULES: tuple[dict[str, str], ...] = (
-    {
-        "code": "09",
-        "category": "DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
-        "title": "09 — Prévisions et forecasting",
-        "planned_script": "pages/forecasting.py",
-        "status": "reserved",
-    },
     {
         "code": "10",
         "category": "DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",

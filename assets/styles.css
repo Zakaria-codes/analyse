@@ -405,11 +405,12 @@ section[data-testid="stSidebar"] hr {
 }
 
 .mi-kpi-value {
-  font-size: 1.42rem;
+  font-size: 1.28rem;
   font-weight: 700;
   color: var(--mi-navy);
-  line-height: 1.15;
-  white-space: nowrap;
+  line-height: 1.2;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .mi-kpi-unit {
@@ -623,8 +624,8 @@ div[data-testid="stMetricValue"] {
 
 .stTabs [data-baseweb="tab"] {
   border-radius: var(--mi-radius-sm) var(--mi-radius-sm) 0 0;
-  padding: 0.48rem 0.85rem;
-  font-size: 0.86rem;
+  padding: 0.42rem 0.68rem;
+  font-size: 0.83rem;
   font-weight: 600;
   color: var(--mi-text-muted);
   background: transparent;
