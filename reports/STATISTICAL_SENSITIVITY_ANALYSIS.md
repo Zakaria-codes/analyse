@@ -1,6 +1,6 @@
 # Analyse de Sensibilité Statistique à la Reconstruction Historique
 
-> **Généré automatiquement** le 2026-12-15 11:38 UTC  
+> **Généré automatiquement** le 2026-12-15 12:04 UTC  
 > **Mise en garde méthodologique** : une hausse d'un coefficient de corrélation ou une baisse de la volatilité mensuelle entre le dataset original et le candidat **ne constituent jamais une preuve d'authenticité accrue**. Elles reflètent l'effet mécanique du lissage interannuel (Denton–Cholette / Kalman) et de la suppression de l'effet escalier décembre→janvier.
 
 ---
@@ -9,9 +9,9 @@
 
 | Série | n | Moyenne Orig. | Moyenne Cand. | Écart moy. (%) | Médiane Orig. | Médiane Cand. | Vol. MoM Orig. (%) | Vol. MoM Cand. (%) | CAGR Orig. (%) | CAGR Cand. (%) | Diagnostic |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Tramway — Voyageurs/mois | 157 | 3564061.42 | 3564061.41 | -0.0 | 3126471.0 | 3123985.0 | 18.61 | 17.5 | 19.91 | 19.91 | Stable |
+| Tramway — Voyageurs/mois | 157 | 3564061.42 | 3564061.41 | -0.0 | 3126471.0 | 3126471.0 | 18.61 | 18.61 | 19.91 | 19.91 | Stable |
 | Bus — Voyageurs/mois | 288 | 8044414.59 | 7611953.82 | -5.38 | 8278980.0 | 8190062.5 | 34.7 | 11.43 | -0.04 | 0.1 | Sensible à la reconstruction |
-| A3–A31 — TMJA véh./j | 108 | 34958.51 | 34955.1 | -0.01 | 35327.8 | 35233.15 | 13.0 | 12.99 | 2.85 | 3.23 | Stable |
+| A3–A31 — TMJA véh./j | 108 | 34958.51 | 34958.51 | 0.0 | 35327.8 | 35327.8 | 13.0 | 13.0 | 2.85 | 2.85 | Stable |
 | Postes Permanents — TMJ | 84 | 16576.83 | 16162.87 | -2.5 | 16754.0 | 15796.25 | 29.38 | 26.12 | -3.65 | -3.65 | Sensible à la reconstruction |
 | Sécurité — Accidents région | 36 | 2254.52 | 2254.53 | 0.0 | 2208.45 | 2321.0 | 26.57 | 4.43 | 11.93 | 4.68 | Sensible à la reconstruction |
 | Sécurité — Décès région | 36 | 66.89 | 66.89 | 0.0 | 69.35 | 68.0 | 26.66 | 6.66 | 5.11 | -2.19 | Sensible à la reconstruction |
@@ -25,10 +25,10 @@
 
 | Paire analytique | n | Pearson Orig. | Pearson Cand. | Δ Pearson | Spearman Orig. | Spearman Cand. | Diff. r Orig. | Diff. r Cand. | Sensibilité |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Tramway vs IPC Carburants | 108 | 0.4246 | 0.4501 | 0.0255 | 0.6149 | 0.6274 | 0.1048 | 0.1374 | Conclusion stable |
-| A3–A31 vs IPC Carburants | 108 | 0.4431 | 0.4417 | -0.0014 | 0.4926 | 0.498 | 0.2771 | 0.2945 | Conclusion stable |
-| Tramway vs A3–A31 | 108 | 0.6978 | 0.7084 | 0.0106 | 0.646 | 0.6563 | 0.3906 | 0.3894 | Conclusion stable |
-| Postes Perm. vs A3–A31 | 84 | 0.6075 | 0.5367 | -0.0708 | 0.3865 | 0.2387 | 0.3021 | 0.2426 | Sensible aux hypothèses |
+| Tramway vs IPC Carburants | 108 | 0.4246 | 0.4246 | 0.0 | 0.6149 | 0.6149 | 0.1048 | 0.1048 | Conclusion stable |
+| A3–A31 vs IPC Carburants | 108 | 0.4431 | 0.4431 | 0.0 | 0.4926 | 0.4926 | 0.2771 | 0.2771 | Conclusion stable |
+| Tramway vs A3–A31 | 108 | 0.6978 | 0.6978 | 0.0 | 0.646 | 0.646 | 0.3906 | 0.3906 | Conclusion stable |
+| Postes Perm. vs A3–A31 | 84 | 0.6075 | 0.5432 | -0.0643 | 0.3865 | 0.2347 | 0.3021 | 0.2483 | Sensible aux hypothèses |
 | Accidents vs Décès (Région) | 36 | 0.8241 | -0.2562 | -1.0803 | 0.7858 | -0.2487 | 0.9581 | 0.7834 | Sensible aux hypothèses |
 | Bus vs Population Grand Casa | 192 | 0.6734 | 0.6428 | -0.0306 | 0.6683 | 0.6399 | 0.1396 | 0.1859 | Conclusion stable |
 
@@ -41,8 +41,8 @@ Chaque trajectoire respecte strictement les bilans annuels officiels tout en pro
 
 | Série vs IPC Carburants (2017–2024) | Trajectoires | Pearson r [P10 ; P90] | Pearson ΔMoM [P10 ; P90] | Interprétation |
 | --- | --- | --- | --- | --- |
-| Tramway_Casa (Voyageurs_Mois) | 25 | [0.594 ; 0.629] | [0.061 ; 0.189] | Les corrélations en niveaux restent dominées par la tendance annuelle ; les corrélations mensuelles différenciées (ΔMoM) sont fortement sensibles aux résidus de désagrégation. |
-| Autoroute_A3_A31 (Usagers_ou_Vehicules_Jour_Estime) | 25 | [0.333 ; 0.416] | [0.043 ; 0.232] | Les corrélations en niveaux restent dominées par la tendance annuelle ; les corrélations mensuelles différenciées (ΔMoM) sont fortement sensibles aux résidus de désagrégation. |
+| Tramway_Casa (Voyageurs_Mois) | 25 | [0.543 ; 0.588] | [0.032 ; 0.153] | Les corrélations en niveaux restent dominées par la tendance annuelle ; les corrélations mensuelles différenciées (ΔMoM) sont fortement sensibles aux résidus de désagrégation. |
+| Autoroute_A3_A31 (Usagers_ou_Vehicules_Jour_Estime) | 25 | [0.332 ; 0.410] | [0.035 ; 0.225] | Les corrélations en niveaux restent dominées par la tendance annuelle ; les corrélations mensuelles différenciées (ΔMoM) sont fortement sensibles aux résidus de désagrégation. |
 
 
 ---
