@@ -1,4 +1,4 @@
-"""14 — Exploration et exportation des données."""
+"""12 — Exploration et exportation des données."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ui.layouts import render_standard_page_shell
 def render_page() -> None:
     ctx = render_standard_page_shell(
         category="DONNÉES & TRANSPARENCE",
-        title="14 — Exploration et exportation",
+        title="12 — Exploration et exportation",
         objective=(
             "Consulter, rechercher et exporter en CSV la table exacte d'observations "
             "correspondant aux filtres globaux actifs, sans altérer le schéma original."
@@ -41,10 +41,10 @@ def render_page() -> None:
             "Colonnes à afficher (vide = toutes les 48 colonnes du CSV)",
             options=export_columns,
             default=["Date", "Annee", "Segment", "Zone", "Usagers_ou_Vehicules_Jour_Estime", "Voyageurs_Mois", "Taux_Saturation_Pct", "Statut_Donnee", "Source_Reference"],
-            key="p14_cols",
+            key="p12_cols",
         )
     with c2:
-        search_txt = st.text_input("Recherche texte (Zone, Source, Événement)", value="", placeholder="Ex. Casablanca, ONCF...", key="p14_search")
+        search_txt = st.text_input("Recherche texte (Zone, Source, Événement)", value="", placeholder="Ex. Casablanca, ONCF...", key="p12_search")
 
     cols_to_show = selected_cols if selected_cols else export_columns
     work = filtered_df.copy()
@@ -75,14 +75,14 @@ def render_page() -> None:
             export_df,
             "mobilite_casa_settat_donnees_filtrees.csv",
             f"Télécharger les {len(export_df):,} observations (CSV complet)".replace(",", " "),
-            key="p14_dl_full",
+            key="p12_dl_full",
         )
     with e2:
         export_csv_button(
             preview_df,
             "mobilite_casa_settat_apercu_colonnes.csv",
             f"Télécharger uniquement les {len(cols_to_show)} colonnes affichées (CSV)",
-            key="p14_dl_view",
+            key="p12_dl_view",
         )
 
     reliability_banner(work)

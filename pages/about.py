@@ -1,4 +1,4 @@
-"""16 — À propos et contributions du groupe."""
+"""14 — À propos et contributions du groupe."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from ui.layouts import render_standard_page_shell
 def render_page() -> None:
     ctx = render_standard_page_shell(
         category="DONNÉES & TRANSPARENCE",
-        title="16 — À propos et contributions du groupe",
+        title="14 — À propos et contributions du groupe",
         objective=(
             "Présentation du projet Mobility Insights Casablanca–Settat, de son architecture modulaire "
             "et espace dédié aux documents et analyses complémentaires des membres du groupe."
@@ -42,8 +42,8 @@ def render_page() -> None:
     with c3:
         insight_card(
             category="Data Science & Statistiques",
-            title="Moteur Statistique Rigoureux",
-            body="10 modules regroupés en 5 pôles : distributions, corrélations FDR & détrendées, STL/ADF/KPSS, tests d'hypothèses, régressions chronologiques, ACP/clustering et fiabilité.",
+            title="Moteur Statistique & Prédictif",
+            body="Analyse statistique en 5 pôles (10 modules) et moteur de prévision chronologique (10 modèles, backtesting à origine glissante, incertitude 80/95 % et projections 2030).",
             tone="amber",
         )
 
@@ -65,7 +65,7 @@ def render_page() -> None:
             **Documents du projet :**
             - Rapports et analyses des membres du groupe.
             - Sources officielles et références statistiques (HCP, Casa Transports, ONCF, ADM, NARSA, MEE/DGR).
-            - Documentation technique et méthodologique (`reports/statistical_audit.md`, `docs/STATISTICAL_METHODOLOGY.md`, `GEOGRAPHIC_MODULE.md`).
+            - Documentation technique et méthodologique (`reports/FINAL_AUDIT.md`, `docs/STATISTICAL_METHODOLOGY.md`, `docs/FORECASTING_METHODOLOGY.md`, `docs/GIS_METHODOLOGY.md`).
             - Présentations et livrables académiques.
             """
         )
@@ -74,7 +74,7 @@ def render_page() -> None:
             "Importer des documents (PDF, Word, PowerPoint, Excel)",
             type=["pdf", "docx", "pptx", "xlsx"],
             accept_multiple_files=True,
-            key="group_documents_page16",
+            key="group_documents_page14",
         )
 
         if uploaded_files:
@@ -85,7 +85,7 @@ def render_page() -> None:
                     label=f"Télécharger {file.name}",
                     data=file.getvalue(),
                     file_name=file.name,
-                    key=f"download_p16_{idx}_{file.name}",
+                    key=f"download_p14_{idx}_{file.name}",
                 )
 
         st.caption(

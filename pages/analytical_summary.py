@@ -1,13 +1,17 @@
-"""12 — Synthèse analytique et recommandations."""
+"""10 — Synthèse analytique et recommandations (Aide à la décision)."""
 
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
+from src.forecasting.backtesting import run_full_forecasting_pipeline
+from src.forecasting.data_preparation import prepare_forecast_series
+from src.geo_loader import load_all_layers
 from src.statistical_insights import generate_automated_statistical_insights, insights_to_dataframe
 from ui.chart_theme import (
     compute_transport_comparison,
+    format_number,
     render_dataframe,
     safe_pct_change,
     styled_table,
@@ -16,6 +20,7 @@ from ui.components import (
     callout_box,
     export_csv_button,
     insight_card,
+    kpi_row,
     page_footer,
     reliability_banner,
     section_header,
@@ -30,13 +35,63 @@ def _cached_stat_insights(df: pd.DataFrame, year_range: tuple[int, int]):
     return generate_automated_statistical_insights(df, reliability_mode="all_observations", year_range=year_range)
 
 
+@st.cache_data(show_spinner=False)
+def _cached_gis_headline() -> dict[str, int]:
+    layers = load_all_layers()
+    return {
+        "n_provinces": int(len(layers.get("provinces", []))) if layers.get("provinces") is not None else 0,
+        "n_tram_stations": int(len(layers.get("tramway_stations", []))) if layers.get("tramway_stations") is not None else 0,
+        "n_busway_stations": int(len(layers.get("busway_stations", []))) if layers.get("busway_stations") is not None else 0,
+        "n_rail_stations": int(len(layers.get("railway_stations", []))) if layers.get("railway_stations") is not None else 0,
+    }
+
+
+@st.cache_data(show_spinner=False)
+def _cached_forecast_headlines(df: pd.DataFrame) -> list[dict[str, object]]:
+    out = []
+    for ind_key, seg, zone, label in [
+        ("ipc_transport", "Contexte_Economique_IPC", "Casablanca", "IPC Transport — Casablanca (100 % Officiel)"),
+        ("monthly_passengers", "Tramway_Casa", None, "Demande Tramway Casablanca"),
+    ]:
+        prep = prepare_forecast_series(df, ind_key, segment=seg, zone=zone, frequency="MS")
+        if not prep.is_eligible:
+            continue
+        pipe = run_full_forecasting_pipeline(
+            prep,
+            horizon=12,
+            selected_models=[m for m in ["naive", "seasonal_naive", "moving_average", "exponential_smoothing", "holt_winters", "arima", "sarima"] if m in prep.eligible_models],
+        )
+        if not pipe.get("success"):
+            continue
+        b_key = pipe["best_model_key"]
+        art = pipe["models"][b_key]
+        last_v = float(prep.series_df["value"].iloc[-1])
+        end_v = float(art["future_df"]["forecast"].iloc[-1])
+        chg = ((end_v - last_v) / abs(last_v) * 100.0) if abs(last_v) > 1e-9 else 0.0
+        out.append(
+            {
+                "label": label,
+                "model": art["model_label"],
+                "unit": prep.unit,
+                "period": prep.reliability.get("period_str", "—"),
+                "official_pct": prep.reliability.get("official_pct", 0.0),
+                "test_mase": art["test_metrics"]["mase"],
+                "test_smape": art["test_metrics"]["smape"],
+                "last_val": last_v,
+                "end_val": end_v,
+                "chg_pct": chg,
+            }
+        )
+    return out
+
+
 def render_page() -> None:
     ctx = render_standard_page_shell(
         category="AIDE À LA DÉCISION",
-        title="12 — Synthèse analytique et recommandations",
+        title="10 — Synthèse analytique et recommandations",
         objective=(
-            "Synthétiser les principaux écarts de performance entre réseaux, les variations historiques "
-            "première/dernière année active et les constats statistiques calculés dynamiquement."
+            "Consolidation transversale des résultats validés (pilotage stratégique, réseaux, SIG, "
+            "statistiques avancées et prévisions) assortie de recommandations fondées exclusivement sur les données."
         ),
     )
     if ctx is None:
@@ -44,14 +99,128 @@ def render_page() -> None:
     df_full, filtered_df = ctx
 
     comparison_df = compute_transport_comparison(filtered_df, include_benchmarks=False)
+    gis_stats = _cached_gis_headline()
 
+    # ── 1. Vue synthétique inter-piliers ─────────────────────────────────────
+    st_raw = filtered_df["Statut_Donnee"].fillna("").astype(str).str.strip()
+    off_pct = float(st_raw.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).mean() * 100.0)
+    anchored_pct = float(st_raw.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles", "Mixte_Reelle_Estimee"]).mean() * 100.0)
+    kpi_row(
+        [
+            {
+                "label": "Réseaux régionaux actifs",
+                "value": str(len(comparison_df)),
+                "unit": "réseaux",
+                "period": f"{int(filtered_df['Annee'].min())}–{int(filtered_df['Annee'].max())}",
+                "tone": "teal",
+            },
+            {
+                "label": "Stations SIG cartographiées",
+                "value": str(gis_stats["n_tram_stations"] + gis_stats["n_busway_stations"] + gis_stats["n_rail_stations"]),
+                "unit": "nœuds OSM",
+                "period": f"{gis_stats['n_provinces']} provinces couvertes",
+                "tone": "default",
+            },
+            {
+                "label": "Part officielle directe",
+                "value": f"{off_pct:.1f}",
+                "unit": "%",
+                "period": f"Ancrage bilans : {anchored_pct:.1f} %",
+                "tone": "amber" if off_pct < 20.0 else "success",
+            },
+            {
+                "label": "Sources consolidées",
+                "value": str(int(filtered_df["Source_Reference"].dropna().nunique())),
+                "unit": "/ 18 officielles",
+                "period": "Traçabilité complète",
+                "tone": "default",
+            },
+        ]
+    )
+
+    # ── 2. Recommandations opérationnelles basées sur règles transparentes ───
+    section_header(
+        "Recommandations prioritaires fondées sur les données",
+        "Chaque recommandation cite l'indicateur, la période, le périmètre, la mesure chiffrée, la fiabilité et ses limites (aucune hypothèse financière ni causale inventée).",
+    )
+
+    recommendations: list[dict[str, str]] = []
+    comp_clean = comparison_df[comparison_df["Mode de transport"] != "TCSP Combiné (Tramway + Busway)"] if not comparison_df.empty else comparison_df
+
+    # Règle 1 : Tension capacitaire / saturation élevée
+    vs = comp_clean.dropna(subset=["Saturation moyenne (%)"]) if not comp_clean.empty else pd.DataFrame()
+    if not vs.empty:
+        hi = vs.loc[vs["Saturation moyenne (%)"].idxmax()]
+        recommendations.append(
+            {
+                "Priorité": "Élevée" if hi["Saturation moyenne (%)"] >= 80.0 else "Modérée",
+                "Axe": "Capacité & Saturation",
+                "Constat chiffré": f"{hi['Mode de transport']} affiche la saturation moyenne la plus élevée ({hi['Saturation moyenne (%)']:.1f} %).",
+                "Indicateur & Période": f"Taux_Saturation_Pct (%) · {hi['Période']}",
+                "Périmètre": str(hi["Mode de transport"]),
+                "Action proposée": "Suivre prioritairement la charge aux heures de pointe et documenter les fréquences/capacités par ligne.",
+                "Fiabilité & Limites": "Moyenne agrégée hors zéros pré-ouverture ; ne distingue pas la pointe horaire de l'heure creuse.",
+            }
+        )
+
+    # Règle 2 : Qualité & gouvernance de la donnée (toujours déclenchée si part non directe > 50 %)
+    non_direct_pct = 100.0 - off_pct
+    if non_direct_pct > 50.0:
+        recommendations.append(
+            {
+                "Priorité": "Élevée",
+                "Axe": "Gouvernance & Données ouvertes",
+                "Constat chiffré": f"{non_direct_pct:.1f} % des observations de la sélection proviennent de désagrégations, interpolations ou estimations.",
+                "Indicateur & Période": f"Statut_Donnee · {int(filtered_df['Annee'].min())}–{int(filtered_df['Annee'].max())}",
+                "Périmètre": "Base consolidée Casablanca–Settat",
+                "Action proposée": "Mettre en place un flux mensuel direct (billetterie TCSP/ONCF, boucles de comptage routier, NARSA) pour réduire la dépendance aux reconstructions.",
+                "Fiabilité & Limites": "Audit direct exact sur mobilite_casa_settat_final.csv (6 724 obs.).",
+            }
+        )
+
+    # Règle 3 : Couverture géographique SIG
+    if gis_stats["n_provinces"] == 9:
+        recommendations.append(
+            {
+                "Priorité": "Modérée",
+                "Axe": "Intelligence territoriale (SIG)",
+                "Constat chiffré": f"{gis_stats['n_tram_stations']} stations Tramway, {gis_stats['n_busway_stations']} stations Busway et {gis_stats['n_rail_stations']} gares ferroviaires vérifiées OSM sur 9 provinces.",
+                "Indicateur & Période": "Couches GeoJSON OSM vérifiées (état actuel)",
+                "Périmètre": "Région Casablanca–Settat (9 provinces/préfectures)",
+                "Action proposée": "Compléter le référentiel avec des comptages par station et un graphe piéton routier afin de dépasser les tampons à vol d'oiseau (400–800 m).",
+                "Fiabilité & Limites": "Géométries actuelles OpenStreetMap (ne représentent pas l'état historique ligne par ligne).",
+            }
+        )
+
+    # Règle 4 : Prévisions hors échantillon (IPC officiel & Tramway)
+    fc_headlines = _cached_forecast_headlines(df_full)
+    for fc in fc_headlines:
+        mase_txt = f"{fc['test_mase']:.3f}" if fc["test_mase"] is not None else "n/a"
+        recommendations.append(
+            {
+                "Priorité": "Modérée",
+                "Axe": f"Anticipation prédictive ({fc['label']})",
+                "Constat chiffré": f"Modèle « {fc['model']} » : variation projetée {fc['chg_pct']:+.1f} % à 12 mois (Test MASE = {mase_txt}, sMAPE = {format_number(fc['test_smape'], 1)} %).",
+                "Indicateur & Période": f"{fc['unit']} · Historique {fc['period']}",
+                "Périmètre": str(fc["label"]),
+                "Action proposée": "Utiliser la bande d'incertitude à 95 % comme fourchette de planification et ré-estimer à chaque publication officielle.",
+                "Fiabilité & Limites": f"Part officielle : {fc['official_pct']:.1f} %. Ne prédit pas les chocs exogènes ni les futures ouvertures de lignes.",
+            }
+        )
+
+    rec_df = pd.DataFrame(recommendations)
+    if not rec_df.empty:
+        render_dataframe(styled_table(rec_df))
+        export_csv_button(rec_df, "recommandations_mobilite_casa_settat.csv", "Exporter les recommandations (CSV)", key="p10_exp_rec")
+
+    # ── 3. Constats descriptifs sur les réseaux ──────────────────────────────
     section_header(
         "Constats clés sur les réseaux de transport",
         "Calculés dynamiquement sur les réseaux régionaux présents dans la sélection active.",
     )
     c1, c2, c3 = st.columns(3, gap="medium")
     with c1:
-        vt = comparison_df.dropna(subset=["Temps moyen (min)"]) if not comparison_df.empty else pd.DataFrame()
+        vt = comp_clean.dropna(subset=["Temps moyen (min)"]) if not comp_clean.empty else pd.DataFrame()
         if not vt.empty:
             hi = vt.loc[vt["Temps moyen (min)"].idxmax()]
             lo = vt.loc[vt["Temps moyen (min)"].idxmin()]
@@ -65,7 +234,6 @@ def render_page() -> None:
             insight_card("Aucun temps de trajet", "Activez Tramway, Busway, TNR ou A3–A31.", category="Temps de trajet", tone="navy")
 
     with c2:
-        vs = comparison_df.dropna(subset=["Saturation moyenne (%)"]) if not comparison_df.empty else pd.DataFrame()
         if not vs.empty:
             hi = vs.loc[vs["Saturation moyenne (%)"].idxmax()]
             lo = vs.loc[vs["Saturation moyenne (%)"].idxmin()]
@@ -79,7 +247,7 @@ def render_page() -> None:
             insight_card("Aucune saturation", "Aucun réseau avec taux de saturation actif.", category="Saturation des réseaux", tone="navy")
 
     with c3:
-        vi = comparison_df.dropna(subset=["Indice Base 100 moyen"]) if not comparison_df.empty else pd.DataFrame()
+        vi = comp_clean.dropna(subset=["Indice Base 100 moyen"]) if not comp_clean.empty else pd.DataFrame()
         if not vi.empty:
             hi = vi.loc[vi["Indice Base 100 moyen"].idxmax()]
             lo = vi.loc[vi["Indice Base 100 moyen"].idxmin()]
@@ -95,11 +263,11 @@ def render_page() -> None:
     callout_box(
         "Précaution d'interprétation",
         "Les écarts entre réseaux reflètent leur vocation (urbaine dense vs corridor interurbain 65–95 km), "
-        "leur capacité unitaire et leur date de mise en service. Toute moyenne agrégée doit être lue au regard de la période active.",
+        "leur capacité unitaire et leur date de mise en service. Aucune recommandation ne suppose un lien causal non démontré.",
         warning=True,
     )
 
-    # Évolution première / dernière année active
+    # ── 4. Évolution première / dernière année active ────────────────────────
     section_header(
         "Évolution entre la première et la dernière année active de chaque réseau",
         "Variations calculées uniquement lorsque au moins deux années positives existent dans la sélection.",
@@ -134,11 +302,11 @@ def render_page() -> None:
     if change_rows:
         chg_df = pd.DataFrame(change_rows)
         render_dataframe(styled_table(chg_df.round(2)))
-        export_csv_button(chg_df.round(2), "variations_historiques_reseaux.csv", "Exporter les variations (CSV)", key="p12_exp_chg")
+        export_csv_button(chg_df.round(2), "variations_historiques_reseaux.csv", "Exporter les variations (CSV)", key="p10_exp_chg")
     else:
         st.info("Sélectionnez au moins deux années actives sur un réseau de transport pour calculer les variations.")
 
-    # Constats statistiques automatisés (issus du moteur Data Science)
+    # ── 5. Conclusions statistiques automatisées ─────────────────────────────
     section_header(
         "Conclusions statistiques automatisées (moteur analytique)",
         "Insights générés dynamiquement sur la plage d'années filtrée avec mention systématique des limites de fiabilité.",
@@ -155,10 +323,10 @@ def render_page() -> None:
                 meta=f"Indicateur : {ins.indicator} | Périmètre : {ins.scope} | Période : {ins.period} | {ins.reliability_note}",
                 tone=tone,
             )
-        export_csv_button(insights_to_dataframe(insights), "synthese_conclusions_statistiques.csv", "Exporter toutes les conclusions (CSV)", key="p12_exp_ins")
+        export_csv_button(insights_to_dataframe(insights), "synthese_conclusions_statistiques.csv", "Exporter les conclusions (CSV)", key="p10_exp_ins")
 
     reliability_banner(filtered_df)
-    source_caption("Calculs dynamiques sur mobilite_casa_settat_final.csv (18 sources officielles)")
+    source_caption("Calculs dynamiques sur mobilite_casa_settat_final.csv (18 sources officielles) & couches SIG OSM")
     page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()))
 
 

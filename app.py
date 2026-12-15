@@ -48,7 +48,7 @@ st.sidebar.markdown(
     unsafe_allow_html=True,
 )
 
-# Navigation groupée par catégories métier (13 pages actives ; modules futurs 09–11 réservés en interne)
+# Navigation groupée par catégories métier (14 pages fonctionnelles 01 à 14)
 nav_map = build_navigation_map()
 active_page = st.navigation(nav_map, position="sidebar")
 

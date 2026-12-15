@@ -1,4 +1,4 @@
-"""15 — Méthodologie et sources."""
+"""13 — Méthodologie et sources."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ui.layouts import render_standard_page_shell
 def render_page() -> None:
     ctx = render_standard_page_shell(
         category="DONNÉES & TRANSPARENCE",
-        title="15 — Méthodologie et sources",
+        title="13 — Méthodologie et sources",
         objective=(
             "Cadre scientifique, règles anti-double comptage, distinction stocks vs flux, "
             "statuts de fiabilité et inventaire complet des 18 sources officielles."

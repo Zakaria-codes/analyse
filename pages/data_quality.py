@@ -1,4 +1,4 @@
-"""13 — Fiabilité et traçabilité des données."""
+"""11 — Fiabilité et traçabilité des données."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from ui.theme import STATUS_COLORS
 def render_page() -> None:
     ctx = render_standard_page_shell(
         category="DONNÉES & TRANSPARENCE",
-        title="13 — Fiabilité et traçabilité des données",
+        title="11 — Fiabilité et traçabilité des données",
         objective=(
             "Contrôler la répartition des statuts de fiabilité, la complétude des indicateurs, "
             "les méthodes de reconstruction statistique et l'inventaire des 18 sources officielles."
@@ -122,7 +122,7 @@ def render_page() -> None:
             )
     quality_df = pd.DataFrame(q_rows)
     render_dataframe(styled_table(quality_df))
-    export_csv_button(quality_df, "controle_couverture_indicateurs.csv", "Exporter la couverture (CSV)", key="p13_exp_cov")
+    export_csv_button(quality_df, "controle_couverture_indicateurs.csv", "Exporter la couverture (CSV)", key="p11_exp_cov")
 
     # Inventaire des 18 sources officielles
     section_header(
@@ -152,7 +152,7 @@ def render_page() -> None:
             )
         )
         render_dataframe(styled_table(sources_df))
-        export_csv_button(sources_df, "referentiel_sources_methodes.csv", "Exporter le référentiel (CSV)", key="p13_exp_ref")
+        export_csv_button(sources_df, "referentiel_sources_methodes.csv", "Exporter le référentiel (CSV)", key="p11_exp_ref")
 
     source_caption("Base consolidée mobilite_casa_settat_final.csv (intacte)")
     page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()))

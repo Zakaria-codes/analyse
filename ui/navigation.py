@@ -1,9 +1,8 @@
 """
-Architecture de navigation multipage — Mobility Insights Casablanca–Settat.
+Architecture finale de navigation multipage — Mobility Insights Casablanca–Settat.
 
-Organise l'application en 5 catégories métier via `st.navigation` et `st.Page`.
-Les modules futurs (09 Prévisions, 10 Détection des anomalies, 11 Simulation de scénarios)
-sont réservés en interne dans `RESERVED_FUTURE_MODULES` et ne sont jamais exposés en pages vides.
+Organise l'application en exactement 14 pages fonctionnelles réparties en 5 catégories métier
+via `st.navigation` et `st.Page` (aucune page vide, aucun lien mort ni module non implémenté).
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ class PageSpec:
     is_default: bool = False
 
 
-# Architecture complète des 13 pages fonctionnelles actives
+# Architecture finale : exactement 14 pages fonctionnelles numérotées de 01 à 14
 ACTIVE_PAGES: tuple[PageSpec, ...] = (
     # ── PILOTAGE STRATÉGIQUE ─────────────────────────────────────────────────
     PageSpec(
@@ -76,7 +75,7 @@ ACTIVE_PAGES: tuple[PageSpec, ...] = (
         code="05",
         category="ANALYSE DES MOBILITÉS",
         title="05 — Tendances et trajectoires historiques",
-        nav_label="05 — Trajectoires annuelles",
+        nav_label="05 — Trajectoires historiques",
         script_path="pages/historical_trends.py",
         url_path="trajectoires-historiques",
         icon=":material/trending_up:",
@@ -125,10 +124,10 @@ ACTIVE_PAGES: tuple[PageSpec, ...] = (
     ),
     # ── AIDE À LA DÉCISION ───────────────────────────────────────────────────
     PageSpec(
-        code="12",
+        code="10",
         category="AIDE À LA DÉCISION",
-        title="12 — Synthèse analytique et recommandations",
-        nav_label="12 — Synthèse & constats",
+        title="10 — Synthèse analytique et recommandations",
+        nav_label="10 — Synthèse & décisions",
         script_path="pages/analytical_summary.py",
         url_path="synthese-recommandations",
         icon=":material/insights:",
@@ -136,63 +135,45 @@ ACTIVE_PAGES: tuple[PageSpec, ...] = (
     ),
     # ── DONNÉES & TRANSPARENCE ───────────────────────────────────────────────
     PageSpec(
-        code="13",
+        code="11",
         category="DONNÉES & TRANSPARENCE",
-        title="13 — Fiabilité et traçabilité des données",
-        nav_label="13 — Fiabilité & qualité",
+        title="11 — Fiabilité et traçabilité des données",
+        nav_label="11 — Fiabilité & qualité",
         script_path="pages/data_quality.py",
         url_path="fiabilite-qualite",
         icon=":material/verified:",
         uses_global_filters=True,
     ),
     PageSpec(
-        code="14",
+        code="12",
         category="DONNÉES & TRANSPARENCE",
-        title="14 — Exploration et exportation",
-        nav_label="14 — Explorateur & export",
+        title="12 — Exploration et exportation",
+        nav_label="12 — Explorateur & export",
         script_path="pages/data_explorer.py",
         url_path="exploration-export",
         icon=":material/table_view:",
         uses_global_filters=True,
     ),
     PageSpec(
-        code="15",
+        code="13",
         category="DONNÉES & TRANSPARENCE",
-        title="15 — Méthodologie et sources",
-        nav_label="15 — Méthodologie & sources",
+        title="13 — Méthodologie et sources",
+        nav_label="13 — Méthodologie & sources",
         script_path="pages/methodology.py",
         url_path="methodologie-sources",
         icon=":material/menu_book:",
         uses_global_filters=False,
     ),
     PageSpec(
-        code="16",
+        code="14",
         category="DONNÉES & TRANSPARENCE",
-        title="16 — À propos et contributions du groupe",
-        nav_label="16 — À propos & groupe",
+        title="14 — À propos et contributions du groupe",
+        nav_label="14 — À propos & groupe",
         script_path="pages/about.py",
         url_path="a-propos-groupe",
         icon=":material/groups:",
         uses_global_filters=False,
     ),
-)
-
-# Modules futurs réservés en interne (NON exposés dans st.navigation tant qu'ils ne sont pas implémentés)
-RESERVED_FUTURE_MODULES: tuple[dict[str, str], ...] = (
-    {
-        "code": "10",
-        "category": "DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
-        "title": "10 — Détection des anomalies",
-        "planned_script": "pages/anomaly_detection.py",
-        "status": "reserved",
-    },
-    {
-        "code": "11",
-        "category": "DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
-        "title": "11 — Simulation de scénarios",
-        "planned_script": "pages/scenario_simulator.py",
-        "status": "reserved",
-    },
 )
 
 PAGES_BY_URL: dict[str, PageSpec] = {p.url_path: p for p in ACTIVE_PAGES}
