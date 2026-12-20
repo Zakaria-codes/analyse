@@ -111,8 +111,9 @@ def compute_station_accessibility(
                          if distance + snap_distance <= budget_m}
             row[f"reachable_nodes_{minutes}min"] = len(reachable)
             row[f"reachable_edges_{minutes}min"] = sum(
-                1 for u, v, data in graph.edges(data=True)
-                if u in reachable and v in reachable
+                1 for u, _v, data in graph.edges(data=True)
+                if u in distances
+                and distances[u] + float(data.get("length", 0)) + snap_distance <= budget_m
             )
             row[f"walking_distance_{minutes}min_km"] = round(budget_m / 1000, 2)
         rows.append(row)
