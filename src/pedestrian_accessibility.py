@@ -13,7 +13,7 @@ import geopandas as gpd
 import networkx as nx
 import osmnx as ox
 import pandas as pd
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
 METRIC_CRS = "EPSG:32629"
@@ -95,7 +95,7 @@ def compute_station_accessibility(
         node = ox.distance.nearest_nodes(graph, X=point.x, Y=point.y)
         node_data = graph.nodes[node]
         snap_distance = float(point.distance(
-            __import__("shapely").geometry.Point(node_data["x"], node_data["y"])
+            Point(node_data["x"], node_data["y"])
         ))
         distances = _reachable_nodes(graph, node, max(
             (walking_speed_kmh * 1000 / 60) * thresholds[-1] - snap_distance, 0
