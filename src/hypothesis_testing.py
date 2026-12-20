@@ -144,11 +144,34 @@ def compare_two_groups(
     Compare deux échantillons avec vérification automatique des hypothèses, sélection du test optimal,
     calcul de la taille d'effet, IC et interprétation rigoureuse en français.
     """
-    a = _clean_array(group_a)
-    b = _clean_array(group_b)
     if paired:
-        min_len = min(len(a), len(b))
-        a, b = a[:min_len], b[:min_len]
+        # MI-036 : aligner conjointement les observations appariées (par index si Series, sinon positionnel)
+        # et retirer ensemble toute paire incomplète avant tout calcul
+        if isinstance(group_a, pd.Series) and isinstance(group_b, pd.Series):
+            aligned_df = pd.concat(
+                [
+                    pd.to_numeric(group_a, errors="coerce").replace([np.inf, -np.inf], np.nan).rename("a"),
+                    pd.to_numeric(group_b, errors="coerce").replace([np.inf, -np.inf], np.nan).rename("b"),
+                ],
+                axis=1,
+                join="inner",
+            ).dropna()
+            a = aligned_df["a"].to_numpy(dtype=float)
+            b = aligned_df["b"].to_numpy(dtype=float)
+        else:
+            sa = pd.to_numeric(pd.Series(list(group_a)), errors="coerce").replace([np.inf, -np.inf], np.nan)
+            sb = pd.to_numeric(pd.Series(list(group_b)), errors="coerce").replace([np.inf, -np.inf], np.nan)
+            if len(sa) != len(sb):
+                return {
+                    "success": False,
+                    "message": f"Séries appariées de longueurs différentes ({len(sa)} vs {len(sb)}) : fournissez des Series indexées par clé ou de même longueur.",
+                }
+            joint_mask = sa.notna() & sb.notna()
+            a = sa.loc[joint_mask].to_numpy(dtype=float)
+            b = sb.loc[joint_mask].to_numpy(dtype=float)
+    else:
+        a = _clean_array(group_a)
+        b = _clean_array(group_b)
 
     if len(a) < 3 or len(b) < 3:
         return {
@@ -332,6 +355,13 @@ def compare_multiple_groups(
     n_total = len(all_vals)
     k_groups = len(arrays)
 
+    # MI-037 : refuser les échantillons dégénérés (variance combinée nulle ou identiques) au lieu de retourner NaN
+    if np.isclose(np.std(all_vals, ddof=1), 0.0):
+        return {
+            "success": False,
+            "message": "Toutes les observations des groupes sont constantes et identiques (variance combinée nulle) : test multi-groupes non défini.",
+        }
+
     if chosen == "anova":
         stat, p_val = stats.f_oneway(*arrays)
         grand_mean = float(np.mean(all_vals))
@@ -353,6 +383,11 @@ def compare_multiple_groups(
 
     p_val = float(p_val)
     stat = float(stat)
+    if not (np.isfinite(stat) and np.isfinite(p_val)):
+        return {
+            "success": False,
+            "message": f"Le {test_name} est numériquement indéfini (statistique ou p-value non finie, ex. groupes constants).",
+        }
     reject_h0 = bool(p_val < alpha)
     magnitude = _effect_size_label_eta(eff_val)
 

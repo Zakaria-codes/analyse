@@ -62,10 +62,13 @@ def render_page() -> None:
     )
     annual_voy = (
         annual_base[annual_base["Voyageurs_Mois"] > 0]
-        .groupby(["Annee", "Mode"], as_index=False)["Voyageurs_Mois"]
-        .sum()
-        .rename(columns={"Voyageurs_Mois": "Voyageurs_Annuels"})
+        .groupby(["Annee", "Mode"], as_index=False)
+        .agg(
+            Voyageurs_Annuels=("Voyageurs_Mois", "sum"),
+            Mois_Couverts=("Mois", "nunique"),
+        )
     )
+    has_partial_years = bool((annual_voy["Mois_Couverts"] < 12).any()) if not annual_voy.empty else False
     annual_time = (
         annual_base[annual_base["Temps_Trajet_Moyen_Min"] > 0]
         .groupby(["Annee", "Mode"], as_index=False)["Temps_Trajet_Moyen_Min"]
@@ -98,17 +101,29 @@ def render_page() -> None:
                 st.info("Indice Base 100 non disponible sur la sélection.")
         with c2:
             if not annual_voy.empty:
+                voy_axis_lbl = "Voyageurs cumulés (sous-total filtré)" if has_partial_years else "Voyageurs cumulés / an"
+                voy_title = (
+                    "Volume cumulé de voyageurs (attention : années partielles)"
+                    if has_partial_years
+                    else "Volume annuel cumulé de voyageurs (collectifs)"
+                )
                 fig = px.line(
                     annual_voy,
                     x="Annee",
                     y="Voyageurs_Annuels",
                     color="Mode",
                     markers=True,
+                    hover_data=["Mois_Couverts"],
                     color_discrete_map=MODE_COLORS,
-                    labels={"Annee": "Année", "Voyageurs_Annuels": "Voyageurs cumulés / an", "Mode": "Réseau"},
-                    title="Volume annuel cumulé de voyageurs (collectifs)",
+                    labels={"Annee": "Année", "Voyageurs_Annuels": voy_axis_lbl, "Mode": "Réseau"},
+                    title=voy_title,
                 )
                 render_plotly(apply_plotly_theme(fig, 440))
+                if has_partial_years:
+                    st.caption(
+                        "Certaines années affichent un cumul partiel (< 12 mois couverts par les filtres actifs ou année de mise en service) : "
+                        "voir la colonne `Mois_Couverts`."
+                    )
             else:
                 st.info("Volumes mensuels de voyageurs non disponibles sur la sélection.")
 

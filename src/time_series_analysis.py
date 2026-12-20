@@ -28,75 +28,248 @@ except ImportError:
     _SM_STL = None
     _sm_seasonal_decompose = None
 
-from src.indicator_registry import get_indicator_spec
+from src.indicator_registry import (
+    ADDITIVE_REGIONAL_STOCK_KEYS,
+    get_indicator_spec,
+    has_heterogeneous_units,
+    resolve_non_overlapping_geographic_grain,
+)
 from src.statistical_reliability import compute_reliability_profile
 from src.statistical_validation import detect_reconstructed_seasonality
+
+
+def _aggregate_stock_by_period(
+    work: pd.DataFrame,
+    indicator_key: str,
+    period_col: str,
+) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Agrège un indicateur de STOCK par période de manière strictement invariante à l'ordre des lignes (MI-002) :
+      1. Trie chronologiquement et canoniquement par (_date, Segment, Zone).
+      2. Prend la dernière observation valide en fin de période POUR CHAQUE entité (Segment, Zone).
+      3. Ne somme entre territoires que pour une partition homogène et mutuellement exclusive
+         (ex. population des 9 préfectures/provinces de Casablanca–Settat).
+    """
+    warnings_list: list[str] = []
+    ordered = work.sort_values(["_date", "Segment", "Zone"]).copy()
+    per_entity = (
+        ordered.groupby([period_col, "Segment", "Zone"], sort=True, as_index=False)
+        .agg(
+            _entity_val=("_value", "last"),
+            _entity_date=("_date", "last"),
+            _entity_n=("_value", "count"),
+        )
+    )
+
+    has_event = "Evenement_Reel_Verifie" in ordered.columns
+    if has_event:
+        def _join_events(s: pd.Series) -> str:
+            vals = [str(v).strip() for v in s.dropna().unique() if str(v).strip() and str(v).strip().lower() != "nan"]
+            return " ; ".join(vals[:2])
+
+        events_by_period = ordered.groupby(period_col, sort=True)["Evenement_Reel_Verifie"].agg(_join_events)
+    else:
+        events_by_period = pd.Series(dtype=str)
+
+    rows: list[dict[str, Any]] = []
+    ambiguous_periods = 0
+    for period_val, grp in per_entity.groupby(period_col, sort=True):
+        n_segs = int(grp["Segment"].nunique())
+        n_zones = int(grp["Zone"].nunique())
+        if len(grp) == 1:
+            agg_val = float(grp["_entity_val"].iloc[0])
+        elif n_segs == 1 and indicator_key in ADDITIVE_REGIONAL_STOCK_KEYS:
+            agg_val = float(grp["_entity_val"].sum())
+        else:
+            ambiguous_periods += 1
+            agg_val = np.nan
+
+        rows.append(
+            {
+                period_col: period_val,
+                "value": agg_val,
+                "n_records": int(grp["_entity_n"].sum()),
+                "n_entities": int(len(grp)),
+                "event": str(events_by_period.get(period_val, "")) if has_event else "",
+            }
+        )
+
+    if ambiguous_periods > 0:
+        warnings_list.append(
+            f"Agrégation de stock refusée sur {ambiguous_periods} période(s) : "
+            "plusieurs segments ou périmètres incompatibles coexistent sans partition additive vérifiée. "
+            "Filtrer par segment et/ou territoire unique."
+        )
+    return pd.DataFrame(rows), warnings_list
+
+
+def _compute_day_weighted_annual(work: pd.DataFrame, period_col: str) -> pd.DataFrame:
+    """
+    Agrège un débit journalier (ex. TMJA véh./jour ou voyageurs/jour) à l'échelle annuelle
+    par moyenne pondérée par le nombre de jours calendaires de chaque mois (MI-003).
+    """
+    ordered = work.sort_values(["_date", "Segment", "Zone"]).copy()
+    ordered["_ym"] = ordered["_date"].dt.to_period("M").dt.to_timestamp()
+    # D'abord obtenir une valeur mensuelle propre (moyenne si plusieurs zones disjointes, sinon valeur unique)
+    monthly = (
+        ordered.groupby([period_col, "_ym"], sort=True, as_index=False)
+        .agg(_m_val=("_value", "mean"), _m_n=("_value", "count"))
+    )
+    monthly["_days"] = monthly["_ym"].dt.days_in_month.astype(float)
+
+    has_event = "Evenement_Reel_Verifie" in ordered.columns
+    if has_event:
+        def _join_events(s: pd.Series) -> str:
+            vals = [str(v).strip() for v in s.dropna().unique() if str(v).strip() and str(v).strip().lower() != "nan"]
+            return " ; ".join(vals[:2])
+
+        events_by_period = ordered.groupby(period_col, sort=True)["Evenement_Reel_Verifie"].agg(_join_events)
+    else:
+        events_by_period = pd.Series(dtype=str)
+
+    rows: list[dict[str, Any]] = []
+    for period_val, grp in monthly.groupby(period_col, sort=True):
+        w = grp["_days"].to_numpy(dtype=float)
+        v = grp["_m_val"].to_numpy(dtype=float)
+        total_w = float(np.sum(w))
+        val = float(np.sum(v * w) / total_w) if total_w > 0 else np.nan
+        rows.append(
+            {
+                period_col: period_val,
+                "value": val,
+                "n_records": int(grp["_m_n"].sum()),
+                "n_months": int(len(grp)),
+                "covered_days": int(round(total_w)),
+                "event": str(events_by_period.get(period_val, "")) if has_event else "",
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def prepare_regular_time_series(
     clean_df: pd.DataFrame,
     indicator_key: str,
     frequency: str = "MS",
+    exclude_incomplete_years: bool = False,
 ) -> dict[str, Any]:
     """
     Agrège proprement une extraction nettoyée en série temporelle régulière mensuelle ('MS')
-    ou annuelle ('YS'), en respectant la classification stock vs flux.
+    ou annuelle ('YS'), en respectant :
+      - l'anti-double comptage géographique (MI-001)
+      - la réduction chronologique par entité pour les stocks, invariante à l'ordre des lignes (MI-002)
+      - la moyenne pondérée par jours calendaires pour les débits journaliers annuels (MI-003)
+      - l'interdiction d'agréger des unités hétérogènes (MI-030)
+      - le signalement des années civiles incomplètes (MI-016).
     """
     spec = get_indicator_spec(indicator_key)
+    empty_return: dict[str, Any] = {
+        "series_df": pd.DataFrame(columns=["date", "value", "event"]),
+        "frequency": frequency,
+        "n_observed": 0,
+        "n_expected": 0,
+        "missing_periods": 0,
+        "completeness_pct": 0.0,
+        "incomplete_years": [],
+        "unit_conflict": False,
+        "geographic_grain": {},
+        "reliability": compute_reliability_profile(clean_df),
+        "seasonality_audit": detect_reconstructed_seasonality(clean_df),
+        "warnings": [],
+    }
     if clean_df.empty or "_date" not in clean_df.columns or "_value" not in clean_df.columns:
-        return {
-            "series_df": pd.DataFrame(columns=["date", "value", "event"]),
-            "frequency": frequency,
-            "n_observed": 0,
-            "n_expected": 0,
-            "missing_periods": 0,
-            "completeness_pct": 0.0,
-            "reliability": compute_reliability_profile(clean_df),
-            "seasonality_audit": detect_reconstructed_seasonality(clean_df),
-            "warnings": ["Aucune observation disponible pour construire la série temporelle."],
-        }
+        empty_return["warnings"] = ["Aucune observation disponible pour construire la série temporelle."]
+        return empty_return
 
-    work = clean_df.dropna(subset=["_date", "_value"]).sort_values("_date").copy()
+    work = clean_df.dropna(subset=["_date", "_value"]).copy()
     if work.empty:
-        return {
-            "series_df": pd.DataFrame(columns=["date", "value", "event"]),
-            "frequency": frequency,
-            "n_observed": 0,
-            "n_expected": 0,
-            "missing_periods": 0,
-            "completeness_pct": 0.0,
-            "reliability": compute_reliability_profile(clean_df),
-            "seasonality_audit": detect_reconstructed_seasonality(clean_df),
-            "warnings": ["Dates ou valeurs manquantes après nettoyage."],
-        }
+        empty_return["warnings"] = ["Dates ou valeurs manquantes après nettoyage."]
+        return empty_return
 
-    # Règle d'agrégation stricte : ne jamais sommer un stock ni un taux
-    agg_fn = "sum" if spec.valid_aggregation == "sum" else ("last" if spec.valid_aggregation == "last" else "mean")
+    # MI-030 : bloquer le mélange d'unités incompatibles (ex: voyageurs/j et véhicules/j)
+    unit_conflict, unit_msg = has_heterogeneous_units(work, indicator_key)
+    if unit_conflict:
+        empty_return["unit_conflict"] = True
+        empty_return["warnings"] = [unit_msg]
+        return empty_return
+
+    # MI-001 / MI-002 : résoudre un grain géographique non chevauchant et déterministe
+    work, grain_meta = resolve_non_overlapping_geographic_grain(work, indicator_key)
+    if work.empty:
+        empty_return["geographic_grain"] = grain_meta
+        empty_return["warnings"] = ["Aucune observation retenue après résolution du grain géographique."]
+        return empty_return
+
+    ts_warnings: list[str] = list(grain_meta.get("warnings", []))
 
     if frequency == "YS":
         work["_period"] = pd.to_datetime(work["_date"].dt.year.astype(str) + "-01-01")
     else:
         work["_period"] = work["_date"].dt.to_period("M").dt.to_timestamp()
 
-    has_event = "Evenement_Reel_Verifie" in work.columns
-    if has_event:
-        def _join_events(s: pd.Series) -> str:
-            vals = [str(v).strip() for v in s.dropna().unique() if str(v).strip() and str(v).strip().lower() != "nan"]
-            return " ; ".join(vals[:2])
+    is_stock = spec.stock_or_flow == "stock" or spec.valid_aggregation == "last"
+    is_daily_rate = spec.stock_or_flow == "flux" and spec.valid_aggregation == "mean"
 
-        grouped = work.groupby("_period", as_index=False).agg(
-            value=("_value", agg_fn),
-            n_records=("_value", "count"),
-            event=("Evenement_Reel_Verifie", _join_events),
-        )
+    if is_stock:
+        agg_fn = "last"
+        grouped, stock_warns = _aggregate_stock_by_period(work, indicator_key, "_period")
+        ts_warnings.extend(stock_warns)
+    elif frequency == "YS" and is_daily_rate:
+        agg_fn = "day_weighted_mean"
+        grouped = _compute_day_weighted_annual(work, "_period")
     else:
-        grouped = work.groupby("_period", as_index=False).agg(
-            value=("_value", agg_fn),
-            n_records=("_value", "count"),
+        agg_fn = "sum" if spec.valid_aggregation == "sum" else "mean"
+        ordered = work.sort_values(["_date", "Segment", "Zone"])
+        has_event = "Evenement_Reel_Verifie" in ordered.columns
+        if has_event:
+            def _join_events(s: pd.Series) -> str:
+                vals = [str(v).strip() for v in s.dropna().unique() if str(v).strip() and str(v).strip().lower() != "nan"]
+                return " ; ".join(vals[:2])
+
+            grouped = ordered.groupby("_period", sort=True, as_index=False).agg(
+                value=("_value", agg_fn),
+                n_records=("_value", "count"),
+                event=("Evenement_Reel_Verifie", _join_events),
+            )
+        else:
+            grouped = ordered.groupby("_period", sort=True, as_index=False).agg(
+                value=("_value", agg_fn),
+                n_records=("_value", "count"),
+            )
+            grouped["event"] = ""
+
+    # Calculer la couverture mensuelle réelle par année (MI-016)
+    incomplete_years: list[int] = []
+    if frequency == "YS" and not grouped.empty:
+        months_per_year = (
+            work.assign(_yr=work["_date"].dt.year, _mo=work["_date"].dt.month)
+            .groupby("_yr")["_mo"]
+            .nunique()
+            .to_dict()
         )
-        grouped["event"] = ""
+        grouped["n_months"] = grouped["_period"].dt.year.map(lambda yr: int(months_per_year.get(int(yr), 0)))
+        grouped["is_complete_year"] = grouped["n_months"] >= 12
+        incomplete_years = sorted(
+            int(yr) for yr in grouped.loc[~grouped["is_complete_year"], "_period"].dt.year.tolist()
+        )
+        if incomplete_years:
+            yr_labels = ", ".join(f"{yr} ({months_per_year.get(yr, 0)} mois)" for yr in incomplete_years)
+            if exclude_incomplete_years:
+                grouped = grouped[grouped["is_complete_year"]].copy()
+                ts_warnings.append(
+                    f"Année(s) civile(s) incomplète(s) exclue(s) de la série annuelle (< 12 mois) : {yr_labels}."
+                )
+            else:
+                ts_warnings.append(
+                    f"Attention couverture annuelle (MI-016) : année(s) incomplète(s) détectée(s) ({yr_labels}) — "
+                    "ne pas comparer directement un cumul partiel à une année complète de 12 mois."
+                )
 
     grouped = grouped.rename(columns={"_period": "date"}).sort_values("date").reset_index(drop=True)
+    if grouped.empty or grouped["value"].notna().sum() == 0:
+        empty_return["geographic_grain"] = grain_meta
+        empty_return["incomplete_years"] = incomplete_years
+        empty_return["warnings"] = ts_warnings or ["Aucune observation agrégeable après contrôle de cohérence."]
+        return empty_return
 
     # Grille régulière complète pour mesurer les trous sans jamais imputer silencieusement
     full_idx = pd.date_range(grouped["date"].min(), grouped["date"].max(), freq="YS" if frequency == "YS" else "MS")
@@ -108,7 +281,6 @@ def prepare_regular_time_series(
     missing = n_exp - n_obs
     comp_pct = round((n_obs / n_exp) * 100.0, 1) if n_exp > 0 else 0.0
 
-    ts_warnings: list[str] = []
     if missing > 0:
         ts_warnings.append(
             f"{missing} période(s) manquante(s) détectée(s) sur la plage {reg['date'].min().strftime('%Y-%m')} → {reg['date'].max().strftime('%Y-%m')} (complétude {comp_pct} %)."
@@ -128,6 +300,9 @@ def prepare_regular_time_series(
         "n_expected": n_exp,
         "missing_periods": missing,
         "completeness_pct": comp_pct,
+        "incomplete_years": incomplete_years,
+        "unit_conflict": False,
+        "geographic_grain": grain_meta,
         "reliability": compute_reliability_profile(work),
         "seasonality_audit": seas_audit,
         "warnings": ts_warnings,
@@ -150,8 +325,17 @@ def compute_time_series_metrics(
     df["value"] = v
 
     yoy_lag = 12 if frequency == "MS" else 1
-    df["mom_pct"] = v.pct_change(1, fill_method=None) * 100.0 if frequency == "MS" else np.nan
-    df["yoy_pct"] = v.pct_change(yoy_lag, fill_method=None) * 100.0
+
+    # MI-038 : masquer strictement les dénominateurs nuls et les valeurs non finies
+    def _safe_pct_change(s: pd.Series, periods: int) -> pd.Series:
+        prev = s.shift(periods)
+        valid_den = prev.notna() & s.notna() & (prev.abs() > 1e-12)
+        out = pd.Series(np.nan, index=s.index, dtype=float)
+        out.loc[valid_den] = ((s.loc[valid_den] - prev.loc[valid_den]) / prev.loc[valid_den]) * 100.0
+        return out.replace([np.inf, -np.inf], np.nan)
+
+    df["mom_pct"] = _safe_pct_change(v, 1) if frequency == "MS" else np.nan
+    df["yoy_pct"] = _safe_pct_change(v, yoy_lag)
     df["diff_1"] = v.diff(1)
     df["diff_seasonal"] = v.diff(yoy_lag)
 
@@ -175,6 +359,8 @@ def compute_time_series_metrics(
     else:
         df["base_100"] = np.nan
 
+    finite_yoy = df["yoy_pct"].replace([np.inf, -np.inf], np.nan).dropna()
+    finite_mom = df["mom_pct"].replace([np.inf, -np.inf], np.nan).dropna()
     kpis: dict[str, Any] = {
         "n_valid": int(len(valid)),
         "start_date": valid["date"].min().strftime("%Y-%m") if not valid.empty else None,
@@ -191,8 +377,13 @@ def compute_time_series_metrics(
         "peak_value": None,
         "trough_date": None,
         "trough_value": None,
-        "mean_yoy_pct": float(df["yoy_pct"].dropna().mean()) if df["yoy_pct"].notna().any() else None,
-        "mean_mom_pct": float(df["mom_pct"].dropna().mean()) if df["mom_pct"].notna().any() else None,
+        "mean_yoy_pct": float(finite_yoy.mean()) if not finite_yoy.empty else None,
+        "mean_mom_pct": float(finite_mom.mean()) if not finite_mom.empty else None,
+        "undefined_mom_zero_base": int(
+            (v.shift(1).notna() & (v.shift(1).abs() <= 1e-12) & v.notna()).sum()
+        )
+        if frequency == "MS"
+        else 0,
     }
 
     if len(valid) >= 2:
@@ -221,10 +412,11 @@ def compute_time_series_metrics(
                 s2, _ = np.polyfit(t_years[mid:], y_arr[mid:], 1)
                 kpis["growth_acceleration"] = float(s2 - s1)
 
-        # Volatilité historique (écart-type des variations YoY ou MoM)
-        ret = df["yoy_pct"].dropna() if df["yoy_pct"].notna().sum() >= 3 else df["mom_pct"].dropna()
+        # Volatilité historique (écart-type des variations YoY ou MoM finies)
+        ret = finite_yoy if len(finite_yoy) >= 3 else finite_mom
         if len(ret) >= 2:
-            kpis["historical_volatility_pct"] = float(ret.std(ddof=1))
+            std_val = float(ret.std(ddof=1))
+            kpis["historical_volatility_pct"] = std_val if np.isfinite(std_val) else None
 
         idx_max = valid["value"].idxmax()
         idx_min = valid["value"].idxmin()
@@ -504,15 +696,71 @@ def compute_decomposition(
     return res
 
 
+def _extract_longest_contiguous_block(series: pd.Series) -> tuple[pd.Series, dict[str, Any]]:
+    """
+    Extrait le plus long bloc contigu sans trou calendaire (MI-077).
+    Empêche .dropna() de comprimer des lacunes (ex: 2018-2019 absents -> Déc 2017 collé à Jan 2020)
+    avant les tests ACF/PACF/ADF/KPSS.
+    """
+    s = pd.to_numeric(series, errors="coerce").replace([np.inf, -np.inf], np.nan)
+    total_valid = int(s.notna().sum())
+    if total_valid == 0:
+        return s.iloc[0:0], {"had_gaps": False, "omitted_valid": 0, "n_gaps": 0, "block_len": 0}
+
+    # Si l'index est un DatetimeIndex irrégulier (ex: mois filtrés comme Janvier seul), reindexer sur grille mensuelle
+    if isinstance(s.index, pd.DatetimeIndex) and len(s) >= 2:
+        diffs = pd.Series(s.index).diff().dropna().dt.days
+        min_step = int(diffs.min()) if not diffs.empty else 30
+        if 25 <= min_step <= 35:
+            full_idx = pd.date_range(s.index.min(), s.index.max(), freq="MS")
+            s = s.reindex(full_idx)
+
+    is_valid = s.notna().to_numpy()
+    best_start, best_end = 0, 0
+    cur_start: int | None = None
+    n_blocks = 0
+    for idx, ok in enumerate(is_valid):
+        if ok:
+            if cur_start is None:
+                cur_start = idx
+                n_blocks += 1
+        else:
+            if cur_start is not None:
+                if (idx - cur_start) >= (best_end - best_start):
+                    best_start, best_end = cur_start, idx
+                cur_start = None
+    if cur_start is not None and (len(is_valid) - cur_start) >= (best_end - best_start):
+        best_start, best_end = cur_start, len(is_valid)
+
+    block = s.iloc[best_start:best_end]
+    omitted = total_valid - int(len(block))
+    had_gaps = n_blocks > 1 or omitted > 0
+    return block, {
+        "had_gaps": had_gaps,
+        "omitted_valid": int(omitted),
+        "n_blocks": int(n_blocks),
+        "block_len": int(len(block)),
+    }
+
+
 def compute_acf_pacf(series: pd.Series, max_lags: int = 24) -> dict[str, Any]:
-    """Calcule les fonctions d'autocorrélation (ACF) et d'autocorrélation partielle (PACF)."""
-    clean = pd.to_numeric(series, errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+    """
+    Calcule les fonctions d'autocorrélation (ACF) et d'autocorrélation partielle (PACF)
+    exclusivement sur le plus long bloc calendaire contigu (MI-077).
+    """
+    clean, gap_info = _extract_longest_contiguous_block(series)
     n = int(len(clean))
     if n < 10 or np.isclose(clean.std(), 0.0):
+        gap_note = (
+            f" (plus long bloc continu = {n} après exclusion de {gap_info['omitted_valid']} obs. séparées par des lacunes)"
+            if gap_info["had_gaps"]
+            else ""
+        )
         return {
             "success": False,
             "table": pd.DataFrame(columns=["lag", "acf", "pacf", "ci_bound"]),
-            "message": f"Effectif insuffisant (n = {n} < 10) ou série constante pour ACF/PACF.",
+            "gap_info": gap_info,
+            "message": f"Effectif contigu insuffisant (n = {n} < 10){gap_note} ou série constante pour ACF/PACF.",
         }
 
     nlags = min(max_lags, max(2, n // 2 - 2))
@@ -531,27 +779,37 @@ def compute_acf_pacf(series: pd.Series, max_lags: int = 24) -> dict[str, Any]:
             "ci_bound": bound,
         }
     )
+    msg = f"ACF/PACF calculées sur le plus long bloc contigu ({n} observations, lags 0 à {nlags})."
+    if gap_info["had_gaps"]:
+        msg += f" {gap_info['omitted_valid']} observation(s) hors bloc continu écartée(s) pour ne pas comprimer les lacunes."
     return {
         "success": True,
         "n": n,
         "nlags": nlags,
         "ci_bound": bound,
+        "gap_info": gap_info,
         "table": tbl,
-        "message": f"ACF/PACF calculées sur {n} observations (lags 0 à {nlags}).",
+        "message": msg,
     }
 
 
 def compute_stationarity_tests(series: pd.Series, alpha: float = 0.05) -> dict[str, Any]:
     """
     Exécute les tests ADF (H0: racine unitaire / non stationnaire) et KPSS (H0: stationnaire)
-    en niveau et en différence première.
+    en niveau et en différence première sur le plus long bloc calendaire contigu (MI-077).
     """
-    clean = pd.to_numeric(series, errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+    clean, gap_info = _extract_longest_contiguous_block(series)
     n = int(len(clean))
     if n < 12 or np.isclose(clean.std(), 0.0):
+        gap_note = (
+            f" (bloc continu maximal = {n}, {gap_info['omitted_valid']} obs. séparées par lacunes)"
+            if gap_info["had_gaps"]
+            else ""
+        )
         return {
             "success": False,
-            "message": f"Échantillon insuffisant (n = {n} < 12) ou série constante pour les tests ADF/KPSS.",
+            "gap_info": gap_info,
+            "message": f"Échantillon contigu insuffisant (n = {n} < 12){gap_note} ou série constante pour les tests ADF/KPSS.",
         }
 
     def _run_pair(arr: np.ndarray) -> dict[str, Any]:

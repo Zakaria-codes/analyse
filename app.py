@@ -1,8 +1,4 @@
-# ============================================================================
-# MOBILITY INSIGHTS — CASABLANCA–SETTAT
-# Point d'entrée principal multipage (st.navigation + st.Page)
-# Dataset consolidé : 1960–2026 (16 segments · 48 variables · 18 sources)
-# ============================================================================
+
 
 from __future__ import annotations
 
@@ -34,15 +30,21 @@ except Exception as error:
     st.error(f"Impossible de charger le dataset principal : {error}")
     st.stop()
 
-min_y = int(df_full["Annee"].dropna().min())
-max_y = int(df_full["Annee"].dropna().max())
+valid_years = df_full["Annee"].dropna() if (not df_full.empty and "Annee" in df_full.columns) else None
+if df_full.empty or valid_years is None or valid_years.empty:
+    st.warning("Le fichier de données chargé ne contient aucune observation temporelle exploitable.")
+    st.stop()
+
+min_y = int(valid_years.min())
+max_y = int(valid_years.max())
+year_span_label = f"{min_y}" if min_y == max_y else f"{min_y}–{max_y}"
 
 # Identité institutionnelle compacte en haut de la barre latérale
 st.sidebar.markdown(
     f"""
     <div class="mi-sidebar-brand">
         <div class="mi-sidebar-brand-title">MOBILITY <span>INSIGHTS</span></div>
-        <div class="mi-sidebar-brand-sub">Casablanca–Settat · {min_y}–{max_y}</div>
+        <div class="mi-sidebar-brand-sub">Casablanca–Settat · {year_span_label}</div>
     </div>
     """,
     unsafe_allow_html=True,

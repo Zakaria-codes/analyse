@@ -62,9 +62,25 @@ def render_page() -> None:
         """
     )
 
-    section_header("Inventaire des 18 sources officielles")
-    official_df = get_official_sources_df()
-    render_dataframe(styled_table(official_df), height=540)
+    section_header("Inventaire et registre de vérification des sources (MI-008)")
+    callout_box(
+        "Transparence sur l'état de vérification primaire",
+        "Les 18 libellés ci-dessous proviennent de la colonne `Source_Reference` du jeu de données consolidé. "
+        "Les fichiers sources primaires (PDF/tableaux bruts HCP, NARSA, Casa Transports, ONCF, ADM) ne sont pas "
+        "archivés dans ce dépôt : le statut est donc qualifié de « Source étiquetée — vérification primaire en attente » "
+        "dans `SOURCE_REGISTER.csv`, tandis que les couches géographiques OpenStreetMap/Geofabrik sont vérifiées localement.",
+        warning=True,
+    )
+    from pathlib import Path
+    import pandas as pd
+
+    reg_path = Path(__file__).resolve().parents[1] / "SOURCE_REGISTER.csv"
+    if reg_path.exists():
+        reg_df = pd.read_csv(reg_path)
+        render_dataframe(styled_table(reg_df), height=540)
+    else:
+        official_df = get_official_sources_df()
+        render_dataframe(styled_table(official_df), height=540)
 
     page_footer(min_y, max_y)
 

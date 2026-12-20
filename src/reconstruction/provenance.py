@@ -21,7 +21,6 @@ import pandas as pd
 
 from src.reconstruction.indicator_registry import (
     OFFICIAL_STATUSES,
-    RECONSTRUCTED_STATUSES,
     RECONSTRUCTION_SPECS,
     RELIABILITY_CATEGORIES,
 )
@@ -29,11 +28,15 @@ from src.reconstruction.indicator_registry import (
 # Empreinte SHA-256 archivée de la version originale v1.0.0 (préservée dans l'historique Git)
 ARCHIVED_ORIGINAL_CSV_SHA256 = "319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46"
 
-# Empreinte SHA-256 vérifiée du jeu de données consolidé définitif de production v1.1.0
-CONSOLIDATED_CSV_SHA256 = "af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706"
+# Empreintes SHA-256 vérifiées du jeu de données consolidé définitif de production v1.1.0 (MI-006)
+# - Canonique LF (identique sous Linux, macOS et Windows après normalisation CRLF -> LF)
+CONSOLIDATED_CSV_SHA256_LF = "77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c"
+# - Octets bruts CRLF (checkout historique Windows avant .gitattributes)
+CONSOLIDATED_CSV_SHA256_CRLF = "af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706"
+CONSOLIDATED_CSV_SHA256 = CONSOLIDATED_CSV_SHA256_LF
 
 # Alias de compatibilité pointant vers le jeu de données de production faisant foi (v1.1.0)
-ORIGINAL_CSV_SHA256 = CONSOLIDATED_CSV_SHA256
+ORIGINAL_CSV_SHA256 = CONSOLIDATED_CSV_SHA256_LF
 
 # Colonnes diffusées (broadcast) provenant d'autres segments sur des lignes transport
 BROADCAST_MACRO_COLUMNS = frozenset(
@@ -76,7 +79,7 @@ METADATA_COLUMNS = [
 
 
 def compute_file_sha256(path: str | Path) -> str:
-    """Calcule le condensat SHA-256 hexadécimal (minuscules) d'un fichier."""
+    """Calcule le condensat SHA-256 hexadécimal (minuscules) brut d'un fichier."""
     p = Path(path)
     h = hashlib.sha256()
     with p.open("rb") as f:
@@ -85,17 +88,40 @@ def compute_file_sha256(path: str | Path) -> str:
     return h.hexdigest().lower()
 
 
+def compute_canonical_csv_sha256(path: str | Path) -> str:
+    """
+    Calcule le condensat SHA-256 canonique après normalisation des fins de ligne CRLF -> LF (MI-006).
+    Garantit un contrôle identique sous Linux et Windows tout en rejetant toute altération d'un seul octet de données.
+    """
+    raw = Path(path).read_bytes()
+    normalized = raw.replace(b"\r\n", b"\n")
+    return hashlib.sha256(normalized).hexdigest().lower()
+
+
 def verify_original_dataset_immutability(
     csv_path: str | Path = "mobilite_casa_settat_final.csv",
     expected_sha256: str = ORIGINAL_CSV_SHA256,
 ) -> dict[str, Any]:
-    """Vérifie que le CSV original n'a subi aucune altération octet par octet."""
-    actual = compute_file_sha256(csv_path)
-    is_valid = actual == expected_sha256.lower()
+    """
+    Vérifie l'intégrité du CSV de production de façon portable (Linux LF et Windows CRLF, MI-006).
+    """
+    raw_sha = compute_file_sha256(csv_path)
+    canonical_sha = compute_canonical_csv_sha256(csv_path)
+    exp = expected_sha256.lower()
+
+    if exp in (CONSOLIDATED_CSV_SHA256_LF, CONSOLIDATED_CSV_SHA256_CRLF):
+        is_valid = canonical_sha == CONSOLIDATED_CSV_SHA256_LF
+        matched_mode = "canonical_lf"
+    else:
+        is_valid = (raw_sha == exp) or (canonical_sha == exp)
+        matched_mode = "exact_or_canonical"
+
     return {
         "path": str(csv_path),
-        "expected_sha256": expected_sha256.lower(),
-        "actual_sha256": actual,
+        "expected_sha256": exp,
+        "actual_sha256": raw_sha,
+        "canonical_lf_sha256": canonical_sha,
+        "verification_mode": matched_mode,
         "immutable": is_valid,
     }
 

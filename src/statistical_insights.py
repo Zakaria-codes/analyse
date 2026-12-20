@@ -18,7 +18,6 @@ Aucune conclusion non étayée par les données n'est générée.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -246,7 +245,7 @@ def generate_automated_statistical_insights(
             )
             break
 
-    # 6. Écarts territoriaux majeurs entre provinces (immatriculations ou accidents)
+    # 6. Écarts territoriaux majeurs entre provinces (immatriculations ou accidents — MI-018)
     for key_t in ["new_registrations", "accidents"]:
         clean_t = extract_clean_indicator_frame(
             df,
@@ -257,7 +256,14 @@ def generate_automated_statistical_insights(
         )
         if clean_t.empty or clean_t["canonical_name"].nunique() < 4:
             continue
-        by_terr = clean_t.groupby("canonical_name")["_value"].mean().sort_values(ascending=False)
+        # MI-018 : sommer d'abord les sous-zones d'une même préfecture par date (ex: 4 sous-zones Casablanca)
+        # avant de calculer la moyenne mensuelle par territoire canonique
+        date_totals = (
+            clean_t.groupby(["canonical_name", "_date"], as_index=False)["_value"]
+            .sum()
+        )
+        by_terr = date_totals.groupby("canonical_name")["_value"].mean().sort_values(ascending=False)
+        n_months_top = int(date_totals.loc[date_totals["canonical_name"] == by_terr.index[0], "_date"].nunique())
         top_t, low_t = by_terr.index[0], by_terr.index[-1]
         ratio = float(by_terr.iloc[0] / by_terr.iloc[-1]) if by_terr.iloc[-1] > 0 else np.nan
         rel_t = compute_reliability_profile(clean_t)
@@ -266,12 +272,13 @@ def generate_automated_statistical_insights(
                 category="Disparités territoriales",
                 title=f"Concentration territoriale sur « {get_indicator_spec(key_t).label_fr} »",
                 finding_fr=(
-                    f"« {top_t} » enregistre la moyenne mensuelle la plus élevée ({by_terr.iloc[0]:,.1f} {get_indicator_spec(key_t).unit}), "
+                    f"« {top_t} » enregistre la moyenne mensuelle consolidée la plus élevée "
+                    f"({by_terr.iloc[0]:,.1f} {get_indicator_spec(key_t).unit} sur {n_months_top} mois), "
                     f"contre {by_terr.iloc[-1]:,.1f} pour « {low_t} »"
                     + (f" (rapport de {ratio:.1f}×)." if np.isfinite(ratio) else ".")
                 ),
                 indicator=get_indicator_spec(key_t).label_fr,
-                scope=f"{clean_t['canonical_name'].nunique()} territoires provinciaux",
+                scope=f"{clean_t['canonical_name'].nunique()} territoires provinciaux (sous-zones agrégées par date)",
                 period=rel_t["period_str"],
                 reliability_note=f"Part officielle : {rel_t['official_pct']:.1f} %. Comparaison effectuée hors agrégat régional et hors national.",
                 severity="info",

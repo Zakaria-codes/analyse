@@ -20,7 +20,6 @@ import numpy as np
 import pandas as pd
 
 from src.indicator_registry import (
-    INDICATOR_BY_COLUMN,
     INDICATOR_REGISTRY,
     get_indicator_spec,
 )

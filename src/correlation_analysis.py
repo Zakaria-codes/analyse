@@ -184,12 +184,27 @@ def compute_pairwise_correlation(
         return result
 
     m = method.lower()
+    tie_share_x = 1.0 - (len(np.unique(xv)) / max(1, n))
+    tie_share_y = 1.0 - (len(np.unique(yv)) / max(1, n))
+    heavy_ties = max(tie_share_x, tie_share_y) > 0.25
+
+    # Détection rapide d'autocorrélation lag-1 (MI-033)
+    lag1_ac = 0.0
+    if n >= 8:
+        try:
+            ac_x = float(np.corrcoef(xv[:-1], xv[1:])[0, 1]) if not np.isclose(np.std(xv[:-1]), 0.0) and not np.isclose(np.std(xv[1:]), 0.0) else 0.0
+            ac_y = float(np.corrcoef(yv[:-1], yv[1:])[0, 1]) if not np.isclose(np.std(yv[:-1]), 0.0) and not np.isclose(np.std(yv[1:]), 0.0) else 0.0
+            lag1_ac = max(abs(ac_x), abs(ac_y))
+        except Exception:
+            lag1_ac = 0.0
+
     if m == "pearson":
         r, p = stats.pearsonr(xv, yv)
         ci_low, ci_high = _fisher_z_ci(float(r), n, alpha=alpha)
     elif m == "spearman":
         r, p = stats.spearmanr(xv, yv)
-        ci_low, ci_high = _fisher_z_ci(float(r), n, alpha=alpha)
+        # MI-033 : ne pas appliquer l'approximation de Fisher-z sur des rangs fortement ex-aequo
+        ci_low, ci_high = (None, None) if heavy_ties else _fisher_z_ci(float(r), n, alpha=alpha)
     elif m == "kendall":
         r, p = stats.kendalltau(xv, yv)
         ci_low, ci_high = None, None
@@ -198,6 +213,8 @@ def compute_pairwise_correlation(
 
     r_f = float(r)
     p_f = float(p)
+    autocorr_risk = lag1_ac > 0.55
+    p_valid = (not is_reconstructed) and (not autocorr_risk) and (not heavy_ties)
     result.update(
         {
             "r": r_f,
@@ -206,14 +223,60 @@ def compute_pairwise_correlation(
             "ci_high": ci_high,
             "strength_fr": _strength_label_fr(r_f),
             "significant_nominal": bool(p_f < alpha),
+            "p_value_valid": p_valid,
+            "lag1_autocorr_max": round(lag1_ac, 3),
+            "heavy_ties": heavy_ties,
         }
     )
 
     if is_reconstructed:
         result["warnings"].append(
-            "Présence majoritaire d'observations reconstruites/interpolées : la p-value nominale surestime la significativité réelle."
+            "Présence d'observations reconstruites/interpolées sur l'intersection : la p-value nominale iid surestime la significativité."
+        )
+    if autocorr_risk:
+        result["warnings"].append(
+            f"Forte autocorrélation temporelle détectée (|ρ₁| = {lag1_ac:.2f}) : les tests iid ne sont pas calibrés ; privilégier l'analyse en différence première (Δ₁)."
+        )
+    if heavy_ties:
+        result["warnings"].append(
+            "Paliers/valeurs répétées importants (> 25 % d'ex-aequo) : le nombre effectif de degrés de liberté est inférieur à n."
         )
     return result
+
+
+def _diff_within_territory_calendar(
+    df_aligned: pd.DataFrame,
+    cols: list[str],
+    date_col: str = "_date",
+    territory_col: str = "territory_id",
+) -> pd.DataFrame:
+    """
+    Calcule les variations premières Δ₁ strictement à l'intérieur de chaque territoire
+    sur une grille mensuelle complète (MI-031) : ne franchit jamais ni un changement de territoire
+    ni une lacune calendaire (ex. 2018–2019).
+    """
+    has_date = date_col in df_aligned.columns and pd.api.types.is_datetime64_any_dtype(df_aligned[date_col])
+    has_terr = territory_col in df_aligned.columns and df_aligned[territory_col].nunique(dropna=True) > 1
+
+    if not has_date and not has_terr:
+        return df_aligned[cols].dropna().diff().dropna()
+
+    parts: list[pd.DataFrame] = []
+    groups = df_aligned.groupby(territory_col, sort=True) if has_terr else [("__all__", df_aligned)]
+    for _, grp in groups:
+        sub = grp.dropna(subset=cols).copy()
+        if sub.empty:
+            continue
+        if has_date:
+            sub = sub.sort_values(date_col).drop_duplicates(subset=[date_col])
+            grid = pd.date_range(sub[date_col].min(), sub[date_col].max(), freq="MS")
+            reidx = pd.DataFrame({date_col: grid}).merge(sub[[date_col] + cols], on=date_col, how="left")
+            d = reidx[cols].diff().dropna()
+        else:
+            d = sub[cols].diff().dropna()
+        if not d.empty:
+            parts.append(d)
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=cols)
 
 
 def compute_raw_vs_detrended_correlation(
@@ -226,15 +289,19 @@ def compute_raw_vs_detrended_correlation(
 ) -> dict[str, Any]:
     """
     Compare la corrélation brute (en niveau) à la corrélation en variations premières (détrendée)
-    afin de détecter les corrélations fallacieuses induites par une tendance temporelle commune.
+    calculée par territoire sur grille calendaire complète (MI-031).
     """
     if df_aligned.empty or col_x not in df_aligned.columns or col_y not in df_aligned.columns:
         return {"raw": compute_pairwise_correlation([], [], method=method), "detrended": compute_pairwise_correlation([], [], method=method), "spurious_trend_risk": False}
 
-    work = df_aligned[[col_x, col_y]].dropna()
+    keep_cols = [col_x, col_y]
+    for meta_c in ("_date", "territory_id"):
+        if meta_c in df_aligned.columns:
+            keep_cols.append(meta_c)
+    work = df_aligned[keep_cols].dropna(subset=[col_x, col_y])
     raw_res = compute_pairwise_correlation(work[col_x], work[col_y], method=method, alpha=alpha, is_reconstructed=is_reconstructed)
 
-    diff_df = work.diff().dropna()
+    diff_df = _diff_within_territory_calendar(work, [col_x, col_y])
     det_res = compute_pairwise_correlation(diff_df[col_x], diff_df[col_y], method=method, alpha=alpha, is_reconstructed=is_reconstructed)
 
     spurious = False
@@ -257,7 +324,7 @@ def compute_partial_correlation(
     method: str = "pearson",
     alpha: float = 0.05,
 ) -> dict[str, Any]:
-    """Calcule la corrélation partielle entre col_x et col_y en contrôlant `control_cols` (via résidus MCO)."""
+    """Calcule la corrélation partielle entre col_x et col_y en contrôlant `control_cols` (MI-078)."""
     cols = [col_x, col_y] + [c for c in control_cols if c not in (col_x, col_y)]
     missing_cols = [c for c in cols if c not in df_panel.columns]
     if missing_cols:
@@ -269,7 +336,22 @@ def compute_partial_correlation(
     if n <= k + 4:
         return {"r": None, "p_value": None, "n": n, "warnings": ["Effectif insuffisant pour la corrélation partielle."]}
 
-    work = sub.rank() if method.lower() == "spearman" else sub.copy()
+    m = method.lower()
+    partial_warnings: list[str] = []
+    if m == "kendall":
+        # MI-078 : ne jamais exécuter silencieusement Pearson sous le nom Kendall ; utiliser les rangs Spearman explicitement
+        work = sub.rank()
+        effective_method = "spearman_rank_residuals"
+        partial_warnings.append(
+            "La corrélation partielle de Kendall n'est pas définie par résidus MCO : calcul exécuté sur rangs (Spearman partiel)."
+        )
+    elif m == "spearman":
+        work = sub.rank()
+        effective_method = "spearman"
+    else:
+        work = sub.copy()
+        effective_method = "pearson"
+
     z = work[control_cols].to_numpy(dtype=float)
     z_design = np.column_stack([np.ones(n), z])
 
@@ -301,8 +383,8 @@ def compute_partial_correlation(
         "ci_high": ci_high,
         "strength_fr": _strength_label_fr(r),
         "controls": control_cols,
-        "method": method,
-        "warnings": [],
+        "method": effective_method,
+        "warnings": partial_warnings,
     }
 
 
@@ -311,34 +393,85 @@ def compute_lagged_cross_correlation(
     series_y: pd.Series,
     max_lag: int = 12,
     use_diff: bool = True,
+    dates: pd.Series | None = None,
+    territories: pd.Series | None = None,
 ) -> pd.DataFrame:
     """
-    Calcule la corrélation croisée décalée (lags -max_lag .. +max_lag).
-    Un lag positif k > 0 signifie que X(t - k) est corrélé avec Y(t) (X précède Y de k périodes).
+    Calcule la corrélation croisée décalée (lags -max_lag .. +max_lag) sans jamais franchir
+    un changement de territoire ni une lacune calendaire (MI-031).
     """
-    df = pd.DataFrame({"x": pd.to_numeric(series_x, errors="coerce"), "y": pd.to_numeric(series_y, errors="coerce")}).dropna()
-    if use_diff:
-        df = df.diff().dropna()
+    base = pd.DataFrame(
+        {
+            "x": pd.to_numeric(series_x, errors="coerce").to_numpy(dtype=float),
+            "y": pd.to_numeric(series_y, errors="coerce").to_numpy(dtype=float),
+        }
+    )
+    if dates is not None:
+        base["_date"] = pd.to_datetime(dates, errors="coerce").to_numpy()
+    if territories is not None:
+        base["_terr"] = pd.Series(territories).astype(str).to_numpy()
 
-    n_total = len(df)
-    if n_total < 8:
+    base = base.dropna(subset=["x", "y"]).copy()
+    if len(base) < 8:
         return pd.DataFrame(columns=["lag", "r", "n", "ci_bound"])
 
-    eff_max = min(max_lag, max(1, n_total // 3))
+    has_date = "_date" in base.columns and base["_date"].notna().any()
+    has_terr = "_terr" in base.columns and base["_terr"].nunique() > 1
+
+    # Construire une grille mensuelle régulière par territoire
+    grid_parts: list[pd.DataFrame] = []
+    groups = base.groupby("_terr", sort=True) if has_terr else [("__all__", base)]
+    for t_key, grp in groups:
+        sub = grp.copy()
+        if has_date:
+            sub = sub.sort_values("_date").drop_duplicates(subset=["_date"])
+            full_idx = pd.date_range(sub["_date"].min(), sub["_date"].max(), freq="MS")
+            reidx = pd.DataFrame({"_date": full_idx}).merge(sub[["_date", "x", "y"]], on="_date", how="left")
+            if use_diff:
+                reidx[["x", "y"]] = reidx[["x", "y"]].diff()
+            reidx["_terr"] = t_key
+            grid_parts.append(reidx)
+        else:
+            if use_diff:
+                sub[["x", "y"]] = sub[["x", "y"]].diff()
+            sub["_terr"] = t_key
+            grid_parts.append(sub)
+
+    if not grid_parts:
+        return pd.DataFrame(columns=["lag", "r", "n", "ci_bound"])
+
+    max_group_len = max(int(g[["x", "y"]].dropna().shape[0]) for g in grid_parts)
+    if max_group_len < 6:
+        return pd.DataFrame(columns=["lag", "r", "n", "ci_bound"])
+
+    eff_max = min(max_lag, max(1, max_group_len // 3))
     rows = []
     for lag in range(-eff_max, eff_max + 1):
-        shifted = df["x"].shift(lag)
-        pair = pd.DataFrame({"xs": shifted, "y": df["y"]}).dropna()
-        if len(pair) < 6 or np.isclose(pair["xs"].std(), 0.0) or np.isclose(pair["y"].std(), 0.0):
-            r_val = np.nan
+        xs_all = []
+        ys_all = []
+        for g in grid_parts:
+            shifted = g["x"].shift(lag)
+            pair = pd.DataFrame({"xs": shifted, "y": g["y"]}).dropna()
+            if not pair.empty:
+                xs_all.append(pair["xs"].to_numpy(dtype=float))
+                ys_all.append(pair["y"].to_numpy(dtype=float))
+        if xs_all:
+            x_cat = np.concatenate(xs_all)
+            y_cat = np.concatenate(ys_all)
+            n_pair = len(x_cat)
+            if n_pair < 6 or np.isclose(np.std(x_cat), 0.0) or np.isclose(np.std(y_cat), 0.0):
+                r_val = np.nan
+            else:
+                r_val = float(np.corrcoef(x_cat, y_cat)[0, 1])
         else:
-            r_val = float(pair["xs"].corr(pair["y"]))
+            n_pair = 0
+            r_val = np.nan
         rows.append(
             {
                 "lag": lag,
                 "r": r_val,
-                "n": int(len(pair)),
-                "ci_bound": float(1.96 / np.sqrt(max(1, len(pair)))),
+                "n": int(n_pair),
+                "ci_bound": float(1.96 / np.sqrt(max(1, n_pair))),
             }
         )
     return pd.DataFrame(rows)
@@ -346,23 +479,57 @@ def compute_lagged_cross_correlation(
 
 def _collapse_indicator_series(
     clean_df: pd.DataFrame,
+    indicator_key: str,
     spec_agg: str,
     by_territory: bool = False,
 ) -> pd.DataFrame:
-    """Agrège proprement un indicateur à la maille (_date) ou (_date, territory_id) selon sa règle d'agrégation."""
+    """
+    Agrège proprement un indicateur à la maille (_date) ou (_date, territory_id) en appliquant
+    l'anti-double comptage géographique et l'agrégation stock par entité (MI-001, MI-002, MI-032).
+    """
     if clean_df.empty:
         return pd.DataFrame()
-    keys = ["_date", "territory_id"] if by_territory else ["_date"]
+    from src.indicator_registry import ADDITIVE_REGIONAL_STOCK_KEYS, resolve_non_overlapping_geographic_grain
+
+    work, _ = resolve_non_overlapping_geographic_grain(clean_df, indicator_key)
+    if work.empty:
+        return pd.DataFrame()
+    status_col = "_cell_status" if "_cell_status" in work.columns else "Statut_Donnee"
+    work = work.sort_values(["_date", "Segment", "Zone"]).copy()
+
+    if by_territory:
+        keys = ["_date", "territory_id"]
+        agg_fn = "sum" if spec_agg == "sum" else ("last" if spec_agg == "last" else "mean")
+        return (
+            work.groupby(keys, sort=True, as_index=False)
+            .agg(
+                value=("_value", agg_fn),
+                official_share=(status_col, lambda s: float(s.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).mean())),
+            )
+        )
+
+    # Maille date agrégée sur le périmètre : pour un stock additif (population), sommer après last par entité
+    if spec_agg == "last" and indicator_key in ADDITIVE_REGIONAL_STOCK_KEYS:
+        per_ent = (
+            work.groupby(["_date", "Segment", "Zone"], sort=True, as_index=False)
+            .agg(
+                _v=("_value", "last"),
+                _off=(status_col, lambda s: float(s.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).mean())),
+            )
+        )
+        return (
+            per_ent.groupby("_date", sort=True, as_index=False)
+            .agg(value=("_v", "sum"), official_share=("_off", "mean"))
+        )
+
     agg_fn = "sum" if spec_agg == "sum" else ("last" if spec_agg == "last" else "mean")
-    grouped = (
-        clean_df.sort_values("_date")
-        .groupby(keys, as_index=False)
+    return (
+        work.groupby("_date", sort=True, as_index=False)
         .agg(
             value=("_value", agg_fn),
-            official_share=("Statut_Donnee", lambda s: float(s.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).mean())),
+            official_share=(status_col, lambda s: float(s.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).mean())),
         )
     )
-    return grouped
 
 
 def build_aligned_indicator_panel(
@@ -405,8 +572,9 @@ def build_aligned_indicator_panel(
             zones=zones,
             year_range=year_range,
         )
-        # Si zone_filter vide une série régionale macro (ex. IPC sur Casablanca-Settat), retomber sur la maille régionale
-        if frame.empty and zone_filter is not None and spec.native_segments in (("Contexte_Economique_IPC",), ("Contexte_Demographique",)):
+        # MI-032 : ne jamais substituer silencieusement la population d'une autre zone ;
+        # seul l'IPC régional macro peut être aligné explicitement par date sur une zone sans IPC propre
+        if frame.empty and zone_filter is not None and spec.native_segments == ("Contexte_Economique_IPC",):
             frame = extract_clean_indicator_frame(
                 df,
                 indicator_key=key,
@@ -419,7 +587,7 @@ def build_aligned_indicator_panel(
             )
             if not frame.empty:
                 warnings.append(
-                    f"« {spec.label_fr} » est disponible à l'échelle régionale et a été aligné par date sur la zone sélectionnée."
+                    f"« {spec.label_fr} » (macro HCP) est disponible à l'échelle Casablanca/Settat et a été aligné par date sur « {zone_filter} »."
                 )
 
         if not frame.empty:
@@ -437,13 +605,16 @@ def build_aligned_indicator_panel(
     merge_keys = ["_date", "territory_id"] if use_territory else ["_date"]
     grain_label = "Date × Territoire canonique" if use_territory else "Date mensuelle (agrégée sur le périmètre)"
 
+    off_cols: list[str] = []
     for key in indicator_keys:
         fr = extracted[key]
         if fr.empty:
             warnings.append(f"Aucune observation disponible pour « {specs[key].label_fr} » avec les filtres actifs.")
             continue
-        collapsed = _collapse_indicator_series(fr, specs[key].valid_aggregation, by_territory=use_territory)
-        collapsed = collapsed.rename(columns={"value": key})[merge_keys + [key]]
+        collapsed = _collapse_indicator_series(fr, key, specs[key].valid_aggregation, by_territory=use_territory)
+        off_col = f"_off_{key}"
+        collapsed = collapsed.rename(columns={"value": key, "official_share": off_col})[merge_keys + [key, off_col]]
+        off_cols.append(off_col)
         if panel is None:
             panel = collapsed
         else:
@@ -460,7 +631,19 @@ def build_aligned_indicator_panel(
 
     panel = panel.sort_values(merge_keys).reset_index(drop=True)
     panel["_time_idx"] = (panel["_date"].dt.year - panel["_date"].dt.year.min()) * 12 + panel["_date"].dt.month
-    mean_off = round(float(np.mean(official_shares)), 1) if official_shares else 0.0
+
+    # MI-033 : calculer la part officielle sur les lignes réellement intersectées du panel (pas moyenne globale avant jointure)
+    present_keys = [k for k in indicator_keys if k in panel.columns]
+    if len(present_keys) >= 2 and off_cols:
+        joint_rows = panel.dropna(subset=present_keys)
+        if not joint_rows.empty:
+            paired_min_off = joint_rows[off_cols].min(axis=1)
+            mean_off = round(float(paired_min_off.mean() * 100.0), 1)
+        else:
+            mean_off = 0.0
+    else:
+        mean_off = round(float(np.mean(official_shares)), 1) if official_shares else 0.0
+    panel = panel.drop(columns=off_cols, errors="ignore")
 
     return panel, {
         "alignment_grain": grain_label,

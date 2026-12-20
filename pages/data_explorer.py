@@ -8,6 +8,7 @@ from ui.chart_theme import render_dataframe
 from ui.components import export_csv_button, kpi_row, page_footer, reliability_banner, section_header
 from ui.data_context import (
     INTERNAL_HELPER_COLS,
+    attach_effective_reconstruction_methods,
     load_reconstruction_change_log,
     load_reconstruction_metadata,
     load_reconstruction_validation_results,
@@ -53,7 +54,7 @@ def render_page() -> None:
         search_txt = st.text_input("Recherche texte (Zone, Source, Événement)", value="", placeholder="Ex. Casablanca, ONCF...", key="p12_search")
 
     cols_to_show = selected_cols if selected_cols else export_columns
-    work = filtered_df.copy()
+    work = attach_effective_reconstruction_methods(filtered_df)
     if search_txt.strip():
         q = search_txt.strip().lower()
         mask = (
@@ -65,15 +66,29 @@ def render_page() -> None:
             mask = mask | work["Evenement_Reel_Verifie"].fillna("").astype(str).str.lower().str.contains(q, regex=False)
         work = work[mask]
 
-    preview_df = work[cols_to_show].copy()
+    show_effective_lineage = st.checkbox(
+        "Afficher la méthode effective de reconstruction au niveau cellule (jointure métadonnées v1.1.0)",
+        value=True,
+        key="p12_show_eff_method",
+    )
+    preview_cols = list(cols_to_show)
+    if show_effective_lineage and "Methode_Effective_Cellule" not in preview_cols and "Methode_Effective_Cellule" in work.columns:
+        preview_cols.append("Methode_Effective_Cellule")
+
+    preview_df = work[preview_cols].copy()
     if "Date" in preview_df.columns:
         preview_df["Date"] = preview_df["Date"].dt.strftime("%Y-%m")
+    if "Trimestre" in preview_df.columns and "Trimestre_Raw" in work.columns:
+        preview_df["Trimestre"] = work["Trimestre_Raw"]
 
     render_dataframe(preview_df, height=460)
 
+    # MI-060 : restaurer les formats exacts d'origine (Date YYYY-MM et Trimestre T1–T4) sur l'export 48 colonnes
     export_df = work[export_columns].copy()
     if "Date" in export_df.columns:
         export_df["Date"] = export_df["Date"].dt.strftime("%Y-%m")
+    if "Trimestre" in export_df.columns and "Trimestre_Raw" in work.columns:
+        export_df["Trimestre"] = work["Trimestre_Raw"]
 
     e1, e2 = st.columns([1.2, 1.8])
     with e1:

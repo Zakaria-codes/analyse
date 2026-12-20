@@ -22,6 +22,7 @@ from src.indicator_registry import (
     get_indicator_spec,
 )
 from src.statistical_validation import detect_reconstructed_seasonality
+from src.time_series_analysis import prepare_regular_time_series
 
 MONTH_NAMES_FR = {
     1: "Jan",
@@ -39,23 +40,22 @@ MONTH_NAMES_FR = {
 }
 
 
-def _compute_monthly_profile_from_frame(frame: pd.DataFrame, agg_rule: str) -> pd.DataFrame:
-    """Calcule le profil saisonnier mensuel (mois 1..12) à partir d'un sous-ensemble nettoyé."""
+def _compute_monthly_profile_from_frame(frame: pd.DataFrame, indicator_key: str) -> pd.DataFrame:
+    """Calcule le profil saisonnier mensuel (mois 1..12) sur un grain géographique unique et déterministe."""
     if frame.empty or "_date" not in frame.columns or "_value" not in frame.columns:
         return pd.DataFrame()
 
-    work = frame.dropna(subset=["_date", "_value"]).copy()
-    if work.empty:
+    prep = prepare_regular_time_series(frame, indicator_key=indicator_key, frequency="MS")
+    sdf = prep["series_df"]
+    if sdf.empty or "value" not in sdf.columns:
         return pd.DataFrame()
 
-    agg_fn = "sum" if agg_rule == "sum" else ("last" if agg_rule == "last" else "mean")
-    monthly = (
-        work.assign(_ym=work["_date"].dt.to_period("M").dt.to_timestamp())
-        .groupby("_ym", as_index=False)
-        .agg(value=("_value", agg_fn))
-    )
-    monthly["year"] = monthly["_ym"].dt.year
-    monthly["month"] = monthly["_ym"].dt.month
+    monthly = sdf.dropna(subset=["value"]).copy()
+    if monthly.empty:
+        return pd.DataFrame()
+
+    monthly["year"] = monthly["date"].dt.year
+    monthly["month"] = monthly["date"].dt.month
 
     overall_mean = float(monthly["value"].mean())
     rows = []
@@ -90,9 +90,10 @@ def compute_seasonality_profile(
 ) -> dict[str, Any]:
     """
     Calcule le profil saisonnier complet (matrice Année × Mois, indices, pointe/creux,
-    amplitude et ventilation Officiel direct vs Reconstruit).
+    amplitude et ventilation Officiel direct vs Reconstruit) en respectant un grain géographique
+    unique (MI-001) et une agrégation stock par entité (MI-002).
     """
-    spec = get_indicator_spec(indicator_key)
+    get_indicator_spec(indicator_key)
     empty_res: dict[str, Any] = {
         "success": False,
         "year_month_matrix": pd.DataFrame(),
@@ -110,15 +111,18 @@ def compute_seasonality_profile(
         return empty_res
 
     work = clean_df.dropna(subset=["_date", "_value"]).copy()
-    agg_fn = "sum" if spec.valid_aggregation == "sum" else ("last" if spec.valid_aggregation == "last" else "mean")
+    prep = prepare_regular_time_series(work, indicator_key=indicator_key, frequency="MS")
+    if prep.get("unit_conflict"):
+        empty_res["warnings"].extend(prep.get("warnings", []))
+        return empty_res
 
-    monthly = (
-        work.assign(_ym=work["_date"].dt.to_period("M").dt.to_timestamp())
-        .groupby("_ym", as_index=False)
-        .agg(value=("_value", agg_fn))
-    )
-    monthly["Annee"] = monthly["_ym"].dt.year
-    monthly["Mois"] = monthly["_ym"].dt.month
+    monthly = prep["series_df"].dropna(subset=["value"]).copy()
+    if monthly.empty:
+        empty_res["warnings"].extend(prep.get("warnings", []) or ["Aucune série mensuelle agrégeable."])
+        return empty_res
+
+    monthly["Annee"] = monthly["date"].dt.year
+    monthly["Mois"] = monthly["date"].dt.month
 
     if monthly["Mois"].nunique() < 3:
         empty_res["warnings"].append("Moins de 3 mois distincts observés : analyse saisonnière non pertinente.")
@@ -128,17 +132,18 @@ def compute_seasonality_profile(
     pivot = pivot.reindex(columns=range(1, 13))
     pivot.columns = [MONTH_NAMES_FR[m] for m in range(1, 13)]
 
-    profile = _compute_monthly_profile_from_frame(work, spec.valid_aggregation)
+    profile = _compute_monthly_profile_from_frame(work, indicator_key)
 
-    # Ventilation séparée Officiel direct vs Reconstruit/Mixte/Estimé
+    # Ventilation séparée Officiel direct vs Reconstruit/Mixte/Estimé (en utilisant _cell_status si disponible)
     methods = work["Methode_Estimation"].fillna("").astype(str) if "Methode_Estimation" in work.columns else pd.Series([""] * len(work), index=work.index)
-    statuses = work["Statut_Donnee"].fillna("").astype(str) if "Statut_Donnee" in work.columns else pd.Series([""] * len(work), index=work.index)
+    status_col = "_cell_status" if "_cell_status" in work.columns else "Statut_Donnee"
+    statuses = work[status_col].fillna("").astype(str) if status_col in work.columns else pd.Series([""] * len(work), index=work.index)
 
     official_direct_mask = statuses.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]) & ~methods.str.contains(
         "saisonnalite|desagregation|interpolation", case=False, regex=True
     )
-    off_profile = _compute_monthly_profile_from_frame(work[official_direct_mask], spec.valid_aggregation)
-    rec_profile = _compute_monthly_profile_from_frame(work[~official_direct_mask], spec.valid_aggregation)
+    off_profile = _compute_monthly_profile_from_frame(work[official_direct_mask], indicator_key)
+    rec_profile = _compute_monthly_profile_from_frame(work[~official_direct_mask], indicator_key)
 
     peak_month, trough_month, amp_pts = None, None, None
     valid_idx = profile.dropna(subset=["Indice saisonnier (Base 100)"])
@@ -150,7 +155,7 @@ def compute_seasonality_profile(
         amp_pts = round(float(p_row["Indice saisonnier (Base 100)"] - t_row["Indice saisonnier (Base 100)"]), 2)
 
     seas_audit = detect_reconstructed_seasonality(work)
-    warnings_list: list[str] = []
+    warnings_list: list[str] = list(prep.get("geographic_grain", {}).get("warnings", []))
     if seas_audit["has_reconstructed_seasonality"]:
         warnings_list.append(
             f"Attention méthodologique : {seas_audit['reconstructed_pct']} % des observations de cette sélection "
@@ -180,7 +185,7 @@ def compare_seasonality_across_periods(
     split_year: int | None = None,
 ) -> pd.DataFrame:
     """Compare les indices saisonniers mensuels entre deux sous-périodes historiques."""
-    spec = get_indicator_spec(indicator_key)
+    get_indicator_spec(indicator_key)
     if clean_df.empty or "_date" not in clean_df.columns:
         return pd.DataFrame()
 
@@ -199,8 +204,8 @@ def compare_seasonality_across_periods(
     lbl1 = f"{int(p1['_date'].dt.year.min())}–{int(p1['_date'].dt.year.max())}"
     lbl2 = f"{int(p2['_date'].dt.year.min())}–{int(p2['_date'].dt.year.max())}"
 
-    prof1 = _compute_monthly_profile_from_frame(p1, spec.valid_aggregation)
-    prof2 = _compute_monthly_profile_from_frame(p2, spec.valid_aggregation)
+    prof1 = _compute_monthly_profile_from_frame(p1, indicator_key)
+    prof2 = _compute_monthly_profile_from_frame(p2, indicator_key)
     if prof1.empty or prof2.empty:
         return pd.DataFrame()
 

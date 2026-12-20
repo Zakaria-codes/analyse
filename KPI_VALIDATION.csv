@@ -1,0 +1,11 @@
+KPI_ID,Indicator_Name,Scope_And_Period,Unit,Independent_Raw_Value,Production_Code_Value,Abs_Difference,Tolerance,Validation_Status
+KPI-11,Accidents corporels régionaux,Casablanca-Settat · 2020-01,accidents/mois,2486.0,2486.0,0.0,0.01,PASS
+KPI-09,Nouvelles immatriculations régionales,Casablanca-Settat · 2020-01,véh./mois,6335.0,6335.0,0.0,0.01,PASS
+KPI-07,Population régionale (9 provinces),Casablanca-Settat · 2020-01,habitants,7302928.0,7302928.0,0.0,0.01,PASS
+KPI-02a,TMJA annuel Autoroute A3–A31,Casa–Berrechid–Settat · 2025,véh./jour,42269.5622,42269.56,0.002192,0.05,PASS
+KPI-02b,TMJA annuel Postes permanents (bissextile),Region Casablanca-Settat · 2024,véh./jour,13462.3443,13462.34,0.004262,0.05,PASS
+KPI-01,Voyageurs annuels Tramway,Casablanca · 2025 (12 mois),voyageurs/an,85800000.0,85800000.0,0.0,0.01,PASS
+KPI-12,Décès mensuels moyens (zéros inclus),Province de Nouaceur · 2016,décès/mois,0.0833,0.0833,0.0,0.0001,PASS
+KPI-05,Saturation moyenne Busway (22 mois actifs),Casablanca · 2024–2025,%,74.3545,74.3545,0.0,0.001,PASS
+KPI-13,IPC Transport annuel Casablanca (natif),Casablanca · 2025,Base 2017,117.1667,117.1667,0.0,0.001,PASS
+KPI-06,Observations travel_time officielles (hors KPI_Estimes),Tous segments · official_only,lignes,0.0,0.0,0.0,0.0,PASS

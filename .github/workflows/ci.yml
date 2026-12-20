@@ -26,8 +26,7 @@ jobs:
       - name: Install runtime and test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest-cov
+          pip install -r requirements-dev.txt
 
       - name: Verify Python syntax and imports
         run: |
@@ -60,13 +59,16 @@ jobs:
         run: |
           python -m pytest tests/ -v --cov=src --cov=ui --cov-report=term-missing
 
-      - name: Application import smoke test
+      - name: Application import & numerical invariants smoke test
         run: |
           python - <<'EOF'
           from ui.navigation import ACTIVE_PAGES
           from ui.data_context import load_mobility_dataset
           from src.geo_loader import load_all_layers
-          from src.forecasting.data_preparation import audit_forecastable_series
+          from src.indicator_registry import extract_clean_indicator_frame
+          from src.time_series_analysis import prepare_regular_time_series
+          from src.forecasting.data_preparation import audit_forecastable_series, prepare_forecast_series
+          from src.forecasting.backtesting import run_full_forecasting_pipeline
           assert len(ACTIVE_PAGES) == 14
           df = load_mobility_dataset()
           layers = load_all_layers()
@@ -74,5 +76,17 @@ jobs:
           assert len(df) == 6724
           assert len(layers) >= 12
           assert len(audit) >= 10
-          print("Smoke test passed cleanly.")
+          # Invariants critiques P0 (MI-001 à MI-005)
+          acc_ts = prepare_regular_time_series(extract_clean_indicator_frame(df, "accidents"), "accidents", "MS")["series_df"]
+          assert float(acc_ts.loc[acc_ts["date"] == "2020-01-01", "value"].iloc[0]) == 2486.0
+          pop_ts = prepare_regular_time_series(extract_clean_indicator_frame(df, "population"), "population", "MS")["series_df"]
+          assert float(pop_ts.loc[pop_ts["date"] == "2020-01-01", "value"].iloc[0]) == 7302928.0
+          assert extract_clean_indicator_frame(df, "travel_time", reliability_mode="official_only").empty
+          pop_p = run_full_forecasting_pipeline(
+              prepare_forecast_series(df, "population", "Contexte_Demographique", "Préfecture de Casablanca", "MS"),
+              horizon=12,
+              selected_models=["naive"],
+          )
+          assert pop_p["success"] and not pop_p["projection_2030_df"].empty
+          print("Smoke test & P0 numerical invariants passed cleanly.")
           EOF

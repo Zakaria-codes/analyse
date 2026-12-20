@@ -8,11 +8,14 @@ Gère gracieusement les fichiers absents ou incomplets.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 import geopandas as gpd
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 try:
     import streamlit as st
@@ -61,36 +64,60 @@ LAYER_LABELS: dict[str, str] = {
 
 def _cache_data_decorator(func):
     if st is not None:
-        return st.cache_data(show_spinner=False)(func)
+        return st.cache_data(show_spinner=False, max_entries=24)(func)
     return func
 
 
-@_cache_data_decorator
-def load_geojson_layer(layer_key: str, base_dir: str | None = None) -> gpd.GeoDataFrame:
-    """Charge une couche GeoJSON locale en WGS84 (EPSG:4326). Retourne un GeoDataFrame vide si absente."""
-    root = Path(base_dir) if base_dir else BASE_DIR
-    rel_map = {k: v.relative_to(BASE_DIR) for k, v in LAYER_PATHS.items()}
-    if layer_key not in rel_map:
-        return gpd.GeoDataFrame(geometry=[], crs=WGS84_CRS)
+def _path_fingerprint(path: Path) -> str:
+    if not path.exists():
+        return "missing"
+    st_info = path.stat()
+    return f"{st_info.st_size}:{st_info.st_mtime_ns}"
 
-    file_path = root / rel_map[layer_key]
+
+@_cache_data_decorator
+def _load_geojson_layer_cached(file_path_str: str, fingerprint: str) -> gpd.GeoDataFrame:
+    _ = fingerprint
+    file_path = Path(file_path_str)
     if not file_path.exists():
-        return gpd.GeoDataFrame(geometry=[], crs=WGS84_CRS)
+        empty = gpd.GeoDataFrame(geometry=[], crs=WGS84_CRS)
+        empty.attrs["load_status"] = "missing"
+        return empty
 
     try:
         gdf = gpd.read_file(file_path)
-    except Exception:
-        return gpd.GeoDataFrame(geometry=[], crs=WGS84_CRS)
+    except (OSError, ValueError, RuntimeError) as exc:
+        logger.warning("Échec de lecture de la couche GeoJSON %s : %s", file_path, exc)
+        empty = gpd.GeoDataFrame(geometry=[], crs=WGS84_CRS)
+        empty.attrs["load_status"] = "invalid"
+        empty.attrs["load_error"] = str(exc)
+        return empty
 
     if gdf.empty:
-        return gpd.GeoDataFrame(geometry=[], crs=WGS84_CRS)
+        empty = gpd.GeoDataFrame(geometry=[], crs=WGS84_CRS)
+        empty.attrs["load_status"] = "empty"
+        return empty
 
     if gdf.crs is None:
         gdf = gdf.set_crs(WGS84_CRS)
     elif str(gdf.crs) != WGS84_CRS:
         gdf = gdf.to_crs(WGS84_CRS)
 
+    gdf.attrs["load_status"] = "ok"
     return gdf
+
+
+def load_geojson_layer(layer_key: str, base_dir: str | None = None) -> gpd.GeoDataFrame:
+    """Charge une couche GeoJSON locale en WGS84 avec invalidation de cache par empreinte fichier (MI-058, MI-067)."""
+    root = Path(base_dir) if base_dir else BASE_DIR
+    rel_map = {k: v.relative_to(BASE_DIR) for k, v in LAYER_PATHS.items()}
+    if layer_key not in rel_map:
+        empty = gpd.GeoDataFrame(geometry=[], crs=WGS84_CRS)
+        empty.attrs["load_status"] = "unknown_key"
+        return empty
+
+    file_path = root / rel_map[layer_key]
+    return _load_geojson_layer_cached(str(file_path.resolve()), _path_fingerprint(file_path))
 
 
 def load_all_layers(
@@ -103,10 +130,9 @@ def load_all_layers(
 
 
 @_cache_data_decorator
-def load_territory_mapping(base_dir: str | None = None) -> pd.DataFrame:
-    """Charge la table canonique de correspondance CSV <-> GeoJSON."""
-    root = Path(base_dir) if base_dir else BASE_DIR
-    mapping_path = root / "data" / "geographic" / "territory_mapping.csv"
+def _load_territory_mapping_cached(path_str: str, fingerprint: str) -> pd.DataFrame:
+    _ = fingerprint
+    mapping_path = Path(path_str)
     if not mapping_path.exists():
         return pd.DataFrame(
             columns=[
@@ -128,18 +154,32 @@ def load_territory_mapping(base_dir: str | None = None) -> pd.DataFrame:
     return df_map
 
 
+def load_territory_mapping(base_dir: str | None = None) -> pd.DataFrame:
+    """Charge la table canonique de correspondance CSV <-> GeoJSON (invalidation auto si modifiée)."""
+    root = Path(base_dir) if base_dir else BASE_DIR
+    mapping_path = root / "data" / "geographic" / "territory_mapping.csv"
+    return _load_territory_mapping_cached(str(mapping_path.resolve()), _path_fingerprint(mapping_path))
+
+
 @_cache_data_decorator
+def _load_geo_sources_cached(path_str: str, fingerprint: str) -> dict[str, Any]:
+    _ = fingerprint
+    sources_path = Path(path_str)
+    if not sources_path.exists():
+        return {}
+    try:
+        with open(sources_path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        logger.warning("Échec de lecture du registre SIG %s : %s", sources_path, exc)
+        return {"_load_error": str(exc)}
+
+
 def load_geo_sources(base_dir: str | None = None) -> dict[str, Any]:
     """Charge le registre de provenance des sources géographiques (sources.json)."""
     root = Path(base_dir) if base_dir else BASE_DIR
     sources_path = root / "data" / "geographic" / "sources.json"
-    if not sources_path.exists():
-        return {}
-    try:
-        with open(sources_path, "r", encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:
-        return {}
+    return _load_geo_sources_cached(str(sources_path.resolve()), _path_fingerprint(sources_path))
 
 
 def get_layer_availability(base_dir: str | None = None) -> pd.DataFrame:

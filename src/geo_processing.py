@@ -246,17 +246,62 @@ def filter_csv_for_geo(
     return out
 
 
+# Dates officielles vérifiées de mise en service (YYYY-MM) pour filtrage mensuel strict (MI-021)
+VERIFIED_OPENING_YM: dict[str, tuple[int, int]] = {
+    "T1": (2012, 12),
+    "T2": (2019, 1),
+    "T3": (2024, 9),
+    "T4": (2024, 9),
+    "BW1": (2024, 3),
+    "BW2": (2024, 3),
+    "A31": (2025, 11),
+}
+
+
 def filter_infrastructure_by_year(
     gdf: gpd.GeoDataFrame,
     selected_year: int | None,
+    selected_month: int | None = None,
 ) -> gpd.GeoDataFrame:
-    """Masque toute ligne / infrastructure avant son année d'ouverture officielle vérifiée."""
+    """
+    Masque toute ligne / infrastructure avant sa date officielle vérifiée d'ouverture (MI-021).
+    Compare à la granularité (année, mois) lorsque `selected_month` est précisé :
+    ex. en janvier 2024, Busway (mars 2024) et T3/T4 (septembre 2024) sont masqués.
+    """
     if gdf is None or gdf.empty or selected_year is None:
         return gdf
-    if "opening_year" not in gdf.columns:
-        return gdf
-    oy = pd.to_numeric(gdf["opening_year"], errors="coerce")
-    return gdf[oy.isna() | (oy <= int(selected_year))].copy()
+    cutoff = (int(selected_year), int(selected_month) if selected_month is not None else 12)
+
+    keep_mask = pd.Series(True, index=gdf.index)
+    if "opening_year" in gdf.columns:
+        oy = pd.to_numeric(gdf["opening_year"], errors="coerce")
+        # Par défaut si seule l'année est connue : mois d'ouverture = 1
+        om = pd.Series(1, index=gdf.index, dtype=int)
+        # Affiner avec les dates vérifiées YYYY-MM par ligne/réseau si disponibles
+        # Pour une station multi-lignes (ex: "T1, T3"), conserver la date d'ouverture la plus précoce
+        for col_cand in ("line_code", "lines", "ref", "name_fr", "name"):
+            if col_cand in gdf.columns:
+                vals = gdf[col_cand].fillna("").astype(str).str.upper()
+                # Appliquer dans l'ordre décroissant de date afin qu'une station desservie par T1 ET T3 garde T1 (2012-12)
+                for code, (vy, vm) in sorted(VERIFIED_OPENING_YM.items(), key=lambda kv: kv[1], reverse=True):
+                    hit = vals.str.contains(rf"\b{code}\b", regex=True)
+                    oy = oy.where(~hit, float(vy))
+                    om = om.where(~hit, vm)
+        if "opening_date" in gdf.columns:
+            parsed_od = pd.to_datetime(gdf["opening_date"], errors="coerce")
+            has_od = parsed_od.notna()
+            oy = oy.where(~has_od, parsed_od.dt.year.astype(float))
+            om = om.where(~has_od, parsed_od.dt.month.fillna(1).astype(int))
+        # Si la géométrie appartient au réseau Busway, date d'ouverture vérifiée = 2024-03
+        for net_col in ("network", "mode", "segment"):
+            if net_col in gdf.columns:
+                is_bw = gdf[net_col].fillna("").astype(str).str.contains("busway", case=False)
+                oy = oy.where(~is_bw, 2024.0)
+                om = om.where(~is_bw, 3)
+
+        valid_oy = oy.notna()
+        keep_mask = (~valid_oy) | (oy < cutoff[0]) | ((oy == cutoff[0]) & (om <= cutoff[1]))
+    return gdf.loc[keep_mask].copy()
 
 
 def _summarize_reliability(series_status: pd.Series) -> tuple[str, float]:
@@ -285,14 +330,13 @@ def compute_province_indicator_table(
     selected_year: int | None = None,
     selected_month: int | None = None,
     selected_statuses: list[str] | None = None,
+    allow_year_fallback: bool = True,
 ) -> tuple[gpd.GeoDataFrame, pd.DataFrame, dict[str, Any]]:
     """
     Joint un indicateur provincial du CSV aux 9 polygones de provinces.geojson.
-
-    Retourne :
-      - provinces_joined : GeoDataFrame (9 provinces avec value, obs_count, reliability_status, etc.)
-      - ranking_df : DataFrame trié des territoires ayant une valeur valide
-      - meta : métadonnées de couverture, année effective utilisée et avertissements
+      - Préserve les zéros réels de sécurité routière (MI-019)
+      - Respecte la date/le mois exact sans substituer une année future (MI-020)
+      - Prend la dernière observation chronologique pour les stocks (MI-020).
     """
     spec = GEO_INDICATORS[indicator_key]
     base_gdf = provinces_gdf.copy()
@@ -315,8 +359,13 @@ def compute_province_indicator_table(
     else:
         enriched["_val"] = pd.to_numeric(enriched.get(spec.column), errors="coerce")
 
-    # Exclure les zéros pré-ouverture sur les indicateurs où 0 = non opérationnel
-    enriched = enriched[enriched["_val"].notna() & (enriched["_val"] > 0)].copy()
+    # MI-019 : ne conserver le filtre > 0 que pour les stocks/services où 0 signifie non opérationnel,
+    # jamais pour la sécurité routière (0 décès/mois est une observation réelle valide !)
+    safety_keys = {"accidents", "deces", "blesses", "blesses_graves"}
+    if indicator_key in safety_keys:
+        enriched = enriched[enriched["_val"].notna() & (enriched["_val"] >= 0)].copy()
+    else:
+        enriched = enriched[enriched["_val"].notna() & (enriched["_val"] > 0)].copy()
 
     if selected_statuses:
         col_st = "Statut_Label" if "Statut_Label" in enriched.columns else "Statut_Donnee"
@@ -367,26 +416,45 @@ def compute_province_indicator_table(
         sub_y = prov_work[prov_work["Annee"] == int(selected_year)]
         if not sub_y.empty:
             prov_work = sub_y
-        elif available_years:
-            # Bascule transparente vers la dernière année disponible <= selected_year (ou la plus proche)
+        elif allow_year_fallback and available_years:
+            # MI-020 : bascule autorisée uniquement vers le passé vérifié (<= selected_year), jamais vers le futur
             le_years = [y for y in available_years if y <= int(selected_year)]
-            used_year = max(le_years) if le_years else min(available_years)
-            prov_work = prov_work[prov_work["Annee"] == used_year]
-            fallback_note = (
-                f"Indicateur « {spec.label} » non renseigné en {selected_year} : "
-                f"affichage de la dernière année vérifiée disponible ({used_year})."
-            )
+            if le_years:
+                used_year = max(le_years)
+                prov_work = prov_work[prov_work["Annee"] == used_year]
+                fallback_note = (
+                    f"Indicateur « {spec.label} » non renseigné en {selected_year} : "
+                    f"affichage de la dernière année antérieure vérifiée ({used_year})."
+                )
+            else:
+                prov_work = prov_work.iloc[0:0]
+                used_year = None
+                fallback_note = (
+                    f"Indicateur « {spec.label} » absent en {selected_year} "
+                    f"(première année disponible : {min(available_years)} — aucune substitution future)."
+                )
+        else:
+            prov_work = prov_work.iloc[0:0]
+            used_year = None
+            if available_years:
+                fallback_note = (
+                    f"Indicateur « {spec.label} » non renseigné en {selected_year} "
+                    f"(années disponibles : {min(available_years)}–{max(available_years)})."
+                )
 
     if selected_month is not None and not prov_work.empty:
-        sub_m = prov_work[prov_work["Mois"] == int(selected_month)]
-        if not sub_m.empty:
-            prov_work = sub_m
+        # MI-020 : respecter strictement le mois demandé sans revenir silencieusement à l'année complète
+        prov_work = prov_work[prov_work["Mois"] == int(selected_month)]
+        if prov_work.empty and fallback_note is None:
+            fallback_note = f"Aucune observation pour le mois {selected_month:02d}/{used_year or selected_year}."
 
     agg_rows = []
     if not prov_work.empty:
         st_col = "Statut_Label" if "Statut_Label" in prov_work.columns else "Statut_Donnee"
         for tid, g in prov_work.groupby("territory_id"):
-            val = float(g["_val"].mean())
+            g_sorted = g.sort_values("Date") if "Date" in g.columns else g
+            # MI-020 : pour les stocks (population, parc auto, linéaire routier), utiliser la fin de période
+            val = float(g_sorted["_val"].iloc[-1]) if spec.is_stock else float(g_sorted["_val"].mean())
             dom_status, real_pct = _summarize_reliability(g[st_col])
             sources = ", ".join(sorted(g["Source_Reference"].dropna().astype(str).unique().tolist()))
             agg_rows.append(

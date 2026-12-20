@@ -11,11 +11,9 @@ Intègre :
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import html
-from typing import Callable
 
-import folium
-import geopandas as gpd
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
@@ -142,6 +140,62 @@ def _default_indicator_for_mode(viz_mode: str) -> str:
     return "population"
 
 
+@st.cache_data(show_spinner=False, max_entries=16)
+def _cached_spatial_tab_summary(spatial_year: int, spatial_month: int | None, _df_len: int) -> tuple[pd.DataFrame, dict, pd.DataFrame, dict]:
+    """Met en cache les calculs spatiaux UTM 29N et les 3 rayons tampons (400/500/800 m) par (année, mois) (MI-063)."""
+    layers = load_all_layers()
+    provinces_gdf = layers.get("provinces")
+    mapping_df = load_territory_mapping()
+    from ui.data_context import load_mobility_dataset
+
+    full_df = load_mobility_dataset()
+    pop_gdf, _, pop_meta = compute_province_indicator_table(
+        full_df,
+        provinces_gdf,
+        indicator_key="population",
+        mapping_df=mapping_df,
+        selected_year=spatial_year,
+        selected_month=spatial_month,
+        allow_year_fallback=True,
+    )
+    layers_for_sp = {
+        k: filter_infrastructure_by_year(layers.get(k), spatial_year, selected_month=spatial_month)
+        for k in (
+            "tramway_routes",
+            "tramway_stations",
+            "busway_routes",
+            "busway_stations",
+            "railway_routes",
+            "railway_stations",
+            "highways",
+            "major_roads",
+        )
+    }
+    analytics_df, spatial_sum = compute_spatial_analytics(
+        provinces_gdf,
+        layers_for_sp,
+        pop_joined_gdf=pop_gdf,
+        selected_year=spatial_year,
+    )
+    buf_rows = []
+    for rad in (400, 500, 800):
+        _, bm = compute_accessibility_buffers(
+            [layers_for_sp["tramway_stations"], layers_for_sp["busway_stations"], layers_for_sp["railway_stations"]],
+            radius_m=rad,
+            provinces_gdf=provinces_gdf,
+        )
+        buf_rows.append(
+            {
+                "Rayon euclidien (vol d'oiseau)": f"{rad} m",
+                "Points d'arrêt OSM inclus": bm["station_count"],
+                "Surface couverte région (km²)": bm["covered_area_km2"],
+                "Part surface Préfecture de Casablanca (%)": bm["casablanca_area_share_pct"],
+                "Projection métrique": bm["crs_used"],
+            }
+        )
+    return analytics_df, spatial_sum, pd.DataFrame(buf_rows), pop_meta
+
+
 def render_section_09_territorial(
     full_df: pd.DataFrame,
     filtered_df: pd.DataFrame,
@@ -168,7 +222,6 @@ def render_section_09_territorial(
     mapping_df = load_territory_mapping()
     sources_registry = load_geo_sources()
     provinces_gdf = layers_raw.get("provinces")
-    region_gdf = layers_raw.get("region")
     muni_gdf = layers_raw.get("municipalities")
 
     has_geo = provinces_gdf is not None and not provinces_gdf.empty
@@ -357,30 +410,37 @@ def render_section_09_territorial(
                     key="geo_filter_statuses",
                 )
 
-                # Couches activables indépendamment
+                # Couches activables indépendamment (MI-073 : une seule source d'initialisation via session_state)
                 mode_changed = st.session_state.get("geo_prev_viz_mode") != viz_mode
                 defaults_for_mode = _default_layers_for_mode(viz_mode)
+                for lk, lv in defaults_for_mode.items():
+                    skey = f"geo_layer_{lk}"
+                    if mode_changed or skey not in st.session_state:
+                        st.session_state[skey] = lv
                 if mode_changed:
-                    for lk, lv in defaults_for_mode.items():
-                        st.session_state[f"geo_layer_{lk}"] = lv
                     st.session_state["geo_prev_viz_mode"] = viz_mode
 
                 with st.expander("Couches géographiques & options", expanded=False):
                     active_layers = {
-                        "region": st.checkbox("Limite régionale MA-06", value=defaults_for_mode["region"], key="geo_layer_region"),
-                        "provinces": st.checkbox("Provinces & Préfectures", value=defaults_for_mode["provinces"], key="geo_layer_provinces"),
-                        "municipalities": st.checkbox("Communes / Municipalités", value=defaults_for_mode["municipalities"], key="geo_layer_municipalities"),
-                        "tramway_routes": st.checkbox("Tramway T1–T4 (tracés)", value=defaults_for_mode["tramway_routes"], key="geo_layer_tramway_routes"),
-                        "tramway_stations": st.checkbox("Stations Tramway", value=defaults_for_mode["tramway_stations"], key="geo_layer_tramway_stations"),
-                        "busway_routes": st.checkbox("Busway BW1–BW2 (tracés)", value=defaults_for_mode["busway_routes"], key="geo_layer_busway_routes"),
-                        "busway_stations": st.checkbox("Stations Busway", value=defaults_for_mode["busway_stations"], key="geo_layer_busway_stations"),
-                        "railway_routes": st.checkbox("Voies ferrées ONCF", value=defaults_for_mode["railway_routes"], key="geo_layer_railway_routes"),
-                        "railway_stations": st.checkbox("Gares ferroviaires ONCF", value=defaults_for_mode["railway_stations"], key="geo_layer_railway_stations"),
-                        "highways": st.checkbox("Autoroutes ADM (A3, A31…)", value=defaults_for_mode["highways"], key="geo_layer_highways"),
-                        "highway_nodes": st.checkbox("Échangeurs & péages", value=defaults_for_mode["highway_nodes"], key="geo_layer_highway_nodes"),
-                        "major_roads": st.checkbox("Routes nationales & rég.", value=defaults_for_mode["major_roads"], key="geo_layer_major_roads"),
-                        "buffers": st.checkbox("Zones tampons accessibilité", value=defaults_for_mode["buffers"], key="geo_layer_buffers"),
+                        "region": st.checkbox("Limite régionale MA-06", key="geo_layer_region"),
+                        "provinces": st.checkbox("Provinces & Préfectures", key="geo_layer_provinces"),
+                        "municipalities": st.checkbox("Communes / Municipalités", key="geo_layer_municipalities"),
+                        "tramway_routes": st.checkbox("Tramway T1–T4 (tracés)", key="geo_layer_tramway_routes"),
+                        "tramway_stations": st.checkbox("Stations Tramway (OSM)", key="geo_layer_tramway_stations"),
+                        "busway_routes": st.checkbox("Busway BW1–BW2 (tracés)", key="geo_layer_busway_routes"),
+                        "busway_stations": st.checkbox("Stations Busway (OSM)", key="geo_layer_busway_stations"),
+                        "railway_routes": st.checkbox("Voies ferrées ONCF", key="geo_layer_railway_routes"),
+                        "railway_stations": st.checkbox("Gares ferroviaires ONCF", key="geo_layer_railway_stations"),
+                        "highways": st.checkbox("Autoroutes ADM (A3, A31…)", key="geo_layer_highways"),
+                        "highway_nodes": st.checkbox("Échangeurs & péages", key="geo_layer_highway_nodes"),
+                        "major_roads": st.checkbox("Routes nationales & rég.", key="geo_layer_major_roads"),
+                        "buffers": st.checkbox("Zones tampons accessibilité", key="geo_layer_buffers"),
                     }
+                    allow_fallback = st.checkbox(
+                        "Autoriser la bascule vers la dernière année antérieure disponible",
+                        value=True,
+                        key="geo_allow_fallback",
+                    )
                     buffer_radius = st.radio(
                         "Rayon tampon (vol d'oiseau)",
                         options=[400, 500, 800],
@@ -395,13 +455,13 @@ def render_section_09_territorial(
                         key="geo_use_clustering",
                     )
 
-                # Bouton de réinitialisation de la vue
-                if st.button("🔄 Réinitialiser la vue", key="geo_reset_view", use_container_width=True):
+                # Bouton de réinitialisation de la vue (MI-073 : pas de use_container_width déprécié)
+                if st.button("Réinitialiser la vue", key="geo_reset_view", width="stretch"):
                     st.session_state["geo_center"] = list(DEFAULT_CENTER)
                     st.session_state["geo_zoom"] = DEFAULT_ZOOM
                     st.session_state["geo_force_reset"] = True
 
-            # Filtrage temporel strict des couches transport (aucune ligne affichée avant son ouverture officielle)
+            # Filtrage temporel strict des couches transport à la granularité YYYY-MM (MI-021)
             layers_for_year = dict(layers_raw)
             for tkey in (
                 "tramway_routes",
@@ -413,7 +473,11 @@ def render_section_09_territorial(
                 "highways",
                 "highway_nodes",
             ):
-                layers_for_year[tkey] = filter_infrastructure_by_year(layers_raw.get(tkey), geo_year)
+                layers_for_year[tkey] = filter_infrastructure_by_year(
+                    layers_raw.get(tkey),
+                    geo_year,
+                    selected_month=geo_month,
+                )
 
             # Jointure CSV <-> Provinces pour l'indicateur sélectionné
             prov_joined_gdf, ranking_df, ind_meta = compute_province_indicator_table(
@@ -424,6 +488,7 @@ def render_section_09_territorial(
                 selected_year=geo_year,
                 selected_month=geo_month,
                 selected_statuses=geo_statuses or None,
+                allow_year_fallback=allow_fallback,
             )
 
             # Calcul métriques réseaux/corridors (sans double comptage TCSP / National)
@@ -630,58 +695,36 @@ def render_section_09_territorial(
         if not has_geo:
             st.info("Analyse spatiale indisponible sans couches géographiques locales.")
         else:
-            st.markdown("#### Densité des infrastructures, population par station et accessibilité (UTM 29N — EPSG:32629)")
+            st.markdown("#### Densité des infrastructures, population par point d'arrêt et accessibilité (UTM 29N — EPSG:32629)")
             spatial_year = int(st.session_state.get("geo_filter_year", default_geo_year))
-            pop_gdf, _, pop_meta = compute_province_indicator_table(
-                full_df,
-                provinces_gdf,
-                indicator_key="population",
-                mapping_df=mapping_df,
-                selected_year=spatial_year,
-            )
-            analytics_df, spatial_sum = compute_spatial_analytics(
-                provinces_gdf,
-                layers_raw,
-                pop_joined_gdf=pop_gdf,
-                selected_year=spatial_year,
+            spatial_month = st.session_state.get("geo_filter_month", None)
+            analytics_df, spatial_sum, buf_df, pop_meta = _cached_spatial_tab_summary(
+                spatial_year,
+                spatial_month,
+                len(full_df),
             )
 
             sc1, sc2, sc3, sc4 = st.columns(4)
-            sc1.metric("Stations Tramway OSM", _fmt_int(spatial_sum.get("total_tram_stations", 0)))
-            sc2.metric("Stations Busway OSM", _fmt_int(spatial_sum.get("total_busway_stations", 0)))
-            sc3.metric("Gares ONCF OSM", _fmt_int(spatial_sum.get("total_rail_stations", 0)))
+            sc1.metric("Points d'arrêt Tramway (OSM)", _fmt_int(spatial_sum.get("total_tram_stations", 0)))
+            sc2.metric("Points d'arrêt Busway (OSM)", _fmt_int(spatial_sum.get("total_busway_stations", 0)))
+            sc3.metric("Gares ONCF (OSM)", _fmt_int(spatial_sum.get("total_rail_stations", 0)))
             sc4.metric("Linéaire structurant OSM", f"{spatial_sum.get('total_mapped_km', 0.0):.1f} km")
+
+            st.caption(
+                "Distinction MI-023 : les décomptes OSM recensent les points d'arrêt/quais cartographiés "
+                "(ex. 78 points OSM Busway incluant quais par sens contre 42 stations opérateur dans le CSV)."
+            )
 
             st.markdown(
                 f"**Tableau d'analyse spatiale territoriale (année {spatial_year} · "
-                f"population RGPH {pop_meta.get('used_year', '—')})**"
+                f"population RGPH fin de période {pop_meta.get('used_year', '—')})**"
             )
             display_analytics = analytics_df.drop(columns=["territory_id"], errors="ignore")
             render_dataframe(styled_table(display_analytics))
 
-            # Comparaison des buffers 400 m / 500 m / 800 m
+            # Comparaison des buffers 400 m / 500 m / 800 m (mis en cache, MI-063)
             st.markdown("#### Couverture des zones tampons d'accessibilité (approximation à vol d'oiseau)")
-            layers_y = {
-                k: filter_infrastructure_by_year(layers_raw.get(k), spatial_year)
-                for k in ("tramway_stations", "busway_stations", "railway_stations")
-            }
-            buf_rows = []
-            for rad in (400, 500, 800):
-                _, bm = compute_accessibility_buffers(
-                    [layers_y["tramway_stations"], layers_y["busway_stations"], layers_y["railway_stations"]],
-                    radius_m=rad,
-                    provinces_gdf=provinces_gdf,
-                )
-                buf_rows.append(
-                    {
-                        "Rayon euclidien (vol d'oiseau)": f"{rad} m",
-                        "Stations incluses": bm["station_count"],
-                        "Surface couverte région (km²)": bm["covered_area_km2"],
-                        "Part surface Préfecture de Casablanca (%)": bm["casablanca_area_share_pct"],
-                        "Projection métrique": bm["crs_used"],
-                    }
-                )
-            render_dataframe(styled_table(pd.DataFrame(buf_rows)))
+            render_dataframe(styled_table(buf_df))
             st.caption(
                 "Note méthodologique obligatoire : les zones tampons (400 m, 500 m, 800 m) représentent des distances "
                 "euclidiennes à vol d'oiseau calculées en UTM Zone 29N (EPSG:32629), et non des isochrones sur réseau piéton réel. "

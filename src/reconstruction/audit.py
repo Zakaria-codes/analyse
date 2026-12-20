@@ -25,7 +25,6 @@ from src.reconstruction.indicator_registry import (
 from src.reconstruction.provenance import (
     ORIGINAL_CSV_SHA256,
     compute_file_sha256,
-    infer_indicator_level_provenance,
 )
 
 

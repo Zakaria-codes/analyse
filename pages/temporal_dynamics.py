@@ -137,10 +137,19 @@ def render_page() -> None:
                 title="Évolution mensuelle des flux journaliers estimés",
             )
             render_plotly(apply_plotly_theme(fig, 460))
+            tcsp_flux = data[data["Segment"] == "TCSP_Casa_Combine"]
+            if not tcsp_flux.empty:
+                tcsp_span = (
+                    f"{int(tcsp_flux['Annee'].min())}"
+                    if tcsp_flux["Annee"].min() == tcsp_flux["Annee"].max()
+                    else f"{int(tcsp_flux['Annee'].min())}–{int(tcsp_flux['Annee'].max())}"
+                )
+                tcsp_note = f" « TCSP Combiné » couvre les flux positifs mesurés sur {tcsp_span} ({len(tcsp_flux)} mois)."
+            else:
+                tcsp_note = ""
             st.caption(
                 "Note : les réseaux collectifs expriment des voyageurs/jour, tandis que les axes routiers "
-                "(Autoroutes A3–A31, Postes permanents) expriment des véhicules/jour (TMJA). "
-                "« TCSP Combiné » agrège Tramway + Busway sur 2024–2025."
+                "(Autoroutes A3–A31, Postes permanents) expriment des véhicules/jour (TMJA)." + tcsp_note
             )
 
     with tab_mois:

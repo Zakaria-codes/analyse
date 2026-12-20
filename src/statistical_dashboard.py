@@ -73,7 +73,6 @@ from src.statistical_insights import (
 )
 from src.statistical_reliability import (
     compare_reliability_modes_sensitivity,
-    compute_reliability_profile,
     moving_block_bootstrap_ci,
 )
 from src.statistical_validation import (
@@ -102,7 +101,6 @@ from src.statistical_visualization import (
 from src.time_series_analysis import (
     compute_acf_pacf,
     compute_decomposition,
-    compute_rolling_correlation,
     compute_stationarity_tests,
     compute_time_series_metrics,
     detect_structural_breaks,
@@ -118,7 +116,7 @@ def _render_plot(fig: go.Figure) -> None:
     if _PLOT_HAS_WIDTH:
         st.plotly_chart(fig, width="stretch", config=PLOTLY_CONFIG)
     else:
-        _render_plot(fig)
+        st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
 
 
 def _render_df(frame: pd.DataFrame, hide_index: bool = True) -> None:
@@ -144,7 +142,7 @@ def _cached_audit(df: pd.DataFrame) -> dict[str, Any]:
     return run_full_statistical_audit(df[raw_cols])
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=8)
 def _cached_insights(
     df: pd.DataFrame,
     reliability_mode: str,
@@ -508,12 +506,14 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     is_reconstructed=meta_pair.get("is_heavily_reconstructed", True),
                 )
                 raw_r, det_r = cmp["raw"], cmp["detrended"]
-                part_r = compute_partial_correlation(panel_pair, kx, ky, control_cols=["_time_idx"], method="spearman" if corr_method == "spearman" else "pearson", alpha=alpha)
+                part_r = compute_partial_correlation(panel_pair, kx, ky, control_cols=["_time_idx"], method=corr_method, alpha=alpha)
+                for pw in part_r.get("warnings", []):
+                    st.caption(f"Note corrélation partielle : {pw}")
 
                 cc1, cc2, cc3, cc4 = st.columns(4)
                 cc1.metric(f"r brut ({corr_method.capitalize()})", _fmt_num(raw_r["r"], 3), help=f"n = {raw_r['n']}")
-                cc2.metric("r différencié (Δ1)", _fmt_num(det_r["r"], 3), help="Corrélation sur variations premières (détrendée)")
-                cc3.metric("r partiel (contrôle temps)", _fmt_num(part_r.get("r"), 3), help="Corrélation après contrôle de la tendance temporelle")
+                cc2.metric("r différencié (Δ1)", _fmt_num(det_r["r"], 3), help="Corrélation sur variations premières par territoire (MI-031)")
+                cc3.metric(f"r partiel ({part_r.get('method', corr_method)})", _fmt_num(part_r.get("r"), 3), help="Corrélation après contrôle de la tendance temporelle")
                 cc4.metric("n aligné / Part off.", f"{raw_r['n']} / {meta_pair['official_pct_mean']:.0f} %")
 
                 if cmp["spurious_trend_risk"]:
@@ -536,7 +536,14 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     )
                     _render_plot(fig_sc)
                 with sc2:
-                    lag_df = compute_lagged_cross_correlation(panel_pair[kx], panel_pair[ky], max_lag=12, use_diff=True)
+                    lag_df = compute_lagged_cross_correlation(
+                        panel_pair[kx],
+                        panel_pair[ky],
+                        max_lag=12,
+                        use_diff=True,
+                        dates=panel_pair["_date"] if "_date" in panel_pair.columns else None,
+                        territories=panel_pair["territory_id"] if "territory_id" in panel_pair.columns else None,
+                    )
                     if not lag_df.empty:
                         fig_lag = plot_lag_correlation_bars(lag_df, sx.label_fr, sy.label_fr)
                         _render_plot(fig_lag)
@@ -736,14 +743,17 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     else:
                         st.info(dec["message"])
 
-                # ACF / PACF & Stationnarité ADF/KPSS
-                acf_res = compute_acf_pacf(edf["value"], max_lags=24 if freq == "MS" else 8)
+                # ACF / PACF & Stationnarité ADF/KPSS sur bloc contigu (MI-073, MI-077)
+                indexed_val = edf.set_index("date")["value"] if "date" in edf.columns else edf["value"]
+                acf_res = compute_acf_pacf(indexed_val, max_lags=24 if freq == "MS" else 8)
                 if acf_res["success"]:
-                    st.plotly_chart(plot_acf_pacf_chart(acf_res["table"], spec.label_fr), use_container_width=True, config=PLOTLY_CONFIG)
+                    _render_plot(plot_acf_pacf_chart(acf_res["table"], spec.label_fr))
+                    if acf_res.get("gap_info", {}).get("had_gaps"):
+                        st.caption(acf_res["message"])
                 else:
                     st.info(acf_res["message"])
 
-                stat_res = compute_stationarity_tests(edf["value"], alpha=alpha)
+                stat_res = compute_stationarity_tests(indexed_val, alpha=alpha)
                 if stat_res["success"]:
                     st.markdown("#### Tests de stationnarité (ADF & KPSS)")
                     st_tbl = pd.DataFrame(

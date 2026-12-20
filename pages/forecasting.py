@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -55,6 +54,7 @@ def _cached_pipeline(
     reliability_mode: str,
     horizon: int,
     allow_non_negative: bool,
+    include_ml_models: bool = False,
 ) -> dict[str, Any]:
     prepared = prepare_forecast_series(
         df,
@@ -66,9 +66,13 @@ def _cached_pipeline(
     )
     if not prepared.is_eligible:
         return {"success": False, "prepared": prepared, "message": prepared.ineligibility_reason}
+    selected_m = None
+    if not include_ml_models:
+        selected_m = [m for m in prepared.eligible_models if m not in ("random_forest", "xgboost")]
     return run_full_forecasting_pipeline(
         prepared,
         horizon=horizon,
+        selected_models=selected_m,
         allow_non_negative=allow_non_negative,
     )
 
@@ -159,6 +163,11 @@ def render_page() -> None:
                 index=2,
                 key="fc_horizon_val",
             )
+        include_ml = st.checkbox(
+            "Inclure les modèles Machine Learning récursifs (Random Forest & GBDT — calcul plus long)",
+            value=False,
+            key="fc_include_ml",
+        )
         st.form_submit_button("Lancer / Actualiser les prévisions", type="primary")
 
     target_spec = catalog_by_id[target_id]
@@ -173,6 +182,7 @@ def render_page() -> None:
             reliability_mode=rel_mode,
             horizon=int(horizon),
             allow_non_negative=bool(target_spec["allow_non_negative"]),
+            include_ml_models=bool(include_ml),
         )
 
     prepared = pipe["prepared"]
@@ -367,10 +377,21 @@ def render_page() -> None:
         )
         proj_2030 = pipe["projection_2030_df"]
         if prepared.projection_2030_justified and not proj_2030.empty:
+            from src.indicator_registry import get_indicator_spec
+
+            _sp_2030 = get_indicator_spec(prepared.indicator_key)
+            if _sp_2030.stock_or_flow == "flux" and _sp_2030.valid_aggregation == "mean":
+                ann_unit_lbl = f"{_sp_2030.unit} (TMJA pondéré calendaire)"
+            elif _sp_2030.stock_or_flow == "flux" and _sp_2030.valid_aggregation == "sum":
+                ann_unit_lbl = _sp_2030.unit.replace("/mois", "/an")
+            elif _sp_2030.stock_or_flow == "stock":
+                ann_unit_lbl = f"{_sp_2030.unit} (stock fin d'année)"
+            else:
+                ann_unit_lbl = f"{_sp_2030.unit} (moyenne annuelle)"
             fig_2030 = plot_annual_2030_bars(
                 proj_2030,
                 title=f"Trajectoire annuelle jusqu'en 2030 ({pipe['best_model_label']}) — {prepared.indicator_label}",
-                unit=f"{prepared.unit} ({'cumul annuel' if prepared.stock_or_flow == 'flux' else ('stock fin d’année' if prepared.stock_or_flow == 'stock' else 'moyenne annuelle')})",
+                unit=ann_unit_lbl,
             )
             render_plotly(fig_2030, key=f"fc_plot_2030_{target_id}_{freq}_{rel_mode}")
             render_dataframe(styled_table(proj_2030))
@@ -389,7 +410,7 @@ def render_page() -> None:
     with tab_comp:
         section_header(
             "Benchmark multi-modèles (Validation, Backtesting & Test final intact)",
-            "Tous les modèles sont comparés aux références simples (Naïf, Naïf saisonnier, Moyenne mobile). MASE < 1,0 indique un gain par rapport au Naïf.",
+            "Tous les modèles sont comparés sur les mêmes dates de Test via `Ratio MAE vs Naïf (Test)` (< 1 = bat la persistance hors échantillon) et via MASE (rapporté à l'erreur saisonnière d'entraînement).",
         )
         fig_mase = plot_model_comparison_mase(comp_df, best_model_key=best_key)
         render_plotly(fig_mase, key=f"fc_plot_mase_{target_id}_{freq}_{rel_mode}")
@@ -491,8 +512,10 @@ def render_page() -> None:
                 "Audit de fuite temporelle liée à la reconstruction (Vintage-Aware)",
                 f"Régime d'évaluation : {vintage_audit.get('evaluation_regime', '—')} · "
                 f"Coupures backtesting alignées sur fin d'année civile (décembre) : "
-                f"{'Oui' if vintage_audit.get('year_end_aligned_backtest') else 'Non (relevés mensuels directs)'}.",
-                warning=bool(vintage_audit.get("reconstructed_pct", 0.0) >= 50.0),
+                f"{vintage_audit.get('alignment_label_fr', 'Non précisé')}. "
+                "Les intervalles 80 % / 95 % sont des bandes heuristiques pré-test (σ₁ · h^γ) : "
+                "pour un horizon supérieur à la fenêtre de test validée, ils servent uniquement de repère indicatif.",
+                warning=bool(vintage_audit.get("reconstructed_pct", 0.0) >= 50.0 or int(horizon) > int(split_meta["n_test"])),
             )
 
         # Contrôle empirique de couverture d'intervalle sur Test
@@ -571,18 +594,27 @@ def render_page() -> None:
         )
 
         mase_te = t_met["mase"]
-        if mase_te is not None and mase_te < 1.0:
+        best_row_cmp = comp_df[comp_df["model_key"] == best_key]
+        mae_ratio = (
+            float(best_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0])
+            if (not best_row_cmp.empty and "Ratio MAE vs Naïf (Test)" in best_row_cmp.columns and pd.notna(best_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0]))
+            else None
+        )
+        beats_naive_test = mae_ratio is not None and mae_ratio < 1.0
+        if beats_naive_test:
             perf_body = (
-                f"Sur le jeu de test final intact ({split_meta['test_start']} → {split_meta['test_end']}), le modèle atteint "
-                f"MASE = {mase_te:.3f} (< 1,0) et sMAPE = {format_number(t_met['smape'], 1)} % : il apporte un gain prédictif "
-                "mesurable par rapport à la référence naïve."
+                f"Sur le jeu de test final intact ({split_meta['test_start']} → {split_meta['test_end']}, n={split_meta['n_test']}), "
+                f"le modèle bat directement la persistance naïve sur les mêmes dates (Ratio MAE Test vs Naïf = {mae_ratio:.3f}, "
+                f"MASE = {format_number(mase_te, 3)}, sMAPE = {format_number(t_met['smape'], 1)} %)."
             )
             perf_tone = "teal"
         else:
+            ratio_txt = f"Ratio MAE Test vs Naïf = {mae_ratio:.3f} (≥ 1,0)" if mae_ratio is not None else "comparaison naïve indisponible"
             perf_body = (
-                f"Sur le jeu de test final intact ({split_meta['test_start']} → {split_meta['test_end']}), "
-                f"MASE = {format_number(mase_te, 3)} et sMAPE = {format_number(t_met['smape'], 1)} % : la série présente des "
-                "chocs ou ruptures récents limitant la précision hors échantillon au-delà des modèles de référence."
+                f"Sur le jeu de test final intact ({split_meta['test_start']} → {split_meta['test_end']}, n={split_meta['n_test']}), "
+                f"le modèle n'améliore pas la persistance naïve sur les dates de test ({ratio_txt} ; "
+                f"MASE = {format_number(mase_te, 3)}, sMAPE = {format_number(t_met['smape'], 1)} %) : "
+                "interpréter la projection avec prudence."
             )
             perf_tone = "amber"
         insight_card(

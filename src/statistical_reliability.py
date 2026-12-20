@@ -53,11 +53,12 @@ def compute_reliability_profile(
         }
 
     n = int(len(subset_df))
-    statuses = subset_df["Statut_Donnee"].fillna("Non renseigné").astype(str).str.strip()
+    status_col = "_cell_status" if "_cell_status" in subset_df.columns else "Statut_Donnee"
+    statuses = subset_df[status_col].fillna("Non renseigné").astype(str).str.strip()
     official_n = int(statuses.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).sum())
     mixed_n = int((statuses == "Mixte_Reelle_Estimee").sum())
     interp_n = int((statuses == "Interpolee").sum())
-    est_n = int((statuses == "Estimee_Modele").sum())
+    est_n = int(statuses.isin(["Estimee_Modele", "Estimee_Dans_Ligne_Officielle"]).sum())
 
     official_pct = round(official_n / n * 100.0, 1)
     mixed_pct = round(mixed_n / n * 100.0, 1)
@@ -141,11 +142,65 @@ def moving_block_bootstrap_ci(
     n_boot: int = 500,
     confidence: float = 0.95,
     seed: int = 42,
+    dates: pd.Series | np.ndarray | None = None,
+    groups: pd.Series | np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
-    Calcule un intervalle de confiance par Moving Block Bootstrap (adapté aux séries temporelles autocorrélées).
+    Calcule un intervalle de confiance par Moving Block Bootstrap (MI-079) :
+      - Sur une série univariée : rééchantillonnage par blocs temporels contigus.
+      - Sur un panel multi-territoires (dates + groups) : rééchantillonnage par blocs de DATES
+        entières (clusters transversaux complets) afin de ne jamais mélanger des territoires
+        adjacents ni franchir artificiellement des lacunes.
     """
-    arr = np.asarray(pd.to_numeric(pd.Series(values), errors="coerce").dropna(), dtype=float)
+    val_s = pd.to_numeric(pd.Series(values), errors="coerce").replace([np.inf, -np.inf], np.nan)
+    if dates is not None and groups is not None:
+        panel = pd.DataFrame(
+            {
+                "v": val_s.to_numpy(dtype=float),
+                "d": pd.to_datetime(dates, errors="coerce").to_numpy(),
+                "g": pd.Series(groups).astype(str).to_numpy(),
+            }
+        ).dropna(subset=["v", "d"])
+        n = int(len(panel))
+        uniq_dates = np.sort(panel["d"].unique())
+        if len(uniq_dates) >= 6 and panel["g"].nunique() > 1:
+            n_t = len(uniq_dates)
+            date_buckets = [panel.loc[panel["d"] == dt, "v"].to_numpy(dtype=float) for dt in uniq_dates]
+            b_len = block_length if block_length is not None else max(2, min(12, int(round(n_t ** (1.0 / 3.0)))))
+            b_len = min(b_len, n_t)
+            n_blocks_avail = n_t - b_len + 1
+            n_blocks_draw = int(np.ceil(n_t / b_len))
+            rng = np.random.default_rng(seed)
+            boot_stats = np.empty(n_boot, dtype=float)
+            for i in range(n_boot):
+                starts = rng.integers(0, n_blocks_avail, size=n_blocks_draw)
+                drawn_dates: list[np.ndarray] = []
+                count_d = 0
+                for s in starts:
+                    for off in range(b_len):
+                        if count_d >= n_t:
+                            break
+                        drawn_dates.append(date_buckets[s + off])
+                        count_d += 1
+                sample = np.concatenate(drawn_dates)
+                boot_stats[i] = float(statistic_fn(sample))
+            alpha = 1.0 - confidence
+            return {
+                "valid": True,
+                "estimate": float(statistic_fn(panel["v"].to_numpy(dtype=float))),
+                "ci_low": float(np.quantile(boot_stats, alpha / 2.0)),
+                "ci_high": float(np.quantile(boot_stats, 1.0 - alpha / 2.0)),
+                "block_length": int(b_len),
+                "n_boot": int(n_boot),
+                "confidence": float(confidence),
+                "resampling_mode": "date_cluster_block",
+                "note": (
+                    f"Block bootstrap par clusters de dates ({b_len} périodes, {n_t} dates × {panel['g'].nunique()} territoires, "
+                    f"{n_boot} rééchantillonnages) préservant la dépendance temporelle et transversale."
+                ),
+            }
+
+    arr = np.asarray(val_s.dropna(), dtype=float)
     n = len(arr)
     if n < 6:
         return {
@@ -181,6 +236,7 @@ def moving_block_bootstrap_ci(
         "block_length": int(b_len),
         "n_boot": int(n_boot),
         "confidence": float(confidence),
+        "resampling_mode": "univariate_block",
         "note": (
             f"Block bootstrap mobile (taille de bloc = {b_len} mois, {n_boot} rééchantillonnages) "
             "tenant compte de la dépendance temporelle locale ; ne mesure pas l'incertitude des données synthétiques."

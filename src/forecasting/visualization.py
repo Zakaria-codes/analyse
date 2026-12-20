@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -39,7 +38,8 @@ def plot_forecast_trajectory(
 
     val_end_dt = pd.Timestamp(split_meta["val_end"] + "-01")
     hist_tv = hist_df[hist_df["date"] <= val_end_dt]
-    hist_te = hist_df[hist_df["date"] >= val_end_dt]
+    # MI-053 : dissocier strictement la dernière date de Validation de la première date de Test (>)
+    hist_te = hist_df[hist_df["date"] > val_end_dt]
 
     # 1. Historique Train + Validation
     fig.add_trace(
@@ -49,21 +49,34 @@ def plot_forecast_trajectory(
             mode="lines",
             name="Historique (Train & Validation)",
             line=dict(color=COLORS["navy"], width=2.2),
-            hovertemplate=f"%{{x|%Y-%m}}<br>Observé : %{{y:,.1f}} {unit}<extra></extra>",
+            hovertemplate=f"%{{x|%Y-%m}}<br>Historique : %{{y:,.1f}} {unit}<extra></extra>",
         )
     )
 
-    # 2. Historique Test intact
+    # Connecteur visuel discret sans info-bulle entre la fin de Validation et le début du Test
+    if not hist_tv.empty and not hist_te.empty:
+        fig.add_trace(
+            go.Scatter(
+                x=[hist_tv["date"].iloc[-1], hist_te["date"].iloc[0]],
+                y=[hist_tv["value"].iloc[-1], hist_te["value"].iloc[0]],
+                mode="lines",
+                showlegend=False,
+                hoverinfo="skip",
+                line=dict(color=COLORS["steel"], width=1.6, dash="dot"),
+            )
+        )
+
+    # 2. Historique Test intact (dates strictement post-validation)
     if not hist_te.empty:
         fig.add_trace(
             go.Scatter(
                 x=hist_te["date"],
                 y=hist_te["value"],
                 mode="lines+markers",
-                name="Observé (Test final intact)",
+                name="Série retenue (Test final intact)",
                 line=dict(color=COLORS["steel"], width=2.2),
                 marker=dict(size=5),
-                hovertemplate=f"%{{x|%Y-%m}}<br>Test réel : %{{y:,.1f}} {unit}<extra></extra>",
+                hovertemplate=f"%{{x|%Y-%m}}<br>Test (observé/reconstruit) : %{{y:,.1f}} {unit}<extra></extra>",
             )
         )
 

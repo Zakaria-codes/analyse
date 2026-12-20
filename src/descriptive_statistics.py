@@ -56,6 +56,8 @@ def compute_descriptive_summary(
     confidence_level: float = 0.95,
     is_time_series: bool = False,
     total_expected: int | None = None,
+    dates: pd.Series | np.ndarray | None = None,
+    groups: pd.Series | np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
     Calcule un profil statistique descriptif complet pour une série numérique.
@@ -170,7 +172,7 @@ def compute_descriptive_summary(
         ci_high = float(mean_val + t_crit * se)
         ci_method = f"IC Student {int(confidence_level * 100)} % (suppose indépendance)"
 
-    # Block bootstrap si série temporelle suffisamment longue
+    # Block bootstrap si série temporelle suffisamment longue (MI-079 : par clusters de dates en multi-territoires)
     bb_low, bb_high = None, None
     if is_time_series and n_valid >= 12 and not is_const:
         bb = moving_block_bootstrap_ci(
@@ -179,11 +181,13 @@ def compute_descriptive_summary(
             block_length=max(3, min(6, n_valid // 4)),
             n_boot=400,
             confidence=confidence_level,
+            dates=dates,
+            groups=groups,
         )
         bb_low = bb.get("ci_low") if bb.get("valid") else None
         bb_high = bb.get("ci_high") if bb.get("valid") else None
         if bb_low is not None:
-            ci_method = f"IC Student + Block Bootstrap {int(confidence_level * 100)} % (autocorrélation prise en compte)"
+            ci_method = f"IC Student + Block Bootstrap {int(confidence_level * 100)} % ({bb.get('resampling_mode', 'block')})"
 
     base.update(
         {
@@ -248,9 +252,26 @@ def compute_indicator_descriptive_profile(
     reliability = compute_reliability_profile(clean_df)
     is_ts = clean_df["_date"].nunique() >= 12 if not clean_df.empty else False
 
-    # Calcul de la moyenne pondérée par Population_Totale si disponible et pertinent pour les taux
+    # MI-039 : calculer la couverture calendaire attendue (entités × mois calendaires de la plage observée)
+    total_expected_grid: int | None = None
+    if not clean_df.empty and "_date" in clean_df.columns and clean_df["_date"].notna().any():
+        expected_sum = 0
+        for (_, _), grp_e in clean_df.groupby(["Segment", "Zone"], sort=False):
+            d_min, d_max = grp_e["_date"].min(), grp_e["_date"].max()
+            if pd.notna(d_min) and pd.notna(d_max):
+                n_cal_months = (d_max.year - d_min.year) * 12 + (d_max.month - d_min.month) + 1
+                if months:
+                    grid_m = pd.date_range(d_min, d_max, freq="MS")
+                    n_cal_months = int(grid_m.month.isin(months).sum())
+                expected_sum += max(len(grp_e), n_cal_months)
+        if expected_sum > 0:
+            total_expected_grid = int(expected_sum)
+
+    # MI-040 : restreindre la pondération par Population_Totale aux seuls taux démographiques/macro compatibles
+    # (jamais sur saturation_rate, travel_time ou average_fare qui nécessiteraient des poids de capacité/trafic)
+    pop_weight_allowed_keys = {"urbanization_rate", "unemployment_rate", "activity_rate"}
     weights = None
-    if spec.stock_or_flow == "taux" and "Population_Totale" in clean_df.columns:
+    if indicator_key in pop_weight_allowed_keys and "Population_Totale" in clean_df.columns:
         w = pd.to_numeric(clean_df["Population_Totale"], errors="coerce")
         if w.notna().sum() >= 2 and (w.dropna() > 0).all():
             weights = w
@@ -262,6 +283,9 @@ def compute_indicator_descriptive_profile(
         unit=spec.unit,
         confidence_level=confidence_level,
         is_time_series=is_ts,
+        total_expected=total_expected_grid,
+        dates=clean_df["_date"] if not clean_df.empty and "_date" in clean_df.columns else None,
+        groups=clean_df["territory_id"] if not clean_df.empty and "territory_id" in clean_df.columns else None,
     )
     return {
         "indicator_key": indicator_key,

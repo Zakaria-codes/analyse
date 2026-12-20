@@ -12,7 +12,6 @@ Réutilise `src.indicator_registry` et ajoute :
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from src.indicator_registry import (
     COMPOSITE_SEGMENTS,

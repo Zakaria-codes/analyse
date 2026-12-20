@@ -9,14 +9,12 @@ import streamlit as st
 from ui.chart_theme import (
     apply_plotly_theme,
     compute_transport_comparison,
-    format_number,
     render_dataframe,
     render_plotly,
     safe_pct_change,
     styled_table,
 )
 from ui.components import (
-    callout_box,
     insight_card,
     kpi_row,
     methodological_note,
@@ -45,38 +43,71 @@ def render_page() -> None:
         return
     df_full, filtered_df = ctx
 
-    # ── 1. KPIs exécutifs (5 cartes uniformes, contextualisées) ──────────────
+    # ── 1. KPIs exécutifs (5 cartes uniformes, contextualisées — MI-009, MI-015) ──
     total_obs = len(filtered_df)
     n_segments = int(filtered_df["Segment"].nunique())
-    n_transport = int(filtered_df[filtered_df["Segment"].isin(TRANSPORT_SEGMENTS)]["Segment"].nunique())
+    regional_transport_df = filtered_df[
+        filtered_df["Segment"].isin(TRANSPORT_SEGMENTS)
+        & (~filtered_df["Est_Benchmark_National"])
+        & (filtered_df["Segment"] != "TCSP_Casa_Combine")
+    ]
+    n_transport_reg = int(regional_transport_df["Segment"].nunique())
+    n_transport_all = int(filtered_df[filtered_df["Segment"].isin(TRANSPORT_SEGMENTS)]["Segment"].nunique())
     n_zones = int(filtered_df["Zone"].nunique())
+    has_national = bool(filtered_df["Est_Benchmark_National"].any())
     sel_min_y = int(filtered_df["Annee"].min())
     sel_max_y = int(filtered_df["Annee"].max())
     n_years = int(filtered_df["Annee"].nunique())
 
     st_raw = filtered_df["Statut_Donnee"].fillna("").astype(str).str.strip()
-    direct_n = int(st_raw.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).sum())
+    labelled_direct_n = int((st_raw == "Reelle_Officielle").sum())
+    derived_real_n = int((st_raw == "Calculee_Donnees_Reelles").sum())
     mixed_n = int((st_raw == "Mixte_Reelle_Estimee").sum())
-    anchored_pct = (direct_n + mixed_n) / total_obs * 100.0 if total_obs else 0.0
-    direct_pct = direct_n / total_obs * 100.0 if total_obs else 0.0
+    pre_service_zeros_n = int(
+        (
+            (st_raw == "Reelle_Officielle")
+            & (filtered_df["Segment"].isin({"Tramway_Casa", "Busway_Casa", "TCSP_Casa_Combine"}))
+            & (pd.to_numeric(filtered_df["Voyageurs_Mois"], errors="coerce").fillna(-1) == 0)
+        ).sum()
+    )
+    direct_labelled_pct = labelled_direct_n / total_obs * 100.0 if total_obs else 0.0
+    derived_pct = derived_real_n / total_obs * 100.0 if total_obs else 0.0
+    anchored_pct = (labelled_direct_n + derived_real_n + mixed_n) / total_obs * 100.0 if total_obs else 0.0
 
-    # Dernier niveau de l'indice Base 100 sur Tramway (ou réseau principal) pour variation valide
+    # MI-015 : contrôler l'exposition mensuelle avant d'afficher "voy./an" ou une variation annuelle
     tram_df = filtered_df[(filtered_df["Segment"] == "Tramway_Casa") & (filtered_df["Voyageurs_Mois"] > 0)].sort_values("Date")
-    tram_annual = tram_df.groupby("Annee")["Voyageurs_Mois"].sum() if not tram_df.empty else pd.Series(dtype=float)
     tram_delta_str = None
     tram_delta_tone = "neu"
     tram_val_str = "—"
+    tram_unit = ""
     tram_period = "Hors filtre"
-    if len(tram_annual) >= 1:
-        last_y = int(tram_annual.index[-1])
-        tram_val_str = f"{tram_annual.iloc[-1] / 1e6:.1f} M"
-        tram_period = f"Année {last_y}"
-        if len(tram_annual) >= 2:
-            pct = safe_pct_change(float(tram_annual.iloc[-2]), float(tram_annual.iloc[-1]))
-            if pct is not None:
-                tram_delta_str = f"{pct:+.1f} % vs {int(tram_annual.index[-2])}"
-                tram_delta_tone = "pos" if pct > 0 else ("neg" if pct < 0 else "neu")
+    if not tram_df.empty:
+        tram_by_yr = tram_df.groupby("Annee").agg(
+            total=("Voyageurs_Mois", "sum"),
+            n_months=("Mois", "nunique"),
+        ).sort_index()
+        last_y = int(tram_by_yr.index[-1])
+        last_total = float(tram_by_yr.loc[last_y, "total"])
+        last_m = int(tram_by_yr.loc[last_y, "n_months"])
+        tram_val_str = f"{last_total / 1e6:.2f} M" if last_total < 1e7 else f"{last_total / 1e6:.1f} M"
+        tram_unit = "voy./an" if last_m == 12 else f"voy. ({last_m} mois)"
+        tram_period = f"Année {last_y} (12 mois)" if last_m == 12 else f"{last_y} (partiel : {last_m}/12 mois)"
+        if len(tram_by_yr) >= 2:
+            prev_y = int(tram_by_yr.index[-2])
+            # Comparer uniquement sur mois identiques (matched periods)
+            m_last = set(tram_df.loc[tram_df["Annee"] == last_y, "Mois"].dropna().astype(int))
+            m_prev = set(tram_df.loc[tram_df["Annee"] == prev_y, "Mois"].dropna().astype(int))
+            shared_m = m_last & m_prev
+            if shared_m:
+                v_last = float(tram_df.loc[(tram_df["Annee"] == last_y) & (tram_df["Mois"].isin(shared_m)), "Voyageurs_Mois"].sum())
+                v_prev = float(tram_df.loc[(tram_df["Annee"] == prev_y) & (tram_df["Mois"].isin(shared_m)), "Voyageurs_Mois"].sum())
+                pct = safe_pct_change(v_prev, v_last)
+                if pct is not None:
+                    scope_m = "" if len(shared_m) == 12 else f" ({len(shared_m)}m)"
+                    tram_delta_str = f"{pct:+.1f} % vs {prev_y}{scope_m}"
+                    tram_delta_tone = "pos" if pct > 0 else ("neg" if pct < 0 else "neu")
 
+    scope_geo_caption = "Région + benchmarks nationaux" if has_national else "Périmètre régional Casa–Settat"
     kpi_row(
         [
             {
@@ -88,33 +119,33 @@ def render_page() -> None:
                 "tone": "teal",
             },
             {
-                "label": "Réseaux de transport",
-                "value": str(n_transport),
-                "unit": f"/ {n_segments} segments",
-                "period": "Urbain & interurbain",
-                "reliability": "Hors cumul mixte",
+                "label": "Réseaux régionaux distincts",
+                "value": str(n_transport_reg),
+                "unit": f"({n_transport_all} total)",
+                "period": "Hors TCSP combiné & national",
+                "reliability": f"{n_segments} segments actifs",
                 "tone": "default",
             },
             {
-                "label": "Couverture territoriale",
+                "label": "Libellés de zones actifs",
                 "value": str(n_zones),
-                "unit": "zones",
-                "period": "Région Casa–Settat",
-                "reliability": "9 provinces & corridors",
+                "unit": "libellés",
+                "period": scope_geo_caption,
+                "reliability": "9 provinces canoniques (SIG)",
                 "tone": "default",
             },
             {
                 "label": "Ancrage bilans & réel",
                 "value": f"{anchored_pct:.1f}",
                 "unit": "%",
-                "period": f"Direct : {direct_pct:.1f} %",
-                "reliability": f"Mixte : {mixed_n:,}".replace(",", " "),
+                "period": f"Étiqueté direct : {direct_labelled_pct:.2f} % ({labelled_direct_n}) · Dérivé : {derived_pct:.2f} % ({derived_real_n})",
+                "reliability": f"Mixte : {mixed_n:,} · Zéros pré-service : {pre_service_zeros_n}".replace(",", " "),
                 "tone": "success" if anchored_pct >= 50.0 else "amber",
             },
             {
                 "label": "Tramway Casablanca",
                 "value": tram_val_str,
-                "unit": "voy./an" if tram_val_str != "—" else "",
+                "unit": tram_unit,
                 "delta": tram_delta_str,
                 "delta_tone": tram_delta_tone,
                 "period": tram_period,
@@ -235,7 +266,8 @@ def render_page() -> None:
                 category="Tension capacitaire",
                 title=f"Saturation la plus élevée : {hi_s['Mode de transport']}",
                 body=(
-                    f"Saturation moyenne de {hi_s['Saturation moyenne (%)']:.1f} % ({hi_s['Période']}), "
+                    f"Saturation moyenne de {hi_s['Saturation moyenne (%)']:.1f} % ({hi_s['Période active']}, "
+                    f"{int(hi_s['Mois actifs'])} mois actifs), "
                     f"contre {lo_s['Saturation moyenne (%)']:.1f} % sur {lo_s['Mode de transport']}."
                 ),
                 tone="amber",

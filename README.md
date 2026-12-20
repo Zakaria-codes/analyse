@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-132F3E?logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Multipage%2014%20Pages-0F766E?logo=streamlit&logoColor=white)
-![Tests](https://img.shields.io/badge/Pytest-55%20Tests%20Passing-2E8B57?logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/Pytest-Suite%20Compl%C3%A8te-2E8B57?logo=pytest&logoColor=white)
 ![GIS](https://img.shields.io/badge/GIS-OpenStreetMap%20%7C%20WGS84%20%2F%20UTM%2029N-236B8E)
 ![CI](https://img.shields.io/badge/CI-GitHub%20Actions-1B4154?logo=githubactions&logoColor=white)
 
@@ -27,7 +27,7 @@ Première région économique et démographique du Maroc (9 préfectures et prov
 
 | Tableau de bord stratégique (Page 01) | Cartographie territoriale SIG (Page 02) | Prévisions & ML (Page 09) |
 | --- | --- | --- |
-| ![Tableau de bord](assets/images/page_01_dashboard.png) | ![Cartographie SIG](assets/images/page_02_gis_map.png) | ![Prévisions](assets/images/page_09_forecasting.png) |
+| ![Tableau de bord](assets/images/page01_dashboard_v110.png) | ![Cartographie SIG](assets/images/page_02_gis_map.png) | ![Prévisions](assets/images/page_09_forecasting.png) |
 
 ---
 
@@ -75,7 +75,7 @@ flowchart TD
 - **Interface & Visualisation** : Python 3.11/3.12, Streamlit (`st.navigation`, `st.Page`), Plotly, CSS Design System (`DM Sans`).
 - **Data Engineering & Statistiques** : Pandas, NumPy, SciPy, Statsmodels.
 - **SIG & Cartographie** : GeoPandas, Shapely, PyProj (WGS84 EPSG:4326 / UTM 29N EPSG:32629), Folium, Streamlit-Folium, Branca.
-- **Qualité, CI/CD & Déploiement** : Pytest (`55` tests), GitHub Actions Python natif (`.github/workflows/ci.yml`), déploiement direct sur **Streamlit Community Cloud**.
+- **Qualité, CI/CD & Déploiement** : Pytest (`tests/`), GitHub Actions Python natif (`.github/workflows/ci.yml`, LF-canonical SHA-256 via `.gitattributes`), déploiement direct sur **Streamlit Community Cloud** (sans Docker).
 
 ---
 

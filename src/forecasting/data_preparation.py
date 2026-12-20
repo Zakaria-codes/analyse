@@ -19,7 +19,6 @@ import numpy as np
 import pandas as pd
 
 from src.indicator_registry import (
-    INDICATOR_REGISTRY,
     extract_clean_indicator_frame,
     get_indicator_spec,
 )
@@ -229,10 +228,11 @@ def prepare_exogenous_predictors(
     frequency: str = "MS",
     reliability_mode: str = "all_observations",
     exclude_indicator: str | None = None,
+    as_of_cutoff: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     """
     Prépare des prédicteurs exogènes macroéconomiques/démographiques alignés strictement sur `target_dates`
-    à partir de leurs segments natifs uniquement (zéro duplication broadcast).
+    à partir de leurs segments natifs uniquement (MI-041 : zéro backfill depuis le futur, filtrage causal).
     """
     if target_dates.empty:
         return pd.DataFrame()
@@ -245,6 +245,7 @@ def prepare_exogenous_predictors(
     ]
     out = pd.DataFrame({"date": pd.to_datetime(target_dates)}).sort_values("date").reset_index(drop=True)
     min_d, max_d = out["date"].min(), out["date"].max()
+    screen_cutoff = pd.Timestamp(as_of_cutoff) if as_of_cutoff is not None else max_d
 
     for ind_key, seg, zone, col_name in exog_specs:
         if ind_key == exclude_indicator:
@@ -264,15 +265,31 @@ def prepare_exogenous_predictors(
         sdf = prep["series_df"][["date", "value"]].rename(columns={"value": col_name})
         sdf = sdf[(sdf["date"] >= min_d) & (sdf["date"] <= max_d)]
         merged = out[["date"]].merge(sdf, on="date", how="left")
-        coverage = float(merged[col_name].notna().mean()) if len(merged) else 0.0
-        # Retenir un prédicteur exogène uniquement s'il couvre au moins 75 % de la série cible et varie
-        if coverage >= 0.75 and merged[col_name].dropna().nunique() >= 4:
-            # Interpolation causale (forward-fill puis backfill uniquement sur les 1-2 premiers points)
-            filled = merged[col_name].ffill().bfill()
-            if not np.isclose(filled.std(ddof=1), 0.0):
+
+        # MI-041 : évaluer disponibilité et variance uniquement jusqu'à as_of_cutoff, sans aucun bfill du futur
+        screen_slice = merged.loc[merged["date"] <= screen_cutoff, col_name]
+        if screen_slice.empty or pd.isna(merged[col_name].iloc[0]):
+            # Ne jamais rétro-propager une valeur future vers une date antérieure non observée (ex. 2014 -> 2012)
+            continue
+        coverage = float(screen_slice.notna().mean())
+        if coverage >= 0.75 and screen_slice.dropna().nunique() >= 4:
+            # Remplissage strictement causal (forward-fill uniquement, zéro bfill)
+            filled = merged[col_name].ffill()
+            if filled.notna().all() and not np.isclose(filled.loc[merged["date"] <= screen_cutoff].std(ddof=1), 0.0):
                 out[col_name] = filled.to_numpy(dtype=float)
 
     return out
+
+
+def _unit_for_frequency(spec_unit: str, stock_or_flow: str, valid_aggregation: str, frequency: str) -> str:
+    """Adapte explicitement l'unité affichée à la fréquence (MI-076 : évite voyageurs/mois sur totaux annuels)."""
+    if frequency != "YS":
+        return spec_unit
+    if stock_or_flow == "flux" and valid_aggregation == "sum":
+        return spec_unit.replace("/mois", "/an")
+    if stock_or_flow == "flux" and valid_aggregation == "mean":
+        return f"{spec_unit} (TMJA annuel)"
+    return spec_unit
 
 
 def prepare_forecast_series(
@@ -289,6 +306,7 @@ def prepare_forecast_series(
     le backtesting et la prévision.
     """
     spec = get_indicator_spec(indicator_key)
+    eff_unit = _unit_for_frequency(spec.unit, spec.stock_or_flow, spec.valid_aggregation, frequency)
     clean = extract_clean_indicator_frame(
         df,
         indicator_key=indicator_key,
@@ -299,7 +317,13 @@ def prepare_forecast_series(
         zones=[zone] if zone else None,
     )
 
-    prep = prepare_regular_time_series(clean, indicator_key=indicator_key, frequency=frequency)
+    # MI-016 : exclure les années civiles incomplètes (< 12 mois) lors d'une prévision annuelle
+    prep = prepare_regular_time_series(
+        clean,
+        indicator_key=indicator_key,
+        frequency=frequency,
+        exclude_incomplete_years=(frequency == "YS"),
+    )
     reg_df = prep["series_df"].copy()
     n_raw = int(prep["n_observed"])
     rel = prep["reliability"]
@@ -310,7 +334,7 @@ def prepare_forecast_series(
         return PreparedForecastSeries(
             indicator_key=indicator_key,
             indicator_label=spec.label_fr,
-            unit=spec.unit,
+            unit=eff_unit,
             stock_or_flow=spec.stock_or_flow,
             segment=segment or "Tous natifs",
             zone=zone or "Agrégé",
@@ -332,6 +356,7 @@ def prepare_forecast_series(
     max_gap_raw = int((is_na_raw.groupby((~is_na_raw).cumsum()).cumsum()).max()) if is_na_raw.any() else 0
 
     work_df = reg_df.copy()
+    truncated = False
     if use_longest_contiguous and max_gap_raw > 2:
         work_df, truncated = _extract_latest_contiguous_block(reg_df, max_allowed_internal_gap=2)
         if truncated and not work_df.empty:
@@ -349,6 +374,18 @@ def prepare_forecast_series(
         warns.append(f"{n_micro_gaps} trou(s) ponctuel(s) (≤ 2 périodes) comblé(s) par report causal (forward-fill).")
     work_df = work_df.dropna(subset=["value"]).reset_index(drop=True)
 
+    # MI-042 : recalculer la fiabilité et l'audit saisonnier STRICTEMENT sur les dates retenues après troncature
+    if not work_df.empty and not clean.empty:
+        d_start_ret = work_df["date"].min()
+        d_end_ret = work_df["date"].max()
+        if frequency == "YS":
+            retained_clean = clean[clean["_date"].dt.year.between(d_start_ret.year, d_end_ret.year)].copy()
+        else:
+            retained_clean = clean[clean["_date"].between(d_start_ret, d_end_ret)].copy()
+        if not retained_clean.empty:
+            rel = compute_reliability_profile(retained_clean)
+            seas_audit = detect_reconstructed_seasonality(retained_clean)
+
     n_obs = int(len(work_df))
     vals = work_df["value"].to_numpy(dtype=float)
     n_uniq = int(pd.Series(vals).nunique())
@@ -360,8 +397,16 @@ def prepare_forecast_series(
     rec_pct = float(seas_audit.get("reconstructed_pct", 0.0))
     if rec_pct >= 50.0:
         warns.append(
-            f"Limitation majeure de fiabilité : {rec_pct:.1f} % des observations de cette série sont mixtes, "
+            f"Limitation majeure de fiabilité : {rec_pct:.1f} % des observations retenues sont mixtes, "
             "interpolées ou estimées (~93,1 % sur l'ensemble du dataset). Les prévisions héritent des hypothèses de reconstruction."
+        )
+
+    # MI-054 : alerter explicitement si la dernière observation est ancienne (< 2022)
+    last_year = int(work_df["date"].dt.year.max()) if not work_df.empty else 0
+    if last_year > 0 and last_year < 2022:
+        warns.append(
+            f"Origine historique ancienne (dernière observation en {last_year}) : les valeurs projetées constituent "
+            "un scénario historique post-clôture et non une prévision actuelle."
         )
 
     # Détection de ruptures structurelles
@@ -372,8 +417,8 @@ def prepare_forecast_series(
             "les erreurs historiques peuvent être amplifiées sur les périodes de choc (COVID-19, nouvelles lignes)."
         )
 
-    # Vérification d'éligibilité générale
-    min_needed = 12 if frequency == "MS" else 4
+    # Vérification d'éligibilité générale (MI-049 : exiger >= 6 points annuels pour un split 3-blocs valide)
+    min_needed = 12 if frequency == "MS" else 6
     is_eligible = True
     inelig_reason = ""
     if n_obs < min_needed:
@@ -383,22 +428,42 @@ def prepare_forecast_series(
         is_eligible = False
         inelig_reason = f"Variable constante ou en paliers ({n_uniq} valeurs uniques, CV = {cv * 100:.2f} %) : la prévision statistique est sans objet."
 
-    # Prédicteurs exogènes alignés
+    # Prédicteurs exogènes alignés avec screening causal jusqu'à la fin estimée de Train+Val (MI-041)
+    train_val_cutoff = work_df["date"].iloc[max(0, int(n_obs * 0.75) - 1)] if n_obs > 0 else None
     exog_df = (
-        prepare_exogenous_predictors(df, work_df["date"], frequency=frequency, reliability_mode=reliability_mode, exclude_indicator=indicator_key)
+        prepare_exogenous_predictors(
+            df,
+            work_df["date"],
+            frequency=frequency,
+            reliability_mode=reliability_mode,
+            exclude_indicator=indicator_key,
+            as_of_cutoff=train_val_cutoff,
+        )
         if is_eligible
         else pd.DataFrame()
     )
     has_exog = len([c for c in exog_df.columns if c != "date"]) >= 1
 
-    # Éligibilité modèle par modèle (interdit les modèles complexes sur séries courtes)
+    # Éligibilité modèle par modèle (MI-048, MI-054 : verrouiller ML sur fenêtre utile réelle & exclure seasonal_naive annuel)
     eligible_models: list[str] = []
     excluded_models: dict[str, str] = {}
     if is_eligible:
         for m_key, m_meta in MODEL_TIERS.items():
             req = m_meta["min_obs_m"] if frequency == "MS" else m_meta["min_obs_y"]
+            # MI-054 : en fréquence annuelle (season=1), Naïf saisonnier est identique à la persistance Naïve
+            if frequency == "YS" and m_key == "seasonal_naive":
+                excluded_models[m_key] = "Redondant avec le Naïf (persistance) en fréquence annuelle (saison = 1)."
+                continue
+            # MI-048 : en ML récursif, exiger suffisamment de lignes supervisées après warmup dans le bloc Train
+            if m_key in ("random_forest", "xgboost"):
+                req_ml = 48 if frequency == "MS" else 24
+                if n_obs < req_ml:
+                    excluded_models[m_key] = (
+                        f"Fenêtre d'entraînement supervisée insuffisante après décalages (n = {n_obs} < {req_ml} requis pour éviter le repli SES)."
+                    )
+                    continue
             if m_key == "sarimax" and not has_exog:
-                excluded_models[m_key] = "Aucun prédicteur exogène aligné avec couverture ≥ 75 % sur la période."
+                excluded_models[m_key] = "Aucun prédicteur exogène causal disponible sans backfill (couverture ≥ 75 %)."
             elif n_obs < req:
                 excluded_models[m_key] = (
                     "Non applicable en fréquence annuelle."
@@ -409,7 +474,6 @@ def prepare_forecast_series(
                 eligible_models.append(m_key)
 
     # Éligibilité des projections annuelles jusqu'en 2030
-    last_year = int(work_df["date"].dt.year.max()) if not work_df.empty else 0
     if not is_eligible:
         proj_2030_ok = False
         proj_2030_reason = inelig_reason
@@ -429,7 +493,7 @@ def prepare_forecast_series(
     return PreparedForecastSeries(
         indicator_key=indicator_key,
         indicator_label=spec.label_fr,
-        unit=spec.unit,
+        unit=eff_unit,
         stock_or_flow=spec.stock_or_flow,
         segment=segment or "Tous natifs",
         zone=zone or (str(clean["Zone"].iloc[0]) if not clean.empty and clean["Zone"].nunique() == 1 else "Agrégé"),

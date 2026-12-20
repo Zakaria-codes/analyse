@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import plotly.express as px
 import streamlit as st
 
@@ -36,6 +37,30 @@ def render_page() -> None:
         page_footer()
         return
 
+    # MI-017 : cadrer les cartes KPI sur un niveau géographique unique et non mélangé (jamais régional + provincial + national)
+    reg_imm = parc_df[(parc_df["Zone"] == "Casablanca-Settat") & parc_df["Immatriculations_Nouvelles"].notna()]
+    if not reg_imm.empty:
+        imm_kpi_val = format_number(float(reg_imm["Immatriculations_Nouvelles"].mean()), 0)
+        imm_kpi_period = f"Région Casa–Settat (n = {len(reg_imm)} mois)"
+    else:
+        non_nat_imm = parc_df[(~parc_df["Zone"].isin({"Morocco (National)", "Maroc (National)", "Casablanca-Settat", "Grand Casablanca"})) & parc_df["Immatriculations_Nouvelles"].notna()]
+        imm_kpi_val = format_number(positive_mean(non_nat_imm["Immatriculations_Nouvelles"]), 0)
+        imm_kpi_period = f"Moy./zone hors national (n = {len(non_nat_imm)})"
+
+    reg_secu = secu_df[(secu_df["Zone"] == "Casablanca-Settat") & secu_df["Nombre_Accidents"].notna()]
+    if not reg_secu.empty:
+        acc_kpi_val = format_number(float(reg_secu["Nombre_Accidents"].mean()), 1)
+        acc_kpi_period = f"Région Casa–Settat (n = {len(reg_secu)} mois)"
+    else:
+        gc_secu = secu_df[(secu_df["Zone"] == "Grand Casablanca") & secu_df["Nombre_Accidents"].notna()]
+        if not gc_secu.empty:
+            acc_kpi_val = format_number(float(gc_secu["Nombre_Accidents"].mean()), 1)
+            acc_kpi_period = f"Grand Casablanca (n = {len(gc_secu)} mois)"
+        else:
+            prov_secu = secu_df[(~secu_df["Zone"].isin({"Casablanca-Settat", "Grand Casablanca", "Casablanca - Médiouna - Nouaceur"})) & secu_df["Nombre_Accidents"].notna()]
+            acc_kpi_val = format_number(positive_mean(prov_secu["Nombre_Accidents"]), 1)
+            acc_kpi_period = f"Moy./province (n = {len(prov_secu)} obs.)"
+
     # KPIs de synthèse
     kpi_row(
         [
@@ -48,16 +73,16 @@ def render_page() -> None:
             },
             {
                 "label": "Immatriculations moy./mois",
-                "value": format_number(positive_mean(parc_df["Immatriculations_Nouvelles"]), 0),
+                "value": imm_kpi_val,
                 "unit": "véh./mois",
-                "period": "Moy. toutes zones filtrées",
+                "period": imm_kpi_period,
                 "tone": "default",
             },
             {
                 "label": "Accidents moy./mois",
-                "value": format_number(positive_mean(secu_df["Nombre_Accidents"]), 1),
+                "value": acc_kpi_val,
                 "unit": "accidents",
-                "period": "2007–2020 (si actif)",
+                "period": acc_kpi_period,
                 "tone": "amber",
             },
             {
@@ -188,17 +213,28 @@ def render_page() -> None:
             if s_view.empty:
                 st.info("Aucune donnée pour cet indicateur et ce périmètre sur la période filtrée.")
             else:
+                # MI-025 : réindexer chaque zone sur une grille mensuelle complète pour couper les courbes sur les lacunes (2018–2019)
+                reindexed_parts = []
+                for z_name, g_z in s_view.groupby("Zone", sort=True):
+                    g_clean = g_z.sort_values("Date").drop_duplicates("Date")
+                    full_grid = pd.date_range(g_clean["Date"].min(), g_clean["Date"].max(), freq="MS")
+                    g_full = pd.DataFrame({"Date": full_grid}).merge(g_clean[["Date", secu_col]], on="Date", how="left")
+                    g_full["Zone"] = z_name
+                    reindexed_parts.append(g_full)
+                s_plot = pd.concat(reindexed_parts, ignore_index=True)
+
                 sc1, sc2 = st.columns([1.25, 1.0], gap="medium")
                 with sc1:
                     fig = px.line(
-                        s_view,
+                        s_plot,
                         x="Date",
                         y=secu_col,
                         color="Zone",
                         labels={"Date": "Date", secu_col: f"{secu_label} / mois", "Zone": "Zone"},
                         title=f"Évolution mensuelle : {secu_label}",
                     )
-                    render_plotly(apply_plotly_theme(fig, 440))
+                    fig.update_traces(connectgaps=False)
+                    render_plotly(apply_plotly_theme(fig, 440, subtitle="Les ruptures de tracé reflètent les années absentes du jeu de données (ex. 2018–2019)"))
                 with sc2:
                     zone_tot = s_view.groupby("Zone", as_index=False)[secu_col].mean().sort_values(secu_col, ascending=False)
                     fig = px.bar(

@@ -48,26 +48,28 @@ def render_page() -> None:
         )
 
     section_header(
-        "Contributions du groupe & Documents complémentaires",
-        "Espace préservé pour centraliser les rapports, présentations et livrables des membres du projet.",
+        "Contributions du groupe & Documents complémentaires (optionnel)",
+        "Espace optionnel de consultation des livrables validés du projet et de dépôt temporaire en session.",
     )
 
-    with st.expander("Analyses complémentaires du groupe", expanded=False):
-        st.info(
-            "Espace réservé aux analyses complémentaires : graphiques, "
-            "résultats statistiques, modélisations économétriques et conclusions "
-            "transmis par les autres membres."
-        )
-
-    with st.expander("Sources complémentaires et dépôt de documents (session)", expanded=True):
+    with st.expander("Livrables validés du projet & analyses complémentaires", expanded=False):
         st.markdown(
             """
-            **Documents du projet :**
-            - Rapports et analyses des membres du groupe.
-            - Sources officielles et références statistiques (HCP, Casa Transports, ONCF, ADM, NARSA, MEE/DGR).
-            - Documentation technique et méthodologique (`reports/FINAL_AUDIT.md`, `docs/STATISTICAL_METHODOLOGY.md`, `docs/FORECASTING_METHODOLOGY.md`, `docs/GIS_METHODOLOGY.md`).
-            - Présentations et livrables académiques.
+            **Livrables scientifiques et techniques inclus dans le dépôt :**
+            - `KPI_DICTIONARY.md` & `KPI_VALIDATION.csv` : dictionnaire des KPI et validation indépendante.
+            - `SOURCE_REGISTER.csv` : registre transparent de vérification des 18 libellés sources + couches SIG OSM.
+            - `CORRECTION_TRACKER.csv` : suivi complet des 80 points d'audit et tests de régression.
+            - `docs/ACADEMIC_REPORT.md`, `docs/STATISTICAL_METHODOLOGY.md`, `docs/FORECASTING_METHODOLOGY.md`, `docs/GIS_METHODOLOGY.md`.
+            - `reports/RAPPORT_FACTUEL_TRAVAUX.md` : rapport factuel des travaux réalisés.
             """
+        )
+
+    with st.expander("Dépôt temporaire de documents complémentaires (session uniquement)", expanded=False):
+        max_files = 10
+        max_total_mb = 15.0
+        st.caption(
+            f"Quota de sécurité de session (MI-065) : maximum {max_files} fichiers et {max_total_mb:.0f} Mo au total. "
+            "Les fichiers ne sont ni persistés sur disque ni partagés entre utilisateurs."
         )
 
         uploaded_files = st.file_uploader(
@@ -78,20 +80,32 @@ def render_page() -> None:
         )
 
         if uploaded_files:
-            st.success(f"{len(uploaded_files)} document(s) importé(s).")
-            for idx, file in enumerate(uploaded_files):
-                st.write(f"Document : **{file.name}** ({len(file.getvalue()) / 1024:.1f} Ko)")
-                st.download_button(
-                    label=f"Télécharger {file.name}",
-                    data=file.getvalue(),
-                    file_name=file.name,
-                    key=f"download_p14_{idx}_{file.name}",
-                )
+            if len(uploaded_files) > max_files:
+                st.warning(f"Limite dépassée : seuls les {max_files} premiers documents sont retenus (reçus : {len(uploaded_files)}).")
+                uploaded_files = uploaded_files[:max_files]
 
-        st.caption(
-            "Les fichiers importés sont disponibles pendant la session en cours. "
-            "Pour les conserver durablement, un stockage externe ou serveur devra être configuré."
-        )
+            accepted_files = []
+            cum_bytes = 0
+            max_bytes = int(max_total_mb * 1024 * 1024)
+            for f_obj in uploaded_files:
+                f_bytes = len(f_obj.getvalue())
+                if cum_bytes + f_bytes > max_bytes:
+                    st.warning(f"Quota cumulé de {max_total_mb:.0f} Mo atteint : document ignoré ({f_obj.name}).")
+                    continue
+                cum_bytes += f_bytes
+                accepted_files.append((f_obj, f_bytes))
+
+            if accepted_files:
+                st.success(f"{len(accepted_files)} document(s) retenu(s) ({cum_bytes / 1024:.1f} Ko au total).")
+                for idx, (file, f_bytes) in enumerate(accepted_files):
+                    # Afficher le nom de fichier en texte brut échappé (jamais en Markdown non filtré)
+                    st.text(f"Document #{idx + 1} : {file.name} ({f_bytes / 1024:.1f} Ko)")
+                    st.download_button(
+                        label=f"Télécharger le document #{idx + 1}",
+                        data=file.getvalue(),
+                        file_name=file.name,
+                        key=f"download_p14_{idx}_{f_bytes}",
+                    )
 
     page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()))
 

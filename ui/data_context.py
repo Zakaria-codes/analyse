@@ -7,8 +7,11 @@ Préserve intégralement la logique de chargement, les nomenclatures et le fichi
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -124,7 +127,19 @@ INTERNAL_HELPER_COLS = {
     "Statut_Label",
     "Type_Observation_Label",
     "Est_Benchmark_National",
+    "Trimestre_Raw",
+    "Methode_Effective_Cellule",
 }
+
+REQUIRED_COLUMNS = (
+    "Date",
+    "Annee",
+    "Segment",
+    "Zone",
+    "Statut_Donnee",
+    "Voyageurs_Mois",
+    "Usagers_ou_Vehicules_Jour_Estime",
+)
 
 NUMERIC_COLUMNS = [
     "Annee",
@@ -184,22 +199,121 @@ OFFICIAL_SOURCES_RECORDS = [
 ]
 
 
-@st.cache_data(show_spinner=False)
-def load_mobility_dataset(file_path: str | None = None) -> pd.DataFrame:
-    """Charge et enrichit le dataset principal sans altérer aucune valeur observée."""
-    target = Path(file_path) if file_path else DATA_FILE
-    data = pd.read_csv(target, encoding="utf-8-sig", low_memory=False)
+def _file_content_fingerprint(path: Path) -> str:
+    """Calcule une empreinte rapide (taille + mtime_ns + SHA-256) pour invalider le cache dès modification (MI-058)."""
+    if not path.exists():
+        return "missing"
+    stat = path.stat()
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return f"{stat.st_size}:{stat.st_mtime_ns}:{h.hexdigest()[:16]}"
 
-    if "Date" in data.columns:
-        raw_dates = data["Date"].astype(str).str.strip()
-        parsed_ym = pd.to_datetime(raw_dates, format="%Y-%m", errors="coerce")
-        if parsed_ym.isna().any():
-            parsed_ym = parsed_ym.fillna(pd.to_datetime(raw_dates, errors="coerce"))
-        data["Date"] = parsed_ym
 
+def validate_mobility_dataframe(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """
+    Valide le contrat de schéma, l'unicité des clés composites (Date, Segment, Zone),
+    la validité des dates/identifiants et la finitude numérique (MI-056, MI-057).
+    """
+    missing_cols = [c for c in REQUIRED_COLUMNS if c not in data.columns]
+    if missing_cols:
+        raise ValueError(
+            f"Schéma CSV invalide : colonne(s) obligatoire(s) absente(s) : {', '.join(missing_cols)}."
+        )
+
+    report: dict[str, Any] = {
+        "raw_rows": int(len(data)),
+        "quarantined_invalid_date": 0,
+        "quarantined_null_key": 0,
+        "non_finite_numeric_cells": 0,
+        "overflow_numeric_cells": 0,
+        "duplicate_keys_detected": 0,
+        "warnings": [],
+    }
+
+    if data.empty:
+        report["warnings"].append("Le fichier CSV ne contient aucune ligne d'observation.")
+        return data, report
+
+    # Préserver la représentation brute du Trimestre (ex: T1–T4) pour export fidèle (MI-060)
+    if "Trimestre" in data.columns:
+        data["Trimestre_Raw"] = data["Trimestre"].copy()
+
+    # Dates strictement validées
+    raw_dates = data["Date"].astype(str).str.strip()
+    parsed_ym = pd.to_datetime(raw_dates, format="%Y-%m", errors="coerce")
+    if parsed_ym.isna().any():
+        parsed_ym = parsed_ym.fillna(pd.to_datetime(raw_dates, errors="coerce"))
+    invalid_date_mask = parsed_ym.isna()
+    report["quarantined_invalid_date"] = int(invalid_date_mask.sum())
+    data["Date"] = parsed_ym
+
+    # Identifiants clés non nuls
+    seg_raw = data["Segment"]
+    zone_raw = data["Zone"]
+    null_key_mask = (
+        seg_raw.isna()
+        | zone_raw.isna()
+        | (seg_raw.astype(str).str.strip() == "")
+        | (zone_raw.astype(str).str.strip() == "")
+        | (seg_raw.astype(str).str.strip().str.lower() == "nan")
+        | (zone_raw.astype(str).str.strip().str.lower() == "nan")
+    )
+    report["quarantined_null_key"] = int(null_key_mask.sum())
+
+    bad_rows = invalid_date_mask | null_key_mask
+    if bad_rows.any():
+        report["warnings"].append(
+            f"{int(bad_rows.sum())} ligne(s) malformée(s) écartée(s) en quarantaine "
+            f"(dates invalides={report['quarantined_invalid_date']}, clés nulles={report['quarantined_null_key']})."
+        )
+        data = data.loc[~bad_rows].copy()
+
+    data["Segment"] = data["Segment"].astype(str).str.strip()
+    data["Zone"] = data["Zone"].astype(str).str.strip()
+
+    # Unicité stricte de la clé composite (Date, Segment, Zone) (MI-056)
+    dup_mask = data.duplicated(subset=["Date", "Segment", "Zone"], keep=False)
+    if dup_mask.any():
+        n_dups = int(dup_mask.sum())
+        report["duplicate_keys_detected"] = n_dups
+        raise ValueError(
+            f"Clés composites (Date, Segment, Zone) dupliquées détectées ({n_dups} lignes en doublon) : "
+            "chargement bloqué pour empêcher tout double comptage silencieux."
+        )
+
+    # Conversion numérique contrôlée avec détection d'infinités et débordements (MI-057)
     for column in NUMERIC_COLUMNS:
         if column in data.columns:
-            data[column] = pd.to_numeric(data[column], errors="coerce")
+            num = pd.to_numeric(data[column], errors="coerce")
+            inf_mask = np.isinf(num.to_numpy(dtype=float, na_value=0.0))
+            if inf_mask.any():
+                report["non_finite_numeric_cells"] += int(inf_mask.sum())
+                num = num.replace([np.inf, -np.inf], np.nan)
+            # Garde contre les valeurs déraisonnables/overflow (> 1e15)
+            overflow_mask = num.abs() > 1e15
+            if overflow_mask.any():
+                report["overflow_numeric_cells"] += int(overflow_mask.sum())
+                num = num.mask(overflow_mask, np.nan)
+            data[column] = num
+
+    if report["non_finite_numeric_cells"] > 0 or report["overflow_numeric_cells"] > 0:
+        report["warnings"].append(
+            f"Valeurs numériques non finies ({report['non_finite_numeric_cells']}) ou hors bornes (>1e15 : "
+            f"{report['overflow_numeric_cells']}) neutralisées en NaN."
+        )
+
+    return data, report
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _load_mobility_dataset_cached(file_path_str: str, content_fingerprint: str) -> pd.DataFrame:
+    """Charge et enrichit le dataset principal sans altérer aucune valeur observée (clé liée au contenu)."""
+    _ = content_fingerprint
+    target = Path(file_path_str)
+    data = pd.read_csv(target, encoding="utf-8-sig", low_memory=False)
+    data, validation_report = validate_mobility_dataframe(data)
 
     if "Trimestre" in data.columns:
         trimestre_num = pd.to_numeric(data["Trimestre"], errors="coerce")
@@ -211,8 +325,6 @@ def load_mobility_dataset(file_path: str | None = None) -> pd.DataFrame:
     if "Trimestre" not in data.columns and "Date" in data.columns and data["Date"].notna().any():
         data["Trimestre"] = data["Date"].dt.quarter
 
-    data["Segment"] = data["Segment"].astype(str).str.strip()
-    data["Zone"] = data["Zone"].astype(str).str.strip()
     data["Mode"] = data["Segment"].map(MODE_NAMES).fillna(data["Segment"])
     data["Famille"] = data["Segment"].map(SEGMENT_FAMILIES).fillna("Autres séries")
 
@@ -253,7 +365,16 @@ def load_mobility_dataset(file_path: str | None = None) -> pd.DataFrame:
     data["Est_Benchmark_National"] = (
         data["Segment"].isin(NATIONAL_BENCHMARK_SEGMENTS) | data["Zone"].isin(NATIONAL_ZONES)
     )
+    data.attrs["validation_report"] = validation_report
+    data.attrs["content_fingerprint"] = content_fingerprint
     return data
+
+
+def load_mobility_dataset(file_path: str | None = None) -> pd.DataFrame:
+    """Charge le dataset principal avec invalidation automatique du cache dès modification du fichier (MI-058)."""
+    target = Path(file_path) if file_path else DATA_FILE
+    fp = _file_content_fingerprint(target)
+    return _load_mobility_dataset_cached(str(target.resolve()), fp)
 
 
 def get_official_sources_df() -> pd.DataFrame:
@@ -263,22 +384,69 @@ def get_official_sources_df() -> pd.DataFrame:
     )
 
 
-@st.cache_data(show_spinner=False, max_entries=4)
-def load_reconstruction_metadata() -> pd.DataFrame:
-    if not RECONSTRUCTION_METADATA_FILE.exists():
+@st.cache_data(show_spinner=False, max_entries=6)
+def _load_support_csv_cached(file_path_str: str, content_fingerprint: str) -> pd.DataFrame:
+    _ = content_fingerprint
+    p = Path(file_path_str)
+    if not p.exists():
         return pd.DataFrame()
-    return pd.read_csv(RECONSTRUCTION_METADATA_FILE, low_memory=False)
+    return pd.read_csv(p, low_memory=False)
 
 
-@st.cache_data(show_spinner=False, max_entries=4)
-def load_reconstruction_validation_results() -> pd.DataFrame:
-    if not RECONSTRUCTION_VALIDATION_FILE.exists():
+def load_reconstruction_metadata(file_path: str | Path | None = None) -> pd.DataFrame:
+    target = Path(file_path) if file_path else RECONSTRUCTION_METADATA_FILE
+    if not target.exists():
         return pd.DataFrame()
-    return pd.read_csv(RECONSTRUCTION_VALIDATION_FILE, low_memory=False)
+    return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
 
 
-@st.cache_data(show_spinner=False, max_entries=4)
-def load_reconstruction_change_log() -> pd.DataFrame:
-    if not RECONSTRUCTION_CHANGELOG_FILE.exists():
+def load_reconstruction_validation_results(file_path: str | Path | None = None) -> pd.DataFrame:
+    target = Path(file_path) if file_path else RECONSTRUCTION_VALIDATION_FILE
+    if not target.exists():
         return pd.DataFrame()
-    return pd.read_csv(RECONSTRUCTION_CHANGELOG_FILE, low_memory=False)
+    return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
+
+
+def load_reconstruction_change_log(file_path: str | Path | None = None) -> pd.DataFrame:
+    target = Path(file_path) if file_path else RECONSTRUCTION_CHANGELOG_FILE
+    if not target.exists():
+        return pd.DataFrame()
+    return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
+
+
+def attach_effective_reconstruction_methods(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Joint la méthode effective de reconstruction au niveau (Date, Segment, Zone) depuis
+    `reconstruction_metadata.csv` sans écraser `Methode_Estimation` d'origine (MI-011).
+    """
+    out = df.copy()
+    meta = load_reconstruction_metadata()
+    if meta.empty or not {"Date", "Segment", "Zone", "Indicator", "Reconstruction_Method"}.issubset(meta.columns):
+        out["Methode_Effective_Cellule"] = out.get("Methode_Estimation", "Non renseignée")
+        return out
+
+    key_df = meta[["Date", "Segment", "Zone", "Indicator", "Reconstruction_Method"]].dropna(subset=["Reconstruction_Method"]).copy()
+    key_df["Date_Str"] = key_df["Date"].astype(str).str.slice(0, 7)
+    key_df["Entry"] = key_df["Indicator"].astype(str) + ": " + key_df["Reconstruction_Method"].astype(str)
+    grouped = (
+        key_df.groupby(["Date_Str", "Segment", "Zone"], sort=False)["Entry"]
+        .apply(lambda s: " | ".join(dict.fromkeys(s.tolist())))
+        .reset_index()
+        .rename(columns={"Entry": "_meta_effective"})
+    )
+
+    if pd.api.types.is_datetime64_any_dtype(out["Date"]):
+        out["_date_str"] = out["Date"].dt.strftime("%Y-%m")
+    else:
+        out["_date_str"] = out["Date"].astype(str).str.slice(0, 7)
+
+    merged = out.merge(
+        grouped,
+        left_on=["_date_str", "Segment", "Zone"],
+        right_on=["Date_Str", "Segment", "Zone"],
+        how="left",
+    )
+    merged["Methode_Effective_Cellule"] = merged["_meta_effective"].fillna(
+        merged.get("Methode_Estimation", "Non renseignée")
+    )
+    return merged.drop(columns=["_date_str", "Date_Str", "_meta_effective"], errors="ignore")

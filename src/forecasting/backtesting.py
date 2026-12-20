@@ -29,28 +29,37 @@ from src.forecasting.uncertainty import (
 
 def chronological_train_val_test_split(n: int, frequency: str = "MS") -> tuple[int, int]:
     """
-    Retourne `(train_end, val_end)` définissant 3 blocs strictement chronologiques :
-      - Train : `[0 : train_end]`
-      - Validation : `[train_end : val_end]` (tuning & sélection de modèle)
-      - Test final intact : `[val_end : n]`
+    Retourne `(train_end, val_end)` définissant 3 blocs strictement chronologiques non vides (MI-049) :
+      - Train : `[0 : train_end]` (taille >= 2)
+      - Validation : `[train_end : val_end]` (taille >= 1)
+      - Test final intact : `[val_end : n]` (taille >= 1)
     """
+    if n < 4:
+        raise ValueError(f"Série trop courte pour un split Train/Validation/Test (n={n} < 4).")
     if frequency == "YS":
         test_len = max(1, min(3, n // 4))
         val_len = max(1, min(3, n // 4))
-    else:
-        if n >= 60:
-            test_len = 12
-            val_len = 12
-        elif n >= 36:
-            test_len = 6
-            val_len = 6
-        else:
-            test_len = max(3, n // 5)
-            val_len = max(3, n // 5)
+        val_end = min(n - 1, max(3, n - test_len))
+        train_end = max(2, val_end - val_len)
+        if train_end >= val_end:
+            train_end = val_end - 1
+        return int(train_end), int(val_end)
 
-    val_end = max(6, n - test_len)
-    train_end = max(4, val_end - val_len)
-    return train_end, val_end
+    if n >= 60:
+        test_len = 12
+        val_len = 12
+    elif n >= 36:
+        test_len = 6
+        val_len = 6
+    else:
+        test_len = max(2, n // 5)
+        val_len = max(2, n // 5)
+
+    val_end = min(n - 1, max(4, n - test_len))
+    train_end = max(2, val_end - val_len)
+    if train_end >= val_end:
+        train_end = val_end - 1
+    return int(train_end), int(val_end)
 
 
 def tune_model_on_validation(
@@ -302,19 +311,89 @@ def build_annual_2030_projection(
     combined = pd.concat([hist_part, fut_df], ignore_index=True)
     combined["Annee"] = combined["date"].dt.year
 
-    # Agrégation annuelle stricte selon la nature stock vs flux vs taux
-    agg_fn = "sum" if prepared.stock_or_flow == "flux" else ("last" if prepared.stock_or_flow == "stock" else "mean")
+    # Agrégation annuelle stricte selon la nature : flux additif vs débit journalier (MI-003) vs stock (MI-004)
+    from src.indicator_registry import get_indicator_spec
+
+    spec = get_indicator_spec(prepared.indicator_key)
+    is_daily_rate = spec.stock_or_flow == "flux" and spec.valid_aggregation == "mean"
+    is_additive_flow = spec.stock_or_flow == "flux" and spec.valid_aggregation == "sum"
+    is_stock = spec.stock_or_flow == "stock" or spec.valid_aggregation == "last"
+
+    def _agg_series_col(g_df: pd.DataFrame, col: str) -> float:
+        g_sorted = g_df.sort_values("date")
+        vals = pd.to_numeric(g_sorted[col], errors="coerce")
+        if is_stock:
+            valid_vals = vals.dropna()
+            return float(valid_vals.iloc[-1]) if not valid_vals.empty else float("nan")
+        if is_daily_rate:
+            days = pd.to_datetime(g_sorted["date"]).dt.days_in_month.astype(float)
+            mask = vals.notna() & days.notna() & (days > 0)
+            if not mask.any():
+                return float("nan")
+            return float(np.sum(vals[mask] * days[mask]) / np.sum(days[mask]))
+        if is_additive_flow:
+            return float(vals.sum())
+        return float(vals.mean())
+
+    # MI-052 : simulations jointes corrélées (AR(1) rho=0.7 sur résidus mensuels) pour bornes annuelles
+    # lorsque des mois projetés sont agrégés en cumul ou moyenne pondérée annuelle
+    rng_annual = np.random.default_rng(2025)
+    n_sim = 500
+    fut_mask_all = combined["type"] == "Projection"
+    sim_paths = None
+    if prepared.frequency == "MS" and fut_mask_all.any() and (is_additive_flow or is_daily_rate):
+        n_fut = int(fut_mask_all.sum())
+        fut_slice = combined.loc[fut_mask_all].sort_values("date")
+        # Reconstituer les demi-largeurs 95% marginales par horizon
+        half_95 = np.maximum(
+            0.0,
+            (fut_slice["upper_95"].to_numpy(dtype=float) - fut_slice["lower_95"].to_numpy(dtype=float)) / 2.0,
+        )
+        sd_h = half_95 / 1.959963984540054
+        rho = 0.70
+        z = np.zeros((n_sim, n_fut), dtype=float)
+        eps = rng_annual.standard_normal((n_sim, n_fut))
+        for t in range(n_fut):
+            z[:, t] = eps[:, t] if t == 0 else (rho * z[:, t - 1] + np.sqrt(1.0 - rho ** 2) * eps[:, t])
+        pt = fut_slice["value"].to_numpy(dtype=float)
+        sim_fut = pt[None, :] + z * sd_h[None, :]
+        if allow_non_negative:
+            sim_fut = np.maximum(0.0, sim_fut)
+        sim_paths = pd.DataFrame(sim_fut.T, index=fut_slice.index)
+
     rows = []
-    for yr, g in combined.groupby("Annee"):
-        # Ne pas afficher une année historique incomplète en flux si < 12 mois (sauf année en cours combinée avec projection)
-        if prepared.frequency == "MS" and prepared.stock_or_flow == "flux" and len(g) < 12:
+    for yr, g in combined.sort_values("date").groupby("Annee", sort=True):
+        # Ne pas afficher une année historique incomplète en flux additif si < 12 mois
+        if prepared.frequency == "MS" and is_additive_flow and len(g) < 12:
             continue
         is_proj = "Projection" in g["type"].values
-        val = float(getattr(g["value"], agg_fn)())
-        lo80 = float(getattr(g["lower_80"], agg_fn)())
-        hi80 = float(getattr(g["upper_80"], agg_fn)())
-        lo95 = float(getattr(g["lower_95"], agg_fn)())
-        hi95 = float(getattr(g["upper_95"], agg_fn)())
+        val = _agg_series_col(g, "value")
+        if is_proj and sim_paths is not None and (g["type"] == "Projection").any():
+            days_g = pd.to_datetime(g["date"]).dt.days_in_month.to_numpy(dtype=float)
+            ann_sims = np.zeros(n_sim, dtype=float)
+            for idx_row, row_g in g.iterrows():
+                w_row = float(pd.Timestamp(row_g["date"]).days_in_month) if is_daily_rate else 1.0
+                if row_g["type"] == "Projection" and idx_row in sim_paths.index:
+                    ann_sims += sim_paths.loc[idx_row].to_numpy(dtype=float) * w_row
+                else:
+                    ann_sims += float(row_g["value"]) * w_row
+            if is_daily_rate and float(np.sum(days_g)) > 0:
+                ann_sims = ann_sims / float(np.sum(days_g))
+            lo80 = float(np.quantile(ann_sims, 0.10))
+            hi80 = float(np.quantile(ann_sims, 0.90))
+            lo95 = float(np.quantile(ann_sims, 0.025))
+            hi95 = float(np.quantile(ann_sims, 0.975))
+            interval_basis = "Simulation jointe corrélée (heuristique, ρ=0,70)"
+        elif is_proj:
+            lo80 = _agg_series_col(g, "lower_80")
+            hi80 = _agg_series_col(g, "upper_80")
+            lo95 = _agg_series_col(g, "lower_95")
+            hi95 = _agg_series_col(g, "upper_95")
+            interval_basis = "Fin de période / moyenne (heuristique)"
+        else:
+            lo80 = hi80 = lo95 = hi95 = val
+            interval_basis = "Historique (sans intervalle prédictif)"
+
         rows.append(
             {
                 "Année": int(yr),
@@ -324,6 +403,7 @@ def build_annual_2030_projection(
                 "IC 80 % haut": round(hi80, 2),
                 "IC 95 % bas": round(lo95, 2),
                 "IC 95 % haut": round(hi95, 2),
+                "Base intervalles": interval_basis,
             }
         )
     return pd.DataFrame(rows)
@@ -381,7 +461,7 @@ def run_full_forecasting_pipeline(
         )
         val_residuals = y_val - val_pred
 
-        # 2. Backtesting rolling-origin strictement sur Train + Validation (avant le jeu Test intact)
+        # 2. Backtesting rolling-origin strictement sur Train + Validation (pour calibration post-val / test)
         bt = run_rolling_origin_backtest(
             m_key,
             d_tv,
@@ -395,7 +475,8 @@ def run_full_forecasting_pipeline(
             align_to_year_end=align_year_end,
         )
 
-        # Couverture pré-test sur la fenêtre Validation (à partir des résidus Train / Backtest uniquement)
+        # MI-043 : Couverture pré-test sur la fenêtre Validation calibrée STRICTEMENT sur Train uniquement
+        # (zéro chevauchement avec y_val dans les résidus utilisés pour estimer sigma_val_check)
         tr_fit = fit_and_forecast(
             m_key,
             d_tr,
@@ -406,7 +487,19 @@ def run_full_forecasting_pipeline(
             hyperparams=best_hp,
             allow_non_negative=allow_non_negative,
         )
-        sigma_val_check = estimate_residual_scale(tr_fit.residuals_in_sample, bt["residuals"])
+        bt_train_only = run_rolling_origin_backtest(
+            m_key,
+            d_tr,
+            y_tr,
+            prepared.exog_df,
+            frequency=prepared.frequency,
+            n_splits=3,
+            horizon=min(4, max(1, len(y_val))),
+            hyperparams=best_hp,
+            allow_non_negative=allow_non_negative,
+            align_to_year_end=align_year_end,
+        )
+        sigma_val_check = estimate_residual_scale(tr_fit.residuals_in_sample, bt_train_only["residuals"])
         val_pis_check = compute_prediction_intervals(val_pred, sigma_val_check, model_key=m_key, allow_non_negative=allow_non_negative)
         val_picp_80 = compute_interval_coverage(y_val, val_pis_check["lower_80"], val_pis_check["upper_80"])
 
@@ -523,20 +616,53 @@ def run_full_forecasting_pipeline(
         )
 
     comparison_df = pd.DataFrame(comp_rows)
+
+    # MI-050 : calculer le ratio direct MAE sur les mêmes dates de Test vs persistance Naïve
+    # afin de ne jamais confondre MASE < 1 (dénominateur Train) avec une victoire hors échantillon
+    naive_te_mae = None
+    if "naive" in model_artifacts and model_artifacts["naive"]["test_metrics"].get("mae") is not None:
+        naive_te_mae = float(model_artifacts["naive"]["test_metrics"]["mae"])
+    else:
+        nv_fit = fit_and_forecast("naive", d_tv, y_tv, horizon=len(y_te), frequency=prepared.frequency, allow_non_negative=allow_non_negative)
+        nv_m = compute_forecast_metrics(y_te, nv_fit.point_forecast, y_tv, season=season)
+        naive_te_mae = nv_m.get("mae")
+
+    if naive_te_mae is not None and naive_te_mae > 1e-12 and not comparison_df.empty:
+        comparison_df["Ratio MAE vs Naïf (Test)"] = (
+            pd.to_numeric(comparison_df["Test MAE"], errors="coerce") / naive_te_mae
+        ).round(3)
+    else:
+        comparison_df["Ratio MAE vs Naïf (Test)"] = np.nan
+
     best_key, rationale_fr = select_best_model(comparison_df, reconstructed_pct=reconstructed_pct)
     best_art = model_artifacts[best_key]
 
+    # MI-044 : générer un texte vintage_audit strictement fidèle aux dates et au statut réels (sans fausse mention d'alignement)
+    bt_aligned = bool(best_art["backtest"].get("year_end_aligned", False))
+    bt_fallback = bool(best_art["backtest"].get("fallback_short_history", False))
+    if reconstructed_pct < 5.0:
+        eval_regime = "Évaluation sur relevés mensuels étiquetés officiels (sans désagrégation annuelle détectée)"
+        alignment_label = "Non requis (relevés mensuels directs)"
+    elif bt_aligned and not bt_fallback:
+        eval_regime = (
+            "Évaluation rétrospective contrainte (données mensuelles reconstruites/désagrégées ; "
+            "coupures backtesting alignées sur fins d'année civile pour limiter la fuite intra-annuelle)"
+        )
+        alignment_label = "Oui (coupures backtesting alignées sur décembre)"
+    else:
+        eval_regime = (
+            "Évaluation rétrospective sur historique court ou reconstruit/estimé "
+            "(coupures de backtesting non alignées sur fin d'année en raison de la longueur disponible ; "
+            "résultats indicatifs uniquement, non assimilables à une validation temps réel)"
+        )
+        alignment_label = "Non (repli historique court / série non alignée fin d'année)"
+
     vintage_audit = {
         "reconstructed_pct": reconstructed_pct,
-        "year_end_aligned_backtest": bool(best_art["backtest"].get("year_end_aligned", False)),
-        "evaluation_regime": (
-            "Évaluation temps réel réaliste (série 100 % officielle mensuelle)"
-            if reconstructed_pct < 5.0
-            else (
-                "Évaluation rétrospective contrainte (données mensuelles désagrégées sur bilans annuels ; "
-                "coupures backtesting alignées sur fins d'année civile pour éviter la fuite intra-annuelle)"
-            )
-        ),
+        "year_end_aligned_backtest": bt_aligned,
+        "fallback_short_history": bt_fallback,
+        "alignment_label_fr": alignment_label,
+        "evaluation_regime": eval_regime,
     }
 
     # Projection annuelle 2030 si justifiée

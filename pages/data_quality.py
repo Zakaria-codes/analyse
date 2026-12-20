@@ -52,15 +52,25 @@ def render_page() -> None:
     source_count = int(filtered_df["Source_Reference"].dropna().nunique())
     method_count = int(filtered_df["Methode_Estimation"].dropna().nunique())
     st_raw = filtered_df["Statut_Donnee"].fillna("").astype(str).str.strip()
-    off_pct = float(st_raw.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).mean() * 100.0)
+    direct_labelled_n = int((st_raw == "Reelle_Officielle").sum())
+    derived_real_n = int((st_raw == "Calculee_Donnees_Reelles").sum())
+    pre_service_zeros_n = int(
+        (
+            (st_raw == "Reelle_Officielle")
+            & (filtered_df["Segment"].isin({"Tramway_Casa", "Busway_Casa", "TCSP_Casa_Combine"}))
+            & (pd.to_numeric(filtered_df["Voyageurs_Mois"], errors="coerce").fillna(-1) == 0)
+        ).sum()
+    )
+    direct_pct = (direct_labelled_n / total_n * 100.0) if total_n else 0.0
+    derived_pct = (derived_real_n / total_n * 100.0) if total_n else 0.0
     mix_pct = float((st_raw == "Mixte_Reelle_Estimee").mean() * 100.0)
 
     kpi_row(
         [
-            {"label": "Sources distinctes actives", "value": str(source_count), "unit": "/ 18 sources", "tone": "teal"},
-            {"label": "Méthodes statistiques", "value": str(method_count), "unit": "méthodes", "tone": "default"},
-            {"label": "Part officielle directe", "value": f"{off_pct:.1f}", "unit": "%", "tone": "success"},
-            {"label": "Part mixte (bilans réels)", "value": f"{mix_pct:.1f}", "unit": "%", "tone": "amber"},
+            {"label": "Sources distinctes actives", "value": str(source_count), "unit": "/ 18 libellés", "tone": "teal"},
+            {"label": "Étiquetées directes", "value": f"{direct_pct:.2f}", "unit": "%", "period": f"{direct_labelled_n} lignes (dont {pre_service_zeros_n} zéros pré-service)", "tone": "success"},
+            {"label": "Calculées sur réel", "value": f"{derived_pct:.2f}", "unit": "%", "period": f"{derived_real_n} lignes (postes permanents)", "tone": "default"},
+            {"label": "Part mixte (bilans réels)", "value": f"{mix_pct:.1f}", "unit": "%", "period": f"{method_count} méthodes CSV", "tone": "amber"},
         ]
     )
 

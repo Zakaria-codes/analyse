@@ -42,13 +42,14 @@ def _rmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
 
 
 def _fit_ridge_cv_numpy(X_tr: np.ndarray, y_tr: np.ndarray) -> tuple[np.ndarray, float, float]:
-    """RidgeCV exact par validation croisée chronologique (5 folds bloqués) en NumPy pur."""
+    """
+    RidgeCV strictement chronologique à fenêtre croissante (MI-034) :
+    aucun bloc futur n'informe jamais la validation ni le centrage d'un bloc antérieur.
+    """
     alphas = np.logspace(-3, 3, 25)
     n, p = X_tr.shape
-    y_mean = float(np.mean(y_tr))
-    yc = y_tr - y_mean
     k_folds = min(5, max(2, n // 6))
-    fold_bounds = np.linspace(0, n, k_folds + 1, dtype=int)
+    fold_bounds = np.linspace(0, n, k_folds + 2, dtype=int)
 
     best_alpha = float(alphas[0])
     best_mse = float("inf")
@@ -56,21 +57,29 @@ def _fit_ridge_cv_numpy(X_tr: np.ndarray, y_tr: np.ndarray) -> tuple[np.ndarray,
 
     for a in alphas:
         mses = []
-        for f in range(k_folds):
-            va_s, va_e = fold_bounds[f], fold_bounds[f + 1]
-            mask = np.ones(n, dtype=bool)
-            mask[va_s:va_e] = False
-            if mask.sum() < p + 2 or (~mask).sum() < 1:
+        for f in range(1, k_folds + 1):
+            tr_end = int(fold_bounds[f])
+            va_end = int(fold_bounds[f + 1])
+            if tr_end < p + 2 or va_end <= tr_end:
                 continue
-            X_f, y_f = X_tr[mask], yc[mask]
-            beta = np.linalg.solve(X_f.T @ X_f + a * eye_p, X_f.T @ y_f)
-            pred = X_tr[~mask] @ beta
-            mses.append(float(np.mean((yc[~mask] - pred) ** 2)))
+            X_f = X_tr[:tr_end]
+            y_f_raw = y_tr[:tr_end]
+            mu_x_f = np.mean(X_f, axis=0)
+            sd_x_f = np.std(X_f, axis=0, ddof=0)
+            sd_x_f = np.where(sd_x_f > 1e-12, sd_x_f, 1.0)
+            X_f_sc = (X_f - mu_x_f) / sd_x_f
+            X_v_sc = (X_tr[tr_end:va_end] - mu_x_f) / sd_x_f
+            mu_y_f = float(np.mean(y_f_raw))
+            beta = np.linalg.solve(X_f_sc.T @ X_f_sc + a * eye_p, X_f_sc.T @ (y_f_raw - mu_y_f))
+            pred = mu_y_f + X_v_sc @ beta
+            mses.append(float(np.mean((y_tr[tr_end:va_end] - pred) ** 2)))
         score = float(np.mean(mses)) if mses else float("inf")
         if score < best_mse:
             best_mse = score
             best_alpha = float(a)
 
+    y_mean = float(np.mean(y_tr))
+    yc = y_tr - y_mean
     beta_final = np.linalg.solve(X_tr.T @ X_tr + best_alpha * eye_p, X_tr.T @ yc)
     return beta_final, y_mean, best_alpha
 
@@ -106,7 +115,7 @@ def _lasso_coord_descent(X: np.ndarray, yc: np.ndarray, alpha: float, max_iter: 
 
 
 def _fit_lasso_cv_numpy(X_tr: np.ndarray, y_tr: np.ndarray) -> tuple[np.ndarray, float, float]:
-    """LassoCV par descente de coordonnées avec grille logarithmique adaptative."""
+    """LassoCV strictement chronologique à fenêtre croissante avec centrage local par pli (MI-034)."""
     n, p = X_tr.shape
     y_mean = float(np.mean(y_tr))
     yc = y_tr - y_mean
@@ -116,21 +125,28 @@ def _fit_lasso_cv_numpy(X_tr: np.ndarray, y_tr: np.ndarray) -> tuple[np.ndarray,
 
     alphas = np.geomspace(alpha_max * 1e-3, alpha_max, 20)
     k_folds = min(5, max(2, n // 6))
-    fold_bounds = np.linspace(0, n, k_folds + 1, dtype=int)
+    fold_bounds = np.linspace(0, n, k_folds + 2, dtype=int)
 
     best_alpha = float(alphas[0])
     best_mse = float("inf")
     for a in alphas:
         mses = []
-        for f in range(k_folds):
-            va_s, va_e = fold_bounds[f], fold_bounds[f + 1]
-            mask = np.ones(n, dtype=bool)
-            mask[va_s:va_e] = False
-            if mask.sum() < p + 2 or (~mask).sum() < 1:
+        for f in range(1, k_folds + 1):
+            tr_end = int(fold_bounds[f])
+            va_end = int(fold_bounds[f + 1])
+            if tr_end < p + 2 or va_end <= tr_end:
                 continue
-            beta = _lasso_coord_descent(X_tr[mask], yc[mask], alpha=float(a))
-            pred = X_tr[~mask] @ beta
-            mses.append(float(np.mean((yc[~mask] - pred) ** 2)))
+            X_f = X_tr[:tr_end]
+            y_f_raw = y_tr[:tr_end]
+            mu_x_f = np.mean(X_f, axis=0)
+            sd_x_f = np.std(X_f, axis=0, ddof=0)
+            sd_x_f = np.where(sd_x_f > 1e-12, sd_x_f, 1.0)
+            X_f_sc = (X_f - mu_x_f) / sd_x_f
+            X_v_sc = (X_tr[tr_end:va_end] - mu_x_f) / sd_x_f
+            mu_y_f = float(np.mean(y_f_raw))
+            beta = _lasso_coord_descent(X_f_sc, y_f_raw - mu_y_f, alpha=float(a))
+            pred = mu_y_f + X_v_sc @ beta
+            mses.append(float(np.mean((y_tr[tr_end:va_end] - pred) ** 2)))
         score = float(np.mean(mses)) if mses else float("inf")
         if score < best_mse:
             best_mse = score
@@ -173,15 +189,38 @@ def run_explanatory_regression(
     else:
         work = work.reset_index(drop=True)
 
-    non_const_features = [c for c in clean_features if not np.isclose(work[c].std(ddof=1), 0.0)]
+    n_total = int(len(work))
+    if n_total < 12:
+        return {
+            "success": False,
+            "message": f"Échantillon aligné insuffisant (n = {n_total} < 12 requis).",
+        }
+
+    # MI-035 : Split chronologique strict sur DATES UNIQUES (ne jamais couper un même mois entre Train et Test)
+    if date_col in work.columns and work[date_col].nunique() >= 4:
+        uniq_dates = np.sort(work[date_col].unique())
+        n_dates = len(uniq_dates)
+        cut_d_idx = max(2, min(n_dates - 1, int(np.floor(n_dates * np.clip(train_ratio, 0.6, 0.9)))))
+        cutoff_date = uniq_dates[cut_d_idx - 1]
+        train_mask = (work[date_col] <= cutoff_date).to_numpy()
+        split_idx = int(train_mask.sum())
+    else:
+        split_idx = int(np.floor(n_total * np.clip(train_ratio, 0.6, 0.9)))
+        split_idx = max(len(clean_features) + 4, min(n_total - 3, split_idx))
+
+    if split_idx < 6 or (n_total - split_idx) < 2:
+        return {"success": False, "message": "Impossible de former un découpage Train/Test chronologique disjoint."}
+
+    # MI-035 : filtrage de variance des variables explicatives exclusivement sur TRAIN (zéro fuite Test)
+    train_slice = work.iloc[:split_idx]
+    non_const_features = [c for c in clean_features if not np.isclose(train_slice[c].std(ddof=1), 0.0)]
     dropped_const = [c for c in clean_features if c not in non_const_features]
     if not non_const_features:
-        return {"success": False, "message": "Toutes les variables explicatives sont constantes sur la plage alignée."}
+        return {"success": False, "message": "Toutes les variables explicatives sont constantes sur l'échantillon d'entraînement."}
 
-    if np.isclose(work[target_col].std(ddof=1), 0.0):
-        return {"success": False, "message": "La variable cible est constante (variance nulle) : régression impossible."}
+    if np.isclose(train_slice[target_col].std(ddof=1), 0.0):
+        return {"success": False, "message": "La variable cible est constante sur l'entraînement (variance nulle) : régression impossible."}
 
-    n_total = int(len(work))
     min_required = max(12, len(non_const_features) * 4 + 4)
     if n_total < min_required:
         return {
@@ -202,10 +241,6 @@ def run_explanatory_regression(
         base_col = non_const_features[0]
         for d in range(2, deg + 1):
             design_cols.append(f"{base_col}^{d}")
-
-    # Split chronologique strict (zéro fuite du futur)
-    split_idx = int(np.floor(n_total * np.clip(train_ratio, 0.6, 0.9)))
-    split_idx = max(len(design_cols) + 4, min(n_total - 3, split_idx))
 
     y_all = work[target_col].to_numpy(dtype=float)
     y_train, y_test = y_all[:split_idx], y_all[split_idx:]
@@ -252,13 +287,14 @@ def run_explanatory_regression(
         try:
             infl = fit.get_influence()
             cooks_d = np.asarray(infl.cooks_distance[0], dtype=float)
-        except Exception:
-            pass
+        except (ValueError, np.linalg.LinAlgError, ZeroDivisionError) as exc:
+            model_warnings.append(f"Distance de Cook indisponible ({exc}).")
         try:
             _, bp_p, _, _ = het_breuschpagan(fit.resid, X_tr_sm)
             bp_p = float(bp_p)
-        except Exception:
+        except (ValueError, np.linalg.LinAlgError, ZeroDivisionError) as exc:
             bp_p = None
+            model_warnings.append(f"Test de Breusch–Pagan indisponible ({exc}).")
 
         for idx_c, col in enumerate(design_cols):
             b = float(fit.params[col])

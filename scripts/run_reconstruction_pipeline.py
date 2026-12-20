@@ -34,9 +34,9 @@ def parse_args() -> argparse.Namespace:
     group.add_argument("--generate-candidate", action="store_true", help="Génère le dataset candidat et ses métadonnées (Phases 5–8).")
     group.add_argument("--compare", action="store_true", help="Compare original vs candidat et évalue la sensibilité statistique (Phases 9–10).")
     group.add_argument("--full", action="store_true", help="Exécute l'intégralité du pipeline (défaut).")
-    parser.add_argument("--csv", default="mobilite_casa_settat_final.csv", help="Chemin du CSV original immuable.")
-    parser.add_argument("--output-dir", default="data/reconstruction", help="Dossier de sortie des fichiers CSV reconstruits.")
-    parser.add_argument("--reports-dir", default="reports", help="Dossier de sortie des rapports Markdown.")
+    parser.add_argument("--csv", default="mobilite_casa_settat_final.csv", help="Chemin du CSV d'entrée immuable (v1.0.0 archivé ou v1.1.0 consolidé).")
+    parser.add_argument("--output-dir", default="data/reconstruction/staging", help="Dossier de sortie isolé (staging) des fichiers reconstruits.")
+    parser.add_argument("--reports-dir", default="reports/staging", help="Dossier de sortie isolé (staging) des rapports Markdown.")
     parser.add_argument("--seed", type=int, default=42, help="Graine aléatoire déterministe.")
     return parser.parse_args()
 

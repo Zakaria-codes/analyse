@@ -1,0 +1,23 @@
+{
+  "manifest_version": "1.1.1",
+  "project": "Mobility Insights — Casablanca-Settat",
+  "production_dataset": {
+    "path": "mobilite_casa_settat_final.csv",
+    "version": "1.1.0",
+    "rows": 6724,
+    "columns": 48,
+    "official_rows": 462,
+    "official_direct_labelled_rows": 420,
+    "official_calculated_rows": 42,
+    "authenticity_pct": 6.8709,
+    "canonical_lf_sha256": "77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c",
+    "windows_crlf_sha256": "af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706",
+    "hash_policy": "LF-normalized canonical SHA-256 (cross-platform Windows CRLF / Linux LF invariant; any 1-byte data modification fails)"
+  },
+  "archived_original_dataset": {
+    "version": "1.0.0",
+    "git_commit": "46af447",
+    "windows_crlf_sha256": "319a51493e65956644e8a98e065da75d8efdc348588f48228b879bac3202ca46",
+    "note": "Dataset historique original v1.0.0 préservé dans l'historique Git; ne jamais écraser les fichiers de support de production lors d'une exécution hors-ligne."
+  }
+}

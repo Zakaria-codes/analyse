@@ -9,6 +9,7 @@ légendes lisibles, annotations de sources et hauteurs responsives.
 from __future__ import annotations
 
 import inspect
+import textwrap
 from typing import Any
 
 import pandas as pd
@@ -17,7 +18,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ui.data_context import TRANSPORT_SEGMENTS
-from ui.theme import COLORS, MODE_COLORS, PALETTE_CATEGORICAL, TYPOGRAPHY
+from ui.theme import COLORS, PALETTE_CATEGORICAL, TYPOGRAPHY
 
 px.defaults.color_discrete_sequence = PALETTE_CATEGORICAL
 
@@ -124,12 +125,28 @@ def apply_plotly_theme(
     raw_title = ""
     if fig.layout.title and fig.layout.title.text:
         raw_title = str(fig.layout.title.text)
-    if subtitle and raw_title and "<br>" not in raw_title:
-        full_title = f"<b>{raw_title}</b><br><span style='font-size:12px;color:{COLORS['muted']};'>{subtitle}</span>"
+
+    # MI-061 : retour à la ligne contrôlé des titres longs pour éviter tout débordement SVG à 768 px et 390 px
+    title_lines = 1
+    if raw_title and "<br>" not in raw_title and not raw_title.startswith("<b>"):
+        wrapped = textwrap.wrap(raw_title, width=32, break_long_words=False, break_on_hyphens=False)
+        title_lines = max(1, len(wrapped))
+        wrapped_html = "<br>".join(wrapped)
+        if subtitle:
+            sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=38, break_long_words=False))
+            full_title = f"<b>{wrapped_html}</b><br><span style='font-size:11px;color:{COLORS['muted']};'>{sub_wrapped}</span>"
+            title_lines += sub_wrapped.count("<br>") + 1
+        else:
+            full_title = f"<b>{wrapped_html}</b>"
+    elif subtitle and raw_title and "<br>" not in raw_title:
+        full_title = f"<b>{raw_title}</b><br><span style='font-size:11.5px;color:{COLORS['muted']};'>{subtitle}</span>"
+        title_lines = 2
     elif raw_title and not raw_title.startswith("<b>"):
         full_title = f"<b>{raw_title}</b>"
+        title_lines = raw_title.count("<br>") + 1
     else:
         full_title = raw_title
+        title_lines = max(1, raw_title.count("<br>") + 1) if raw_title else 1
 
     legend_bottom_margin = 48
     if show_legend and not is_pie and n_traces > 1:
@@ -137,14 +154,14 @@ def apply_plotly_theme(
     if source_note:
         legend_bottom_margin += 22
 
-    top_margin = 68 if subtitle else 52
+    top_margin = max(52, 34 + title_lines * 20)
     fig.update_layout(
         template="plotly_white",
         title=dict(
             text=full_title,
             x=0.0,
             xanchor="left",
-            font=dict(family=TYPOGRAPHY["font_family"], size=TYPOGRAPHY["title_size"], color=COLORS["navy"]),
+            font=dict(family=TYPOGRAPHY["font_family"], size=13.5, color=COLORS["navy"]),
         ),
         font=dict(family=TYPOGRAPHY["font_family"], size=TYPOGRAPHY["axis_title_size"], color=COLORS["ink"]),
         paper_bgcolor=COLORS["surface"],
@@ -211,7 +228,10 @@ def compute_transport_comparison(
     filtered_df: pd.DataFrame,
     include_benchmarks: bool = False,
 ) -> pd.DataFrame:
-    """Calcule le tableau comparatif multimodal en conservant exactement la logique métier validée."""
+    """
+    Calcule le tableau comparatif multimodal avec période active réelle (hors zéros pré-ouverture)
+    et agrégation par date pour les segments collectifs multi-zones (MI-026).
+    """
     source = filtered_df[filtered_df["Segment"].isin(TRANSPORT_SEGMENTS)].copy()
     if not include_benchmarks:
         source = source[~source["Est_Benchmark_National"]]
@@ -221,12 +241,48 @@ def compute_transport_comparison(
     rows = []
     for mode in sorted(source["Mode"].dropna().unique()):
         part = source[source["Mode"] == mode]
+        # Période réellement active (au moins un indicateur opérationnel > 0)
+        op_cols = [
+            c
+            for c in (
+                "Usagers_ou_Vehicules_Jour_Estime",
+                "Voyageurs_Mois",
+                "Taux_Saturation_Pct",
+                "Temps_Trajet_Moyen_Min",
+                "Nombre_Vehicules_Flotte",
+            )
+            if c in part.columns
+        ]
+        active_mask = pd.Series(False, index=part.index)
+        for c in op_cols:
+            active_mask = active_mask | (pd.to_numeric(part[c], errors="coerce").fillna(0) > 0)
+        active_part = part[active_mask] if active_mask.any() else part
+        n_active_months = int(active_part["Date"].dropna().nunique()) if "Date" in active_part.columns else int(len(active_part))
+        n_zones = int(active_part["Zone"].dropna().nunique()) if "Zone" in active_part.columns else 1
+
+        # Pour les flux collectifs multi-zones (ex: Train Régional ONCF 3 provinces), sommer par date avant la moyenne mensuelle
+        voy_pos = active_part[pd.to_numeric(active_part["Voyageurs_Mois"], errors="coerce") > 0]
+        if not voy_pos.empty and n_zones > 1 and "Date" in voy_pos.columns:
+            voy_monthly_mean = float(voy_pos.groupby("Date")["Voyageurs_Mois"].sum().mean())
+        else:
+            voy_monthly_mean = positive_mean(part["Voyageurs_Mois"])
+
+        flux_pos = active_part[pd.to_numeric(active_part["Usagers_ou_Vehicules_Jour_Estime"], errors="coerce") > 0]
+        if not flux_pos.empty and n_zones > 1 and "Date" in flux_pos.columns and not voy_pos.empty:
+            flux_daily_mean = float(flux_pos.groupby("Date")["Usagers_ou_Vehicules_Jour_Estime"].sum().mean())
+        else:
+            flux_daily_mean = positive_mean(part["Usagers_ou_Vehicules_Jour_Estime"])
+
+        y_min, y_max = int(active_part["Annee"].min()), int(active_part["Annee"].max())
+        period_str = f"{y_min}" if y_min == y_max else f"{y_min}–{y_max}"
         rows.append(
             {
                 "Mode de transport": mode,
-                "Période": f"{int(part['Annee'].min())}–{int(part['Annee'].max())}",
-                "Flux jour moyen": positive_mean(part["Usagers_ou_Vehicules_Jour_Estime"]),
-                "Voyageurs / mois moyen": positive_mean(part["Voyageurs_Mois"]),
+                "Période active": period_str,
+                "Mois actifs": n_active_months,
+                "Zones": n_zones,
+                "Flux jour moyen": flux_daily_mean,
+                "Voyageurs / mois moyen": voy_monthly_mean,
                 "Indice Base 100 moyen": positive_mean(part["Indice_Frequentation_Base100"]),
                 "Temps moyen (min)": positive_mean(part["Temps_Trajet_Moyen_Min"]),
                 "Saturation moyenne (%)": positive_mean(part["Taux_Saturation_Pct"]),

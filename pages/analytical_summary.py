@@ -30,12 +30,12 @@ from ui.data_context import TRANSPORT_SEGMENTS
 from ui.layouts import render_standard_page_shell
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=8)
 def _cached_stat_insights(df: pd.DataFrame, year_range: tuple[int, int]):
     return generate_automated_statistical_insights(df, reliability_mode="all_observations", year_range=year_range)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=2)
 def _cached_gis_headline() -> dict[str, int]:
     layers = load_all_layers()
     return {
@@ -46,7 +46,7 @@ def _cached_gis_headline() -> dict[str, int]:
     }
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=4)
 def _cached_forecast_headlines(df: pd.DataFrame) -> list[dict[str, object]]:
     out = []
     for ind_key, seg, zone, label in [
@@ -156,7 +156,7 @@ def render_page() -> None:
                 "Priorité": "Élevée" if hi["Saturation moyenne (%)"] >= 80.0 else "Modérée",
                 "Axe": "Capacité & Saturation",
                 "Constat chiffré": f"{hi['Mode de transport']} affiche la saturation moyenne la plus élevée ({hi['Saturation moyenne (%)']:.1f} %).",
-                "Indicateur & Période": f"Taux_Saturation_Pct (%) · {hi['Période']}",
+                "Indicateur & Période": f"Taux_Saturation_Pct (%) · {hi['Période active']} ({int(hi['Mois actifs'])} mois actifs)",
                 "Périmètre": str(hi["Mode de transport"]),
                 "Action proposée": "Suivre prioritairement la charge aux heures de pointe et documenter les fréquences/capacités par ligne.",
                 "Fiabilité & Limites": "Moyenne agrégée hors zéros pré-ouverture ; ne distingue pas la pointe horaire de l'heure creuse.",
@@ -192,18 +192,24 @@ def render_page() -> None:
             }
         )
 
-    # Règle 4 : Prévisions hors échantillon (IPC officiel & Tramway)
+    # Règle 4 : Repères prédictifs fixes (base complète — MI-028 : clairement séparés des filtres actifs)
+    active_segments = set(filtered_df["Segment"].dropna().unique())
     fc_headlines = _cached_forecast_headlines(df_full)
     for fc in fc_headlines:
         mase_txt = f"{fc['test_mase']:.3f}" if fc["test_mase"] is not None else "n/a"
+        in_filter = (
+            ("Contexte_Economique_IPC" in active_segments if "IPC" in str(fc["label"]) else "Tramway_Casa" in active_segments)
+            and len(filtered_df) == len(df_full)
+        )
+        scope_tag = "Périmètre actif" if in_filter else "Repère fixe (base complète — hors filtre courant)"
         recommendations.append(
             {
                 "Priorité": "Modérée",
                 "Axe": f"Anticipation prédictive ({fc['label']})",
                 "Constat chiffré": f"Modèle « {fc['model']} » : variation projetée {fc['chg_pct']:+.1f} % à 12 mois (Test MASE = {mase_txt}, sMAPE = {format_number(fc['test_smape'], 1)} %).",
                 "Indicateur & Période": f"{fc['unit']} · Historique {fc['period']}",
-                "Périmètre": str(fc["label"]),
-                "Action proposée": "Utiliser la bande d'incertitude à 95 % comme fourchette de planification et ré-estimer à chaque publication officielle.",
+                "Périmètre": f"{fc['label']} · {scope_tag}",
+                "Action proposée": "Utiliser la bande d'incertitude heuristique à 95 % comme fourchette indicative et ré-estimer à chaque publication officielle.",
                 "Fiabilité & Limites": f"Part officielle : {fc['official_pct']:.1f} %. Ne prédit pas les chocs exogènes ni les futures ouvertures de lignes.",
             }
         )
@@ -267,35 +273,34 @@ def render_page() -> None:
         warning=True,
     )
 
-    # ── 4. Évolution première / dernière année active ────────────────────────
+    # ── 4. Évolution première / dernière année active (MI-027 : dates par indicateur) ──
     section_header(
         "Évolution entre la première et la dernière année active de chaque réseau",
-        "Variations calculées uniquement lorsque au moins deux années positives existent dans la sélection.",
+        "Variations calculées par indicateur avec leur propre plage d'années actives (sans confondre des dates de début distinctes).",
     )
     transport_src = filtered_df[filtered_df["Segment"].isin(TRANSPORT_SEGMENTS) & (~filtered_df["Est_Benchmark_National"])].copy()
+
+    def _metric_span_chg(frame: pd.DataFrame, col: str) -> tuple[str, float | None]:
+        s = frame[frame[col] > 0].groupby("Annee")[col].mean().dropna().sort_index()
+        if len(s) >= 2:
+            return f"{int(s.index[0])}–{int(s.index[-1])}", safe_pct_change(float(s.iloc[0]), float(s.iloc[-1]))
+        return "—", None
+
     change_rows = []
     for mode in sorted(transport_src["Mode"].dropna().unique()):
         mdata = transport_src[transport_src["Mode"] == mode]
-
-        def _chg(col: str):
-            s = mdata[mdata[col] > 0].groupby("Annee")[col].mean().dropna().sort_index()
-            if len(s) >= 2:
-                return int(s.index[0]), int(s.index[-1]), safe_pct_change(float(s.iloc[0]), float(s.iloc[-1]))
-            return None, None, None
-
-        y0_f, y1_f, cf = _chg("Usagers_ou_Vehicules_Jour_Estime")
-        y0_t, y1_t, ct = _chg("Temps_Trajet_Moyen_Min")
-        y0_s, y1_s, cs = _chg("Taux_Saturation_Pct")
-        fy = next((y for y in (y0_f, y0_t, y0_s) if y is not None), None)
-        ly = next((y for y in (y1_f, y1_t, y1_s) if y is not None), None)
-        if fy is not None and ly is not None:
+        span_f, cf = _metric_span_chg(mdata, "Usagers_ou_Vehicules_Jour_Estime")
+        span_t, ct = _metric_span_chg(mdata, "Temps_Trajet_Moyen_Min")
+        span_s, cs = _metric_span_chg(mdata, "Taux_Saturation_Pct")
+        if any(v is not None for v in (cf, ct, cs)):
             change_rows.append(
                 {
                     "Réseau": mode,
-                    "Première année active": fy,
-                    "Dernière année active": ly,
+                    "Période flux": span_f,
                     "Variation du flux journalier (%)": cf,
+                    "Période temps": span_t,
                     "Variation du temps moyen (%)": ct,
+                    "Période saturation": span_s,
                     "Variation de la saturation (%)": cs,
                 }
             )
@@ -309,10 +314,10 @@ def render_page() -> None:
     # ── 5. Conclusions statistiques automatisées ─────────────────────────────
     section_header(
         "Conclusions statistiques automatisées (moteur analytique)",
-        "Insights générés dynamiquement sur la plage d'années filtrée avec mention systématique des limites de fiabilité.",
+        "Insights générés sur la plage d'années filtrée (contexte régional global ; voir le filtre actif pour les sous-ensembles).",
     )
     yr_sel = (int(filtered_df["Annee"].min()), int(filtered_df["Annee"].max()))
-    insights = _cached_stat_insights(df_full, year_range=yr_sel)
+    insights = _cached_stat_insights(filtered_df if len(filtered_df) >= 24 else df_full, year_range=yr_sel)
     if insights:
         for ins in insights:
             tone = "error" if ins.severity == "warning" else ("teal" if ins.severity == "highlight" else "navy")

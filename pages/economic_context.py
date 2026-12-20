@@ -35,45 +35,47 @@ def render_page() -> None:
         page_footer()
         return
 
-    macro_source = eco_df if not eco_df.empty else filtered_df
+    # MI-029 : utiliser strictement le segment natif Contexte_Economique_IPC (jamais de fallback vers colonnes broadcastées)
     kpi_items = []
-    if macro_source["IPC_Transport_Base2017"].notna().any():
+    if not eco_df.empty and eco_df["IPC_Transport_Base2017"].notna().any():
         kpi_items.append(
             {
                 "label": "IPC Transport moyen",
-                "value": format_number(positive_mean(macro_source["IPC_Transport_Base2017"]), 1),
+                "value": format_number(positive_mean(eco_df["IPC_Transport_Base2017"]), 1),
                 "unit": "Base 2017",
-                "reliability": "HCP Officiel",
+                "period": f"n = {int(eco_df['IPC_Transport_Base2017'].notna().sum())} obs. natives",
+                "reliability": "HCP Officiel (natif)",
                 "tone": "teal",
             }
         )
-    if macro_source["IPC_Carburants_Base2017"].notna().any():
+    if not eco_df.empty and eco_df["IPC_Carburants_Base2017"].notna().any():
         kpi_items.append(
             {
                 "label": "IPC Carburants moyen",
-                "value": format_number(positive_mean(macro_source["IPC_Carburants_Base2017"]), 1),
+                "value": format_number(positive_mean(eco_df["IPC_Carburants_Base2017"]), 1),
                 "unit": "Base 2017",
-                "reliability": "HCP Officiel",
+                "period": f"n = {int(eco_df['IPC_Carburants_Base2017'].notna().sum())} obs. natives",
+                "reliability": "HCP Officiel (natif)",
                 "tone": "amber",
             }
         )
-    if macro_source["Taux_Chomage_Pct"].notna().any():
+    if not eco_df.empty and eco_df["Taux_Chomage_Pct"].notna().any():
         kpi_items.append(
             {
                 "label": "Taux de chômage moyen",
-                "value": format_number(positive_mean(macro_source["Taux_Chomage_Pct"]), 1),
+                "value": format_number(positive_mean(eco_df["Taux_Chomage_Pct"]), 1),
                 "unit": "%",
-                "reliability": "HCP Régional",
+                "reliability": "HCP Régional (natif)",
                 "tone": "default",
             }
         )
-    if macro_source["PIB_Regional_MDH"].notna().any():
+    if not eco_df.empty and eco_df["PIB_Regional_MDH"].notna().any():
         kpi_items.append(
             {
                 "label": "Part du PIB régional",
-                "value": format_number(positive_mean(macro_source["PIB_Regional_MDH"]), 1),
+                "value": format_number(positive_mean(eco_df["PIB_Regional_MDH"]), 1),
                 "unit": "% PIB national",
-                "reliability": "Colonne PIB_Regional_MDH",
+                "reliability": "Colonne PIB_Regional_MDH (natif)",
                 "tone": "success",
             }
         )
@@ -111,10 +113,12 @@ def render_page() -> None:
             )
 
     with tab_eco:
-        ipc_data = macro_source.dropna(subset=["IPC_Transport_Base2017", "IPC_Carburants_Base2017"], how="all").sort_values("Date")
-        if ipc_data.empty:
-            st.info("Aucune donnée d'IPC Transport ou Carburants disponible sur la période sélectionnée.")
-        elif not eco_df.empty:
+        if eco_df.empty:
+            st.info(
+                "Le segment natif « Contexte Économique & IPC » est exclu par les filtres actifs. "
+                "Les colonnes IPC diffusées sur d'autres segments ne sont volontairement pas lues en remplacement (MI-029)."
+            )
+        else:
             ec1, ec2 = st.columns(2, gap="medium")
             with ec1:
                 fig = px.line(
@@ -138,17 +142,6 @@ def render_page() -> None:
                 )
                 fig.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
                 render_plotly(apply_plotly_theme(fig, 400))
-        else:
-            annual_macro = ipc_data.groupby("Annee", as_index=False)[["IPC_Transport_Base2017", "IPC_Carburants_Base2017"]].mean()
-            fig = px.line(
-                annual_macro,
-                x="Annee",
-                y=["IPC_Transport_Base2017", "IPC_Carburants_Base2017"],
-                markers=True,
-                labels={"value": "Indice Base 2017", "Annee": "Année", "variable": "Indice"},
-                title="Évolution annuelle moyenne des indices IPC Transport & Carburants",
-            )
-            render_plotly(apply_plotly_theme(fig, 400))
 
     combined = filtered_df[filtered_df["Segment"].isin({"Contexte_Demographique", "Contexte_Economique_IPC"})]
     reliability_banner(combined if not combined.empty else filtered_df)

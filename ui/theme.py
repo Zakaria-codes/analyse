@@ -102,14 +102,18 @@ SPACING = {"xs": 4, "sm": 8, "md": 16, "lg": 24, "xl": 32}
 RADIUS = {"sm": 6, "md": 10, "lg": 12}
 
 
-@st.cache_data(show_spinner=False)
-def _read_css_file(path_str: str) -> str:
+@st.cache_data(show_spinner=False, max_entries=2)
+def _read_css_file(path_str: str, mtime_ns: int, size_bytes: int) -> str:
+    _ = (mtime_ns, size_bytes)
     p = Path(path_str)
     return p.read_text(encoding="utf-8") if p.exists() else ""
 
 
 def inject_global_styles() -> None:
-    """Injecte une seule fois la feuille de style centralisée dans l'application Streamlit."""
-    css = _read_css_file(str(STYLES_PATH))
+    """Injecte une seule fois la feuille de style centralisée (invalidation auto si modifiée, MI-058)."""
+    if not STYLES_PATH.exists():
+        return
+    st_info = STYLES_PATH.stat()
+    css = _read_css_file(str(STYLES_PATH), st_info.st_mtime_ns, st_info.st_size)
     if css:
         st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)

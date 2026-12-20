@@ -129,6 +129,7 @@ def compute_prediction_intervals(
         "lower_95": lo_95,
         "upper_95": hi_95,
         "sigma_h": sigmas_h,
+        "calibration_basis": f"Heuristique pré-test (σ₁ · h^{gamma:.2f}) — ne propage pas l'erreur de reconstruction",
     }
 
 
@@ -160,7 +161,7 @@ def compute_forecast_reliability_sensitivity(
 ) -> tuple[pd.DataFrame, str]:
     """
     Mesure la sensibilité des prévisions à l'exclusion des données reconstruites/estimées
-    en comparant les 3 modes de fiabilité :
+    en comparant les 3 modes de fiabilité sur UNE ORIGINE DE PRÉVISION COMMUNE et le MÊME MODÈLE (MI-075) :
       1. Officielles uniquement
       2. Officielles + Mixtes
       3. Toutes observations (incluant interpolées & estimées)
@@ -170,11 +171,9 @@ def compute_forecast_reliability_sensitivity(
         ("official_and_mixed", "2. Officielles + Mixtes"),
         ("all_observations", "3. Toutes observations"),
     ]
-    rows: list[dict[str, Any]] = []
-    forecasts_by_mode: dict[str, np.ndarray] = {}
-
-    for m_code, m_label in modes:
-        prep = prepare_forecast_series(
+    preps: dict[str, Any] = {}
+    for m_code, _ in modes:
+        preps[m_code] = prepare_forecast_series(
             df,
             indicator_key=indicator_key,
             segment=segment,
@@ -182,10 +181,53 @@ def compute_forecast_reliability_sensitivity(
             frequency=frequency,
             reliability_mode=m_code,
         )
+
+    # MI-075 : aligner les dates d'origine avant tout contraste pour ne jamais comparer 2014 vs 2023 !
+    eligible_end_dates = [
+        pd.Timestamp(p.series_df["date"].max())
+        for p in preps.values()
+        if p.is_eligible and p.n_observed >= 12 and not p.series_df.empty
+    ]
+    common_origin = min(eligible_end_dates) if len(eligible_end_dates) >= 2 else None
+
+    # Si une origine commune existe (ex: 2013-12 pour Bus_Casa), reconstruire chaque mode jusqu'à cette origine
+    # afin qu'un mode à lacunes (ex: official_and_mixed ayant 2005-2013 et 2019-2022) s'aligne sur la même origine !
+    if common_origin is not None and "Date" in df.columns:
+        df_dates = pd.to_datetime(df["Date"].astype(str).str.strip(), format="%Y-%m", errors="coerce")
+        if df_dates.isna().any():
+            df_dates = df_dates.fillna(pd.to_datetime(df["Date"], errors="coerce"))
+        df_cut = df.loc[df_dates <= common_origin].copy()
+        for m_code, _ in modes:
+            p_cut = prepare_forecast_series(
+                df_cut,
+                indicator_key=indicator_key,
+                segment=segment,
+                zone=zone,
+                frequency=frequency,
+                reliability_mode=m_code,
+            )
+            if p_cut.is_eligible and p_cut.n_observed >= 12:
+                preps[m_code] = p_cut
+
+    # Déterminer un modèle commun éligible sur tous les modes alignés
+    common_model = model_key
+    for p in preps.values():
+        if p.is_eligible and p.n_observed >= 12:
+            if common_model not in p.eligible_models:
+                common_model = "exponential_smoothing"
+                break
+
+    rows: list[dict[str, Any]] = []
+    forecasts_by_mode: dict[str, np.ndarray] = {}
+    origins_by_mode: dict[str, pd.Timestamp] = {}
+
+    for m_code, m_label in modes:
+        prep = preps[m_code]
         if not prep.is_eligible or prep.n_observed < 12:
             rows.append(
                 {
                     "Mode de fiabilité": m_label,
+                    "Origine utilisée": "—",
                     "Obs. continues (n)": prep.n_observed,
                     "Part officielle (%)": prep.reliability.get("official_pct", 0.0),
                     "Modèle utilisé": "Non éligible (effectif insuffisant)",
@@ -196,36 +238,48 @@ def compute_forecast_reliability_sensitivity(
             )
             continue
 
-        eff_model = model_key if model_key in prep.eligible_models else "exponential_smoothing"
+        sdf = prep.series_df.sort_values("date").reset_index(drop=True)
+        if common_origin is not None:
+            sdf_aligned = sdf[sdf["date"] <= common_origin].reset_index(drop=True)
+            if len(sdf_aligned) >= 12:
+                sdf = sdf_aligned
+
+        origin_dt = pd.Timestamp(sdf["date"].max())
+        origins_by_mode[m_code] = origin_dt
+        ex_sub = prep.exog_df[prep.exog_df["date"].isin(sdf["date"])].reset_index(drop=True) if not prep.exog_df.empty else pd.DataFrame()
         res = fit_and_forecast(
-            eff_model,
-            prep.series_df["date"],
-            prep.series_df["value"].to_numpy(dtype=float),
+            common_model,
+            sdf["date"],
+            sdf["value"].to_numpy(dtype=float),
             horizon=horizon,
             frequency=frequency,
-            exog_df=prep.exog_df,
-            hyperparams=hyperparams if eff_model == model_key else None,
+            exog_df=ex_sub,
+            hyperparams=hyperparams if common_model == model_key else None,
         )
         forecasts_by_mode[m_code] = res.point_forecast
         rows.append(
             {
                 "Mode de fiabilité": m_label,
-                "Obs. continues (n)": prep.n_observed,
+                "Origine utilisée": origin_dt.strftime("%Y-%m"),
+                "Obs. continues (n)": int(len(sdf)),
                 "Part officielle (%)": prep.reliability.get("official_pct", 0.0),
                 "Modèle utilisé": res.model_label,
                 "Prévision moyenne": round(float(np.mean(res.point_forecast)), 2),
                 "Fin d'horizon": round(float(res.point_forecast[-1]), 2),
-                "Écart vs Complet (%)": 0.0,
+                "Écart vs Complet (%)": np.nan,
             }
         )
 
     out_df = pd.DataFrame(rows)
     if "all_observations" in forecasts_by_mode:
         ref_mean = float(np.mean(forecasts_by_mode["all_observations"]))
+        ref_origin = origins_by_mode.get("all_observations")
         for idx, m_code in enumerate(["official_only", "official_and_mixed", "all_observations"]):
             if m_code in forecasts_by_mode and abs(ref_mean) > 1e-12:
-                m_mean = float(np.mean(forecasts_by_mode[m_code]))
-                out_df.loc[idx, "Écart vs Complet (%)"] = round((m_mean - ref_mean) / abs(ref_mean) * 100.0, 2)
+                # Ne calculer l'écart % QUE si les deux modes partagent la même origine calendaire !
+                if origins_by_mode.get(m_code) == ref_origin:
+                    m_mean = float(np.mean(forecasts_by_mode[m_code]))
+                    out_df.loc[idx, "Écart vs Complet (%)"] = round((m_mean - ref_mean) / abs(ref_mean) * 100.0, 2)
 
     if "official_only" not in forecasts_by_mode:
         summary = (
@@ -233,16 +287,22 @@ def compute_forecast_reliability_sensitivity(
             "les prévisions dépendent donc directement des données mixtes, interpolées ou estimées. "
             "Les intervalles de prévision ne quantifient pas l'erreur de reconstruction."
         )
+    elif pd.isna(out_df.loc[0, "Écart vs Complet (%)"]):
+        summary = (
+            "Origines calendaires incompatibles entre le mode officiel seul et le jeu complet : "
+            "contraste numérique masqué pour éviter toute confusion d'horizon (MI-075)."
+        )
     else:
         shift = float(out_df.loc[0, "Écart vs Complet (%)"])
+        orig_txt = common_origin.strftime("%Y-%m") if common_origin is not None else "commune"
         if abs(shift) >= 10.0:
             summary = (
-                f"Forte sensibilité détectée : la prévision moyenne varie de {shift:+.1f} % "
+                f"Forte sensibilité détectée à origine commune ({orig_txt}) : la prévision moyenne varie de {shift:+.1f} % "
                 "lorsqu'on exclut les observations reconstruites/estimées."
             )
         else:
             summary = (
-                f"Stabilité satisfaisante entre le périmètre officiel seul et complet "
+                f"Stabilité satisfaisante à origine commune ({orig_txt}) entre le périmètre officiel seul et complet "
                 f"(écart moyen de {shift:+.1f} % sur l'horizon de {horizon} pas)."
             )
 

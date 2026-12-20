@@ -46,12 +46,34 @@ def _md_table(rows: list[dict], cols: list[str]) -> str:
 
 
 def _load_archived_v10_df() -> pd.DataFrame:
-    """Charge la version v1.0.0 originale archivée dans l'historique Git (SHA-256 319a5149...)."""
+    """
+    Charge la version v1.0.0 originale archivée dans l'historique Git (MI-068 : échoue explicitement
+    si l'archive Git est inaccessible ou si son empreinte ne correspond pas, sans jamais substituer la production).
+    """
+    import hashlib
+    from src.reconstruction.provenance import ARCHIVED_ORIGINAL_CSV_SHA256
+
     try:
-        raw = subprocess.check_output(["git", "show", "c16d9ed:mobilite_casa_settat_final.csv"], cwd=str(ROOT))
-        return pd.read_csv(io.BytesIO(raw), low_memory=False)
-    except Exception:
-        return pd.read_csv(ROOT / "mobilite_casa_settat_final.csv", low_memory=False)
+        raw = subprocess.check_output(
+            ["git", "show", "c16d9ed:mobilite_casa_settat_final.csv"],
+            cwd=str(ROOT),
+            stderr=subprocess.PIPE,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError) as exc:
+        raise RuntimeError(
+            "Archive Git v1.0.0 (commit c16d9ed) indisponible dans ce clone : comparaison avant/après interrompue "
+            "(aucune substitution silencieuse par le CSV de production autorisée, MI-068)."
+        ) from exc
+
+    raw_sha = hashlib.sha256(raw).hexdigest().lower()
+    lf_sha = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest().lower()
+    crlf_sha = hashlib.sha256(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")).hexdigest().lower()
+    if ARCHIVED_ORIGINAL_CSV_SHA256 not in (raw_sha, lf_sha, crlf_sha):
+        raise RuntimeError(
+            f"Empreinte SHA-256 de l'archive v1.0.0 invalide (attendu={ARCHIVED_ORIGINAL_CSV_SHA256}, "
+            f"reçu brut={raw_sha})."
+        )
+    return pd.read_csv(io.BytesIO(raw), low_memory=False)
 
 
 def _eval_target(

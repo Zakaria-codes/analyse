@@ -367,7 +367,7 @@ def build_candidate_dataset(
                 "Ancres mensuelles officielles Gendarmerie Royale (2007, 2012–2013)",
                 "2008–2011",
                 RELIABILITY_CATEGORIES["unconstrained_model"],
-                "Empiriquement validée (lacunes)",
+                "Validation extrapolée (lacune 48 mois > banc 6 mois)",
                 gap_len=48,
                 val_family="road_safety",
                 val_method_key="kalman_state_space",
@@ -492,7 +492,7 @@ def build_candidate_dataset(
                 "Ancres officielles M'dina Bus 2010–2013 et bilan 2019",
                 "2014–2018",
                 RELIABILITY_CATEGORIES["unconstrained_model"],
-                "Empiriquement validée (directe)",
+                "Validation extrapolée (lacune 60 mois > banc 12 mois)",
                 gap_len=60,
                 val_family="passenger_demand",
                 val_method_key="kalman_state_space",
@@ -750,16 +750,19 @@ def build_candidate_dataset(
 
 def run_reconstruction_pipeline(
     original_csv: str | Path = "mobilite_casa_settat_final.csv",
-    output_dir: str | Path = "data/reconstruction",
-    reports_dir: str | Path = "reports",
+    output_dir: str | Path = "data/reconstruction/staging",
+    reports_dir: str | Path = "reports/staging",
     mode: str = "full",
     seed: int = 42,
+    expected_sha256: str | None = None,
 ) -> dict[str, Any]:
     """
-    Point d'entrée unifié du pipeline hors-ligne.
+    Point d'entrée unifié du pipeline hors-ligne (MI-007 : sorties isolées en staging par défaut
+    afin de ne jamais écraser les artefacts de production ni déposer de candidat dans `data/reconstruction/`).
     `mode` : `"audit-only"` | `"validate-methods"` | `"generate-candidate"` | `"compare"` | `"full"`.
     """
     from src.reconstruction.comparison import compare_original_vs_candidate, write_comparison_report
+    from src.reconstruction.provenance import ARCHIVED_ORIGINAL_CSV_SHA256
     from src.reconstruction.sensitivity import run_statistical_sensitivity, write_sensitivity_report
 
     out_dir = Path(output_dir)
@@ -767,10 +770,20 @@ def run_reconstruction_pipeline(
     out_dir.mkdir(parents=True, exist_ok=True)
     rep_dir.mkdir(parents=True, exist_ok=True)
 
-    immut = verify_original_dataset_immutability(original_csv)
+    immut = verify_original_dataset_immutability(
+        original_csv,
+        expected_sha256=expected_sha256 if expected_sha256 is not None else ORIGINAL_CSV_SHA256,
+    )
+    if not immut["immutable"] and expected_sha256 is None:
+        # Autoriser également une reconstruction reproductible à partir du CSV v1.0.0 archivé
+        immut_v1 = verify_original_dataset_immutability(original_csv, expected_sha256=ARCHIVED_ORIGINAL_CSV_SHA256)
+        if immut_v1["immutable"]:
+            immut = immut_v1
+            immut["baseline_version"] = "v1.0.0_archived"
     if not immut["immutable"]:
         raise RuntimeError(
-            f"SHA-256 du CSV original non conforme ! Attendu={immut['expected_sha256']}, Actuel={immut['actual_sha256']}"
+            f"SHA-256 du CSV d'entrée non conforme ! Attendu={immut['expected_sha256']}, "
+            f"Canonique LF={immut['canonical_lf_sha256']}, Brut={immut['actual_sha256']}"
         )
 
     original_df = pd.read_csv(original_csv, low_memory=False)

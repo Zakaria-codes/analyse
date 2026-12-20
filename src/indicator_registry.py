@@ -30,15 +30,57 @@ NATIONAL_ZONES = frozenset(
         "Maroc (Réseau Routier National)",
     }
 )
-REGIONAL_AGGREGATE_ZONES = frozenset(
+REGIONAL_PARENT_ZONES = frozenset(
     {
         "Casablanca-Settat",
         "Region Casablanca-Settat",
+    }
+)
+HISTORICAL_METRO_ZONES = frozenset(
+    {
         "Grand Casablanca",
         "Wilaya Grand Casablanca",
+    }
+)
+INTERPROVINCIAL_ZONES = frozenset(
+    {
         "Casablanca - Médiouna - Nouaceur",
     }
 )
+CASABLANCA_SUBZONES = frozenset(
+    {
+        "Casablanca - Est",
+        "Casablanca - Nord",
+        "Casablanca - Sud",
+        "Casablanca - Sidi Bernoussi",
+    }
+)
+CANONICAL_9_PROVINCE_IDS = frozenset(
+    {
+        "casablanca",
+        "mohammedia",
+        "el_jadida",
+        "settat",
+        "berrechid",
+        "benslimane",
+        "nouaceur",
+        "mediouna",
+        "sidi_bennour",
+    }
+)
+REGIONAL_AGGREGATE_ZONES = REGIONAL_PARENT_ZONES | HISTORICAL_METRO_ZONES | INTERPROVINCIAL_ZONES
+BROADCAST_MACRO_COLUMNS = frozenset(
+    {
+        "IPC_Transport_Base2017",
+        "IPC_Carburants_Base2017",
+        "PIB_Regional_MDH",
+        "Taux_Chomage_Pct",
+        "Taux_Activite_Pct",
+        "Population_Totale",
+    }
+)
+ROAD_TRAFFIC_SEGMENTS = frozenset({"Autoroute_A3_A31", "Trafic_Routier_Postes_Permanents"})
+ADDITIVE_REGIONAL_STOCK_KEYS = frozenset({"population", "vehicle_stock", "network_length"})
 
 RELIABILITY_MODES: dict[str, dict[str, Any]] = {
     "official_only": {
@@ -498,6 +540,218 @@ def registry_as_dataframe() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _parse_kpi_flag_tokens(cell_value: Any) -> set[str]:
+    """Extrait les noms de colonnes listés dans `KPI_Estimes` ou `KPI_Calcules`."""
+    if pd.isna(cell_value):
+        return set()
+    tokens = [tok.strip() for tok in str(cell_value).split(";") if tok.strip()]
+    return {tok.split("(")[0].strip() for tok in tokens if tok.split("(")[0].strip()}
+
+
+def classify_cell_provenance(
+    df: pd.DataFrame,
+    column: str,
+    native_segments: tuple[str, ...],
+) -> pd.Series:
+    """
+    Détermine le statut effectif au niveau indicateur (cellule) avant filtrage de fiabilité (MI-005).
+    Empêche une cellule explicitement marquée dans `KPI_Estimes` ou diffusée en broadcast sur un
+    segment non natif de passer le filtre `official_only` malgré `Statut_Donnee == Reelle_Officielle`.
+    """
+    row_status = df["Statut_Donnee"].fillna("Non renseigné").astype(str).str.strip()
+    cell_status = row_status.copy()
+
+    if "Segment" in df.columns and column in BROADCAST_MACRO_COLUMNS:
+        seg_series = df["Segment"].fillna("").astype(str).str.strip()
+        non_native = ~seg_series.isin(native_segments)
+        if non_native.any():
+            if column in ("IPC_Transport_Base2017", "IPC_Carburants_Base2017"):
+                cell_status = cell_status.where(~non_native, "Reelle_Officielle")
+            elif column == "Population_Totale":
+                cell_status = cell_status.where(~non_native, "Interpolee")
+            else:
+                cell_status = cell_status.where(~non_native, "Mixte_Reelle_Estimee")
+
+    if "KPI_Estimes" in df.columns:
+        is_est_flag = df["KPI_Estimes"].map(lambda val: column in _parse_kpi_flag_tokens(val)).astype(bool)
+        official_row_mask = cell_status.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"])
+        cell_status = cell_status.where(~(official_row_mask & is_est_flag), "Estimee_Modele")
+
+    if "KPI_Calcules" in df.columns:
+        is_calc_flag = df["KPI_Calcules"].map(lambda val: column in _parse_kpi_flag_tokens(val)).astype(bool)
+        direct_row_mask = cell_status == "Reelle_Officielle"
+        cell_status = cell_status.where(~(direct_row_mask & is_calc_flag), "Calculee_Donnees_Reelles")
+
+    return cell_status
+
+
+def has_heterogeneous_units(frame: pd.DataFrame, indicator_key: str) -> tuple[bool, str]:
+    """Vérifie si une sélection mélange des unités physiques incompatibles (ex: voyageurs/j vs véhicules/j, MI-030)."""
+    spec = get_indicator_spec(indicator_key)
+    if not spec.is_heterogeneous_unit or frame.empty or "Segment" not in frame.columns:
+        return False, ""
+    segs = set(frame["Segment"].dropna().astype(str).str.strip().unique())
+    if len(segs) <= 1:
+        return False, ""
+    if spec.key == "daily_flow":
+        has_transit = bool(segs & set(PUBLIC_TRANSIT_SEGMENTS))
+        has_road = bool(segs & ROAD_TRAFFIC_SEGMENTS)
+        if has_transit and has_road:
+            return (
+                True,
+                "Unités hétérogènes incompatibles : la sélection mélange des flux de transports collectifs "
+                "(voyageurs/jour) et des flux routiers (véhicules/jour). Filtrer par segment ou séparer les graphiques.",
+            )
+    elif spec.key == "fleet_size":
+        return (
+            True,
+            "Unités hétérogènes incompatibles : la sélection mélange plusieurs matériels roulants "
+            "(rames de tramway, bus, taxis). Filtrer sur un seul mode de transport.",
+        )
+    return False, ""
+
+
+def resolve_non_overlapping_geographic_grain(
+    frame: pd.DataFrame,
+    indicator_key: str,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """
+    Sélectionne un grain géographique unique et mutuellement exclusif par période afin d'empêcher
+    tout double comptage parent + enfant (MI-001) et toute agrégation arbitraire de stocks (MI-002).
+    Invariant par rapport à l'ordre initial des lignes du DataFrame.
+    """
+    meta: dict[str, Any] = {
+        "grain_mode": "empty",
+        "rows_dropped_overlap": 0,
+        "perimeter_break": False,
+        "warnings": [],
+    }
+    if frame is None or frame.empty:
+        return pd.DataFrame() if frame is None else frame.copy(), meta
+
+    spec = get_indicator_spec(indicator_key)
+    work = frame.copy()
+    if "Zone" in work.columns:
+        work["Zone"] = work["Zone"].fillna("").astype(str).str.strip()
+    else:
+        work["Zone"] = ""
+    if "Segment" in work.columns:
+        work["Segment"] = work["Segment"].fillna("").astype(str).str.strip()
+    else:
+        work["Segment"] = ""
+
+    if "territory_id" not in work.columns:
+        mapping = load_territory_mapping()
+        if not mapping.empty:
+            m_sub = mapping[["csv_zone", "territory_id"]].drop_duplicates("csv_zone")
+            work = work.merge(m_sub, left_on="Zone", right_on="csv_zone", how="left").drop(columns=["csv_zone"])
+        else:
+            work["territory_id"] = work["Zone"].str.lower()
+
+    if "_date" not in work.columns:
+        return work.sort_values(["Segment", "Zone"]).reset_index(drop=True), {**meta, "grain_mode": "undated"}
+
+    # Tri canonique déterministe (garantit l'invariance à toute permutation des lignes)
+    work = work.sort_values(["_date", "Segment", "Zone"]).reset_index(drop=True)
+    work["_ym_key"] = work["_date"].dt.to_period("M").dt.to_timestamp()
+
+    kept_parts: list[pd.DataFrame] = []
+    grains_used: set[str] = set()
+    dropped_rows = 0
+
+    for (_seg, _ym), grp in work.groupby(["Segment", "_ym_key"], sort=True):
+        zones_present = set(grp["Zone"].unique())
+        if len(zones_present) <= 1:
+            kept_parts.append(grp)
+            z_only = next(iter(zones_present)) if zones_present else ""
+            if z_only in REGIONAL_PARENT_ZONES:
+                grains_used.add("regional_parent")
+            elif z_only in HISTORICAL_METRO_ZONES:
+                grains_used.add("historical_metro")
+            else:
+                grains_used.add("single_zone")
+            continue
+
+        # 1. Parent régional Casablanca-Settat présent -> conserver uniquement le parent régional
+        reg_mask = grp["Zone"].isin(REGIONAL_PARENT_ZONES)
+        if reg_mask.any():
+            kept = grp.loc[reg_mask]
+            dropped_rows += int(len(grp) - len(kept))
+            kept_parts.append(kept)
+            grains_used.add("regional_parent")
+            continue
+
+        # 2. Partition complète et mutuellement exclusive des 9 provinces Casablanca-Settat
+        prov_mask = (
+            ~grp["Zone"].isin(REGIONAL_AGGREGATE_ZONES)
+            & ~grp["Zone"].isin(CASABLANCA_SUBZONES)
+            & grp["territory_id"].isin(CANONICAL_9_PROVINCE_IDS)
+        )
+        prov_ids = set(grp.loc[prov_mask, "territory_id"].dropna().unique())
+        if prov_ids == CANONICAL_9_PROVINCE_IDS:
+            kept = grp.loc[prov_mask]
+            dropped_rows += int(len(grp) - len(kept))
+            kept_parts.append(kept)
+            grains_used.add("partition_9_provinces")
+            continue
+
+        # 3. Agrégat métropolitain historique Grand Casablanca présent sans les 9 provinces complètes
+        metro_mask = grp["Zone"].isin(HISTORICAL_METRO_ZONES)
+        if metro_mask.any():
+            kept = grp.loc[metro_mask]
+            dropped_rows += int(len(grp) - len(kept))
+            kept_parts.append(kept)
+            grains_used.add("historical_metro")
+            continue
+
+        # 4. Déduplication de chevauchements infra-régionaux (Casablanca direct vs 4 sous-zones ; inter-provincial)
+        kept = grp.copy()
+        if "Casablanca" in zones_present and (zones_present & CASABLANCA_SUBZONES):
+            kept = kept[~kept["Zone"].isin(CASABLANCA_SUBZONES)]
+        if (zones_present & INTERPROVINCIAL_ZONES) and (
+            set(kept["territory_id"].dropna().unique()) & {"casablanca", "mediouna", "nouaceur"}
+        ):
+            kept = kept[~kept["Zone"].isin(INTERPROVINCIAL_ZONES)]
+
+        dropped_rows += int(len(grp) - len(kept))
+        kept_parts.append(kept)
+        grains_used.add("disjoint_territories")
+
+    resolved = pd.concat(kept_parts, ignore_index=True) if kept_parts else work.iloc[0:0].copy()
+    resolved = resolved.drop(columns=["_ym_key"], errors="ignore")
+    resolved = resolved.sort_values(["_date", "Segment", "Zone"]).reset_index(drop=True)
+
+    warnings_list: list[str] = []
+    if dropped_rows > 0:
+        warnings_list.append(
+            f"Anti-double comptage géographique appliqué : {dropped_rows} ligne(s) redondante(s) parent/enfant "
+            "écartée(s) afin de conserver un grain territorial unique par période."
+        )
+    perimeter_break = "historical_metro" in grains_used and (
+        "regional_parent" in grains_used or "partition_9_provinces" in grains_used
+    )
+    if perimeter_break:
+        warnings_list.append(
+            "Rupture de périmètre administratif détectée dans la série : passage de l'ancien périmètre "
+            "Grand Casablanca au périmètre élargi Région Casablanca–Settat (9 préfectures/provinces)."
+        )
+
+    grain_label = (
+        next(iter(grains_used))
+        if len(grains_used) == 1
+        else "+".join(sorted(grains_used))
+    )
+    meta = {
+        "grain_mode": grain_label,
+        "grains_used": sorted(grains_used),
+        "rows_dropped_overlap": dropped_rows,
+        "perimeter_break": perimeter_break,
+        "is_stock": spec.stock_or_flow == "stock" or spec.valid_aggregation == "last",
+        "warnings": warnings_list,
+    }
+    return resolved, meta
+
+
 def extract_clean_indicator_frame(
     df: pd.DataFrame,
     indicator_key: str,
@@ -514,7 +768,8 @@ def extract_clean_indicator_frame(
     Extrait une vue propre et scientifiquement cohérente pour un indicateur donné :
       - Filtre strictement sur les segments natifs (évite les colonnes macro diffusées)
       - Exclut les benchmarks nationaux et segments composites (anti-double comptage)
-      - Applique le mode de fiabilité choisi (1, 2 ou 3)
+      - Applique la provenance au niveau cellule (KPI_Estimes / KPI_Calcules / broadcast)
+        AVANT le filtrage par mode de fiabilité (MI-005)
       - Exclut les zéros pré-ouverture lorsque applicable sans jamais imputer NaN -> 0
       - Attache la colonne `territory_id` canonique via territory_mapping.csv.
     """
@@ -537,26 +792,15 @@ def extract_clean_indicator_frame(
     if exclude_regional_aggregates:
         work = work[~work["Zone"].isin(REGIONAL_AGGREGATE_ZONES)]
 
-    # Filtrage par mode de fiabilité
+    # Provenance au niveau cellule (MI-005) avant filtrage de fiabilité
+    work["_cell_status"] = classify_cell_provenance(work, spec.column, spec.native_segments)
+
+    # Filtrage par mode de fiabilité sur la provenance cellule
     allowed_statuses = RELIABILITY_MODES.get(reliability_mode, RELIABILITY_MODES["all_observations"])["statuses"]
-    work = work[work["Statut_Donnee"].isin(allowed_statuses)]
+    work = work[work["_cell_status"].isin(allowed_statuses)]
 
     if segments:
         work = work[work["Segment"].isin(segments)]
-    if zones:
-        work = work[work["Zone"].isin(zones)]
-    if year_range is not None and "Annee" in work.columns:
-        work = work[pd.to_numeric(work["Annee"], errors="coerce").between(year_range[0], year_range[1])]
-    if months and "Mois" in work.columns:
-        work = work[pd.to_numeric(work["Mois"], errors="coerce").isin(months)]
-
-    # Conversion numérique sécurisée (sans remplacer NaN par 0)
-    work["_value"] = pd.to_numeric(work[spec.column], errors="coerce")
-    work["_value"] = work["_value"].replace([np.inf, -np.inf], np.nan)
-    work = work[work["_value"].notna()].copy()
-
-    if spec.exclude_preopening_zeros:
-        work = work[work["_value"] > 0].copy()
 
     # Date normalisée
     if "Date" in work.columns:
@@ -569,7 +813,7 @@ def extract_clean_indicator_frame(
     else:
         work["_date"] = pd.NaT
 
-    # Territoire canonique (réutilise territory_mapping.csv de la Section 09)
+    # Territoire canonique attaché avant le filtrage zones pour permettre la résolution d'alias (MI-032)
     mapping = load_territory_mapping()
     if not mapping.empty:
         m_sub = mapping[["csv_zone", "territory_id", "canonical_name", "geographic_level"]].drop_duplicates("csv_zone")
@@ -578,5 +822,41 @@ def extract_clean_indicator_frame(
         work["territory_id"] = work["Zone"].str.lower()
         work["canonical_name"] = work["Zone"]
         work["geographic_level"] = "Non classé"
+
+    if zones:
+        exact_mask = work["Zone"].isin(zones)
+        if exact_mask.any():
+            work = work[exact_mask]
+        elif not mapping.empty:
+            # Résolution d'alias canonique (ex: "Casablanca" -> "Préfecture de Casablanca" via territory_id)
+            requested_ids = set(
+                mapping.loc[
+                    mapping["csv_zone"].isin(zones) | mapping["canonical_name"].isin(zones) | mapping["territory_id"].isin(zones),
+                    "territory_id",
+                ]
+                .dropna()
+                .unique()
+            )
+            if requested_ids:
+                # Préférer les lignes provinciales non-sous-zones quand elles existent
+                alias_mask = work["territory_id"].isin(requested_ids)
+                work = work[alias_mask]
+            else:
+                work = work.iloc[0:0]
+        else:
+            work = work.iloc[0:0]
+
+    if year_range is not None and "Annee" in work.columns:
+        work = work[pd.to_numeric(work["Annee"], errors="coerce").between(year_range[0], year_range[1])]
+    if months and "Mois" in work.columns:
+        work = work[pd.to_numeric(work["Mois"], errors="coerce").isin(months)]
+
+    # Conversion numérique sécurisée (sans remplacer NaN par 0)
+    work["_value"] = pd.to_numeric(work[spec.column], errors="coerce")
+    work["_value"] = work["_value"].replace([np.inf, -np.inf], np.nan)
+    work = work[work["_value"].notna()].copy()
+
+    if spec.exclude_preopening_zeros:
+        work = work[work["_value"] > 0].copy()
 
     return work.sort_values(["_date", "Segment", "Zone"]).reset_index(drop=True)

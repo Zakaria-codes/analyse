@@ -488,7 +488,9 @@ def _fit_predict_sarima_css(
         y_hist.append(nxt_y)
         preds.append(nxt_y)
 
+    # MI-046 : persister explicitement `use_seasonal_diff` pour rejouer à l'identique le réglage validé
     return np.asarray(preds, dtype=float), fitted, {
+        "use_seasonal_diff": bool(use_seasonal_diff),
         "order": (1, d_ord, 1),
         "seasonal_order": (1, D_ord, 0, season),
         "phi1": round(phi1, 3),
@@ -583,8 +585,11 @@ def _fit_predict_ml_recursive(
     """
     X_df, y_sup, _ = build_supervised_dataset(dates, y, exog_df=exog_train, frequency=frequency)
     if X_df.empty or len(y_sup) < 12:
-        preds, fitted, hp = _fit_predict_ses(y, horizon)
-        return preds, fitted, hp, {}, "fallback_ses"
+        preds, fitted, hp_fb = _fit_predict_ses(y, horizon)
+        hp_fb = dict(hp_fb)
+        hp_fb["fallback_applied"] = True
+        hp_fb["fallback_reason"] = f"Échantillon supervisé insuffisant après lags (n={len(y_sup)} < 12)"
+        return preds, fitted, hp_fb, {}, "fallback_ses"
 
     feat_cols = list(X_df.columns)
     X_tr = X_df.to_numpy(dtype=float)
@@ -662,9 +667,9 @@ MODEL_LABELS_FR = {
     "moving_average": "Moyenne mobile",
     "exponential_smoothing": "Lissage exponentiel (SES)",
     "holt_winters": "Holt-Winters (amorti)",
-    "arima": "ARIMA",
-    "sarima": "SARIMA (saisonnier)",
-    "sarimax": "SARIMAX (exogènes causaux)",
+    "arima": "ARIMA (CSS)",
+    "sarima": "SARIMA (AR additif saisonnier CSS)",
+    "sarimax": "Régression Ridge exogène + AR(1)",
     "random_forest": "Random Forest Regressor (CART)",
     "xgboost": "XGBoost Regressor (natif)" if HAS_NATIVE_XGBOOST else "GBDT régularisé L2 (NumPy/SciPy)",
 }
@@ -705,8 +710,15 @@ def fit_and_forecast(
     elif model_key == "arima":
         preds, fitted, hp_out = _fit_predict_arima_css(y, horizon, order=tuple(hp_in.get("order", (1, 1, 1))))
     elif model_key == "sarima":
+        # MI-046 : accepter aussi seasonal_order si transmis sans use_seasonal_diff
+        if "use_seasonal_diff" in hp_in:
+            use_sd = bool(hp_in["use_seasonal_diff"])
+        elif "seasonal_order" in hp_in and len(hp_in["seasonal_order"]) >= 2:
+            use_sd = bool(hp_in["seasonal_order"][1] > 0)
+        else:
+            use_sd = True
         preds, fitted, hp_out = _fit_predict_sarima_css(
-            y, horizon, season=season, use_seasonal_diff=bool(hp_in.get("use_seasonal_diff", True))
+            y, horizon, season=season, use_seasonal_diff=use_sd
         )
     elif model_key == "sarimax":
         ex_tr = exog_df[exog_df["date"].isin(dt)].reset_index(drop=True) if (exog_df is not None and not exog_df.empty) else pd.DataFrame()
@@ -723,9 +735,13 @@ def fit_and_forecast(
         preds = np.maximum(0.0, preds)
 
     residuals = y - fitted
+    eff_label = MODEL_LABELS_FR.get(model_key, model_key)
+    if backend == "fallback_ses":
+        eff_label = f"{eff_label} [repli SES]"
+        notes.append("Historique supervisé insuffisant après lags : repli automatique vers Lissage Exponentiel (SES).")
     return ModelForecastResult(
         model_key=model_key,
-        model_label=MODEL_LABELS_FR.get(model_key, model_key),
+        model_label=eff_label,
         point_forecast=preds,
         fitted_in_sample=fitted,
         residuals_in_sample=residuals,

@@ -1,0 +1,5 @@
+# Dépendances de développement, tests et contrôle qualité (séparées du runtime, MI-066)
+-r requirements.txt
+pytest>=8.0.0,<10.0.0
+pytest-cov>=5.0.0,<8.0.0
+ruff>=0.6.0,<1.0.0

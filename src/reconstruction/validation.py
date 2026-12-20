@@ -184,13 +184,21 @@ def _build_gap_masks(n: int, scenarios: list[str], seed: int = 42) -> list[tuple
 
     for sc in scenarios:
         if sc == "isolated_random":
-            # 5 tirages aléatoires reproductibles de 15 % de points intérieurs masqués
+            # MI-014 : 5 tirages aléatoires reproductibles de points strictement isolés
+            # (aucun indice adjacent autorisé -> longueur maximale de lacune consécutive == 1)
             for rep in range(5):
                 m = np.zeros(n, dtype=bool)
-                k = max(2, int(round(0.15 * (n - 2))))
-                chosen = rng.choice(np.arange(1, n - 1), size=min(k, n - 2), replace=False)
-                m[chosen] = True
-                masks.append((f"Lacunes isolées (15 %, tirage {rep + 1})", 1, m))
+                k_target = max(2, int(round(0.15 * (n - 2))))
+                candidates = list(rng.permutation(np.arange(1, n - 1)))
+                chosen: list[int] = []
+                for idx_c in candidates:
+                    if len(chosen) >= k_target:
+                        break
+                    if (idx_c - 1) not in chosen and (idx_c + 1) not in chosen:
+                        chosen.append(int(idx_c))
+                if chosen:
+                    m[chosen] = True
+                    masks.append((f"Lacunes isolées strictes (max=1, tirage {rep + 1})", 1, m))
         elif sc.startswith("block_"):
             gap_len = int(sc.split("_")[1])
             if n >= gap_len + 6:
@@ -231,7 +239,7 @@ def _run_gap_benchmark_on_series(
     bucket_pred: dict[tuple[str, str, int], list[np.ndarray]] = {}
     bucket_rel_err: dict[tuple[str, str, int], list[np.ndarray]] = {}
 
-    for sc_name, gap_len, mask in mask_specs:
+    for _sc_name, gap_len, mask in mask_specs:
         sc_group = "Lacunes isolées (1 mois)" if gap_len == 1 else f"Lacune consécutive {gap_len} mois"
         y_masked = y_true.copy()
         y_masked[mask] = np.nan
