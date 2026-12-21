@@ -148,3 +148,32 @@ def test_panel_bootstrap_does_not_fall_back_to_univariate_for_short_series() -> 
     assert result["valid"] is False
     assert result["resampling_mode"] == "date_cluster_block"
     assert "minimum requis = 6" in result["note"]
+
+
+def test_unbalanced_panel_bootstrap_keeps_complete_date_clusters() -> None:
+    dates_list = list(pd.date_range("2020-01-01", periods=7, freq="MS")) + list(
+        pd.date_range("2020-09-01", periods=8, freq="MS")
+    )
+    date_values: list[pd.Timestamp] = []
+    groups: list[str] = []
+    values: list[float] = []
+    for i, date in enumerate(dates_list):
+        cluster_size = 2 if i % 2 == 0 else 3
+        for j in range(cluster_size):
+            date_values.append(date)
+            groups.append(f"territory_{j}")
+            values.append(float(i + j))
+
+    result = moving_block_bootstrap_ci(
+        values,
+        dates=date_values,
+        groups=groups,
+        block_length=3,
+        n_boot=200,
+        seed=123,
+    )
+
+    assert result["valid"] is True
+    assert result["bootstrap_sample_size_min"] >= len(values)
+    # Le bootstrap conserve les clusters complets : certaines réplications dépassent n.
+    assert result["bootstrap_sample_size_max"] > len(values)
