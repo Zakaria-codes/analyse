@@ -11,6 +11,7 @@ import pytest
 from src.forecasting.backtesting import (
     chronological_train_val_test_split,
     run_full_forecasting_pipeline,
+    run_rolling_origin_backtest,
 )
 from src.forecasting.data_preparation import (
     audit_forecastable_series,
@@ -245,3 +246,34 @@ def test_interval_calibration_and_model_naming_integrity() -> None:
         p1["models"][p1["best_model_key"]]["val_df"]["predicted"].to_numpy(),
         p2["models"][p2["best_model_key"]]["val_df"]["predicted"].to_numpy(),
     )
+
+
+def test_rolling_origin_backtest_rejects_irregular_or_invalid_inputs() -> None:
+    """Un backtest ne doit jamais traiter une lacune temporelle comme une période contiguë."""
+    regular_dates = pd.Series(pd.date_range("2020-01-01", periods=36, freq="MS"))
+    values = np.linspace(100.0, 135.0, 36)
+
+    gapped_dates = regular_dates.drop(index=18).reset_index(drop=True)
+    gapped_values = np.delete(values, 18)
+    with pytest.raises(ValueError, match="sans lacune"):
+        run_rolling_origin_backtest(
+            "naive", gapped_dates, gapped_values, exog_df=None, frequency="MS"
+        )
+
+    with pytest.raises(ValueError, match="Longueurs incompatibles"):
+        run_rolling_origin_backtest(
+            "naive", regular_dates, values[:-1], exog_df=None, frequency="MS"
+        )
+
+    with pytest.raises(ValueError, match="strictement croissantes"):
+        run_rolling_origin_backtest(
+            "naive", regular_dates.iloc[::-1].reset_index(drop=True), values,
+            exog_df=None, frequency="MS"
+        )
+
+    invalid_values = values.copy()
+    invalid_values[10] = np.nan
+    with pytest.raises(ValueError, match="doivent être finies"):
+        run_rolling_origin_backtest(
+            "naive", regular_dates, invalid_values, exog_df=None, frequency="MS"
+        )
