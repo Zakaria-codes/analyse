@@ -410,7 +410,7 @@ def render_page() -> None:
     with tab_comp:
         section_header(
             "Benchmark multi-modèles (Validation, Backtesting & Test final intact)",
-            "Tous les modèles sont comparés sur les mêmes dates de Test via `Ratio MAE vs Naïf (Test)` (< 1 = bat la persistance hors échantillon) et via MASE (rapporté à l'erreur saisonnière d'entraînement).",
+            "Tous les modèles sont comparés sur les mêmes dates de Test via les ratios MAE face au naïf persistant et au naïf saisonnier (< 1 = meilleure performance hors échantillon), en complément du MASE calculé sur l'échelle d'entraînement.",
         )
         fig_mase = plot_model_comparison_mase(comp_df, best_model_key=best_key)
         render_plotly(fig_mase, key=f"fc_plot_mase_{target_id}_{freq}_{rel_mode}")
