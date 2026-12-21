@@ -782,7 +782,10 @@ def run_reconstruction_pipeline(
     `mode` : `"audit-only"` | `"validate-methods"` | `"generate-candidate"` | `"compare"` | `"full"`.
     """
     from src.reconstruction.comparison import compare_original_vs_candidate, write_comparison_report
-    from src.reconstruction.provenance import ARCHIVED_ORIGINAL_CSV_SHA256
+    from src.reconstruction.provenance import (
+        ARCHIVED_ORIGINAL_CSV_SHA256,
+        ORIGINAL_CSV_SHA256,
+    )
     from src.reconstruction.sensitivity import run_statistical_sensitivity, write_sensitivity_report
 
     out_dir = Path(output_dir)
