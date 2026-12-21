@@ -878,7 +878,10 @@ def run_reconstruction_pipeline(
         outputs["sensitivity_report"] = str(sens_path)
 
     # Re-vérifier l'immutabilité absolue du CSV original en fin de pipeline
-    immut_after = verify_original_dataset_immutability(original_csv)
+    immut_after = verify_original_dataset_immutability(
+        original_csv,
+        expected_sha256=immut["expected_sha256"],
+    )
     if not immut_after["immutable"]:
         raise RuntimeError("ALTÉRATION DÉTECTÉE sur le CSV original après exécution du pipeline !")
     outputs["immutability_after"] = immut_after
