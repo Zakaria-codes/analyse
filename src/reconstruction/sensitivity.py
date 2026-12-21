@@ -212,7 +212,7 @@ def run_statistical_sensitivity(
             tgts = {}
             for yr in np.unique(yrs):
                 idx = np.where(yrs == yr)[0]
-                if len(idx) == 12:
+                if len(idx) == 12 and np.array_equal(np.sort(mos[idx]), np.arange(1, 13)):
                     tgts[int(yr)] = float(np.sum(vals[idx])) if ctype == "sum" else float(np.mean(vals[idx]))
             trajs = generate_reconciled_trajectories(
                 vals, yrs, mos, res_arr, annual_targets=tgts, constraint_type=ctype, n_trajectories=25, seed=seed
@@ -223,18 +223,42 @@ def run_statistical_sensitivity(
             ][["Date", "IPC_Carburants_Base2017"]]
             merged = pd.merge(sub[["Date"]].reset_index(drop=True), ipc, on="Date", how="inner")
             if len(merged) == len(vals):
-                fuel = merged["IPC_Carburants_Base2017"].to_numpy(dtype=float)
-                rs = [float(stats.pearsonr(trajs[k], fuel)[0]) for k in range(trajs.shape[0])]
-                drs = [float(stats.pearsonr(np.diff(trajs[k]), np.diff(fuel))[0]) for k in range(trajs.shape[0])]
-                traj_rows.append(
-                    {
-                        "Série vs IPC Carburants (2017–2024)": f"{seg} ({col})",
-                        "Trajectoires": 25,
-                        "Pearson r [P10 ; P90]": f"[{np.quantile(rs, 0.1):.3f} ; {np.quantile(rs, 0.9):.3f}]",
-                        "Pearson ΔMoM [P10 ; P90]": f"[{np.quantile(drs, 0.1):.3f} ; {np.quantile(drs, 0.9):.3f}]",
-                        "Interprétation": "Les corrélations en niveaux restent dominées par la tendance annuelle ; les corrélations mensuelles différenciées (ΔMoM) sont fortement sensibles aux résidus de désagrégation.",
-                    }
-                )
+                fuel = pd.to_numeric(merged["IPC_Carburants_Base2017"], errors="coerce").to_numpy(dtype=float)
+                dates = pd.to_datetime(merged["Date"], errors="coerce")
+                level_valid = np.isfinite(fuel) & np.isfinite(vals)
+                if (
+                    not dates.isna().any()
+                    and int(level_valid.sum()) >= 8
+                    and np.std(fuel[level_valid]) > 1e-12
+                ):
+                    rs = [
+                        float(stats.pearsonr(trajs[k, level_valid], fuel[level_valid])[0])
+                        for k in range(trajs.shape[0])
+                        if np.std(trajs[k, level_valid]) > 1e-12
+                    ]
+                    serial = dates.dt.year.to_numpy(dtype=int) * 12 + dates.dt.month.to_numpy(dtype=int)
+                    consecutive = np.diff(serial) == 1
+                    fuel_diff = np.diff(fuel)
+                    diff_valid = consecutive & np.isfinite(fuel_diff)
+                    drs = []
+                    if int(diff_valid.sum()) >= 6 and np.std(fuel_diff[diff_valid]) > 1e-12:
+                        for k in range(trajs.shape[0]):
+                            traj_diff = np.diff(trajs[k])
+                            if np.std(traj_diff[diff_valid]) > 1e-12:
+                                drs.append(float(stats.pearsonr(traj_diff[diff_valid], fuel_diff[diff_valid])[0]))
+                    if rs:
+                        traj_rows.append(
+                            {
+                                "Série vs IPC Carburants (2017–2024)": f"{seg} ({col})",
+                                "Trajectoires": len(rs),
+                                "Pearson r [P10 ; P90]": f"[{np.quantile(rs, 0.1):.3f} ; {np.quantile(rs, 0.9):.3f}]",
+                                "Pearson ΔMoM [P10 ; P90]": (
+                                    f"[{np.quantile(drs, 0.1):.3f} ; {np.quantile(drs, 0.9):.3f}]"
+                                    if drs else "Non calculable — transitions consécutives insuffisantes"
+                                ),
+                                "Interprétation": "Les corrélations en niveaux restent dominées par la tendance annuelle ; les corrélations mensuelles différenciées (ΔMoM) excluent les transitions qui traversent une lacune.",
+                            }
+                        )
 
     return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
