@@ -359,15 +359,23 @@ def test_rolling_origin_backtest_retunes_inside_each_fold() -> None:
     values = 100.0 + 0.5 * np.arange(72, dtype=float) + 8.0 * np.sin(
         2.0 * np.pi * np.arange(72, dtype=float) / 12.0
     )
-    result = run_rolling_origin_backtest(
-        "naive", dates, values, exog_df=None, frequency="MS",
-        n_splits=4, horizon=6, retune_each_origin=True,
+    result_a = run_rolling_origin_backtest(
+        "moving_average", dates, values, exog_df=None, frequency="MS",
+        n_splits=4, horizon=6, hyperparams={"window": 3}, retune_each_origin=True,
     )
-    assert result["nested_tuning"] is True
-    assert result["n_folds_completed"] >= 1
-    assert result["n_folds_skipped"] >= 0
-    assert result["folds_df"]["Tuning imbriqué"].all()
-    assert len(result["residuals"]) == len(result["predictions_df"])
+    result_b = run_rolling_origin_backtest(
+        "moving_average", dates, values, exog_df=None, frequency="MS",
+        n_splits=4, horizon=6, hyperparams={"window": 12}, retune_each_origin=True,
+    )
+    assert result_a["nested_tuning"] is True
+    assert result_a["n_folds_completed"] >= 1
+    assert result_a["n_folds_skipped"] >= 0
+    assert result_a["folds_df"]["Tuning imbriqué"].all()
+    assert len(result_a["residuals"]) == len(result_a["predictions_df"])
+    # Les paramètres globaux fournis ne changent pas les prédictions : chaque fold les retune.
+    pd.testing.assert_frame_equal(
+        result_a["predictions_df"], result_b["predictions_df"]
+    )
 
 
 def test_fit_and_forecast_rejects_irregular_or_non_finite_inputs() -> None:
