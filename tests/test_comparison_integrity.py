@@ -230,3 +230,33 @@ def test_physical_observation_counter_uses_native_indicator_rows() -> None:
 
     assert _count_physical_observations(frame) >= 1
     assert _count_physical_observations(pd.DataFrame()) == 0
+
+def test_step_jump_metrics_do_not_bridge_missing_months() -> None:
+    from src.reconstruction.comparison import _step_jump_metrics
+
+    dates = pd.date_range("2020-01-01", periods=15, freq="MS").delete(7)
+    serial = dates.year * 12 + dates.month
+    values = 100.0 * (1.1 ** np.arange(len(dates)))
+    # Inject an additional jump at the first observation after the calendar gap.
+    values[7] *= 1.5
+    frame = pd.DataFrame(
+        {
+            "Date": dates.strftime("%Y-%m"),
+            "Annee": dates.year,
+            "Mois": dates.month,
+            "Segment": "Tramway_Casa",
+            "Zone": "Casablanca",
+            "Voyageurs_Mois": values,
+        }
+    )
+
+    jan_mean, other_mean, ratio = _step_jump_metrics(
+        frame, "Tramway_Casa", "Casablanca", "Voyageurs_Mois"
+    )
+
+    assert jan_mean is not None
+    assert other_mean is not None
+    assert ratio is not None
+    assert np.isclose(other_mean, 10.0, atol=0.02)
+    assert np.isclose(ratio, 1.0, atol=0.02)
+
