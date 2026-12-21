@@ -60,7 +60,27 @@ Le taux de 6,87 % mesure la part des lignes portant les statuts internes `Reelle
 
 Les analyses statistiques doivent continuer à séparer les données directes, calculées, mixtes, interpolées et estimées. Les intervalles de confiance statistiques ne corrigent pas l'incertitude liée à la reconstruction ou à l'absence de source primaire.
 
-## 5. Améliorations prioritaires de la traçabilité
+## 5. Audit du moteur statistique — correction du block bootstrap
+
+L'inspection de `src/statistical_reliability.py` a révélé un défaut méthodologique dans le bootstrap par panel :
+
+- les dates distinctes étaient triées, puis les blocs mobiles étaient tirés parmi toutes les fenêtres possibles ;
+- une fenêtre pouvait donc traverser une lacune temporelle (par exemple passer directement de juin à septembre) et traiter artificiellement ces périodes comme contiguës ;
+- lorsque le panel avait moins de six dates distinctes ou un seul territoire, le code retombait silencieusement sur le bootstrap univarié, ignorant les dates et la structure temporelle fournies.
+
+### Correction appliquée sur la branche d'audit
+
+Le bootstrap panel construit maintenant des séquences de dates régulières séparées aux ruptures de cadence. Les fenêtres admissibles sont calculées à l'intérieur de chaque séquence uniquement. La taille de bloc demandée est refusée si elle ne tient dans aucune séquence ; un panel trop court retourne un résultat invalide explicite au lieu de masquer le problème par un fallback univarié. Le traitement accepte également un panel mono-territoire tout en conservant son axe temporel.
+
+Des tests ciblés ont été ajoutés pour vérifier :
+- deux séquences mensuelles séparées par une lacune : seules les fenêtres entièrement contiguës sont admissibles ;
+- refus d'une taille de bloc supérieure à la plus longue séquence ;
+- refus d'entrées `values/dates/groups` de longueurs différentes ;
+- refus d'un panel de moins de six dates sans fallback univarié.
+
+**Limite de validation :** les modifications sont publiées sur la branche GitHub d'audit, mais aucun run GitHub Actions n'est disponible dans le dépôt à cet instant. Les tests ajoutés n'ont donc pas encore été exécutés dans l'environnement CI ; ils ne doivent pas être présentés comme passés.
+
+## 6. Améliorations prioritaires de la traçabilité
 
 Pour chaque source tabulaire, compléter progressivement le registre avec :
 
@@ -75,7 +95,7 @@ Pour chaque source tabulaire, compléter progressivement le registre avec :
 
 Ne pas transformer automatiquement les références en statut « vérifié » sans document primaire inspectable. Si une source n'est plus accessible, conserver la référence et marquer explicitement la limite.
 
-## 6. État de l'audit
+## 7. État de l'audit
 
 - **Confirmé dans les fichiers documentaires :** les 18 sources tabulaires sont référencées et déclarées sans artefact primaire dans le dépôt.
 - **Non vérifié dans cet audit :** l'exactitude de chaque valeur du CSV, l'existence éventuelle de documents dans des espaces externes et la reproduction indépendante des transformations.
