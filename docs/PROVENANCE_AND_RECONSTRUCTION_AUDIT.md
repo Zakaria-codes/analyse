@@ -15,8 +15,8 @@ Les observations officielles du mois de recensement sont comparées au tableau H
 
 Références HCP :
 - [RGPH 2014 — tableau détaillé Casablanca-Settat](https://www.hcp.ma/reg-casablanca/attachment/613321/)
-- [RGPH 2024 — tableau national détaillé, Maroc en chiffres 2025](https://www.hcp.ma/file/246113/)
-- [Page régionale HCP RGPH 2024](https://www.hcp.ma/reg-casablanca/نتائج-الإحصاء-العام-للسكان-والسكنى-2024_a126.html)
+- [RGPH 2024 — tableau national détaillé, Maroc en chiffres 2025](https://www.hcp.ma/file/246113/#page=16)
+- [Page régionale HCP RGPH 2024](https://www.hcp.ma/reg-casablanca/RGPH-2024_r14.html)
 
 **Conflit documentaire à ne pas masquer :** le tableau national détaillé RGPH 2024 indique 7 688 967 habitants pour Casablanca–Settat, et les neuf lignes provinciales du CSV donnent exactement ce total. La page régionale HCP affiche 7 866 967, soit 178 000 de plus. L'audit ne présume pas de la cause ; le tableau détaillé est retenu comme référence de rapprochement car ses neuf valeurs provinciales s'additionnent exactement. Une clarification écrite du HCP reste souhaitable. Aucune correction du CSV n'est autorisée sur la seule base de la page contradictoire.
 
