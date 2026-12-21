@@ -191,7 +191,7 @@ L'inspection de `src/forecasting/features.py`, `src/forecasting/models.py`, `src
 ### 11.3 Conséquences et améliorations recommandées
 
 - Décrire les exogènes historiques comme observées à la date cible et les exogènes futures comme projetées ; ne pas revendiquer une causalité stricte de toutes les colonnes.
-- Évaluer séparément la qualité des projections exogènes par backtesting temporel.
+- La qualité des projections exogènes est désormais évaluée séparément dans chaque fold imbriqué (MAE/sMAPE par variable), sans utiliser les valeurs futures pour générer les prévisions.
 - Envisager une calibration des modèles sur des exogènes historiques elles-mêmes prédites à chaque origine (pseudo-out-of-sample), afin de réduire le décalage train–forecast.
 - Intégrer éventuellement les diagnostics ADF/KPSS existants dans un protocole par fenêtre d'entraînement, ainsi que des diagnostics résiduels, sans transformer automatiquement leurs résultats en choix de modèle.
 - Distinguer dans l'interface « choc atypique détecté » de « rupture structurelle confirmée ».
@@ -324,3 +324,16 @@ Le pipeline calcule désormais, à partir des résidus des folds rolling-origin 
 Les résultats sont joints à chaque modèle et affichés dans la page Forecasting ainsi que dans le tableau de comparaison. Si le nombre de résidus est inférieur à 12 ou si la série est constante, les tests sont explicitement non calculés.
 
 Ces diagnostics ne participent pas au choix du modèle et ne transforment pas les p-values en preuve : les échantillons peuvent être petits, les folds peu nombreux et les hypothèses de tests imparfaites sur des résidus multi-origines. Ils servent à signaler des défauts possibles dans les erreurs de prévision et à guider l'interprétation des intervalles heuristiques.
+
+
+## 19. Évaluation hors échantillon des variables exogènes
+
+Le décalage entre exogènes historiques observées et exogènes futures projetées est maintenant mesuré, plutôt que seulement signalé.
+
+À chaque origine du backtesting :
+1. Le moteur extrait les valeurs exogènes disponibles jusqu'à l'origine.
+2. Il projette les variables futures avec `forecast_exogenous_causally`.
+3. Après génération des prévisions, il compare ces projections aux valeurs exogènes réellement observées dans la fenêtre du fold.
+4. Il rapporte MAE et sMAPE par variable et par fold, ainsi qu'un sMAPE moyen dans le tableau des folds.
+
+Les valeurs exogènes futures réelles ne sont utilisées qu'après coup pour calculer les métriques ; elles ne sont jamais transmises à la fonction de prévision du fold. Les résultats sont visibles dans l'onglet Backtesting. Ils quantifient l'erreur des hypothèses exogènes, mais ne propagent pas encore cette erreur dans les intervalles du modèle cible.
