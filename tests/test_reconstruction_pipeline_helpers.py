@@ -116,3 +116,34 @@ def test_recompute_derived_passenger_columns_updates_only_reconstructed_rows() -
     assert candidate.loc[1, "Indice_Frequentation_Base100"] == 200.0
     assert np.isclose(candidate.loc[1, "Variation_Mensuelle_Pct"], 100.0 * (5800 - 3100) / 3100)
     assert np.isclose(candidate.loc[2, "Variation_Mensuelle_Pct"], 100.0 * (3100 - 5800) / 5800)
+
+def test_apply_denton_to_block_rejects_calendar_gaps_without_mutating_data() -> None:
+    candidate = _monthly_block().drop(index=5).reset_index(drop=True)
+    original = candidate.copy(deep=True)
+
+    result = _apply_denton_to_block(
+        candidate,
+        pd.Series(True, index=candidate.index),
+        "Voyageurs_Mois",
+        integer_valued=False,
+    )
+
+    assert result == {}
+    pd.testing.assert_frame_equal(candidate, original)
+
+
+def test_apply_denton_to_block_rejects_duplicate_months_without_mutating_data() -> None:
+    candidate = _monthly_block()
+    candidate.loc[6, "Date"] = candidate.loc[5, "Date"]
+    original = candidate.copy(deep=True)
+
+    result = _apply_denton_to_block(
+        candidate,
+        pd.Series(True, index=candidate.index),
+        "Voyageurs_Mois",
+        integer_valued=False,
+    )
+
+    assert result == {}
+    pd.testing.assert_frame_equal(candidate, original)
+
