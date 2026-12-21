@@ -7,7 +7,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.reconstruction.comparison import _check_unvalidated_metadata, compare_original_vs_candidate
+from src.reconstruction.comparison import (
+    _check_change_log_traceability,
+    _check_uncertainty_metadata,
+    _check_unvalidated_metadata,
+    compare_original_vs_candidate,
+)
 from src.reconstruction.provenance import ORIGINAL_CSV_SHA256
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,3 +110,70 @@ def test_unvalidated_metadata_rejects_status_promotion() -> None:
     )
 
     assert _check_unvalidated_metadata(metadata) is False
+
+
+def test_change_log_traceability_requires_unique_documented_metadata_links() -> None:
+    metadata = pd.DataFrame(
+        [
+            {
+                "Date": "2024-01",
+                "Segment": "Tramway_Casa",
+                "Zone": "Casablanca",
+                "Indicator": "Voyageurs_Mois",
+                "Reconstruction_Method": "Denton-Cholette",
+                "Change_Reason": "Réconciliation annuelle",
+            }
+        ]
+    )
+    change_log = pd.DataFrame(
+        [
+            {
+                "Date": "2024-01",
+                "Segment": "Tramway_Casa",
+                "Zone": "Casablanca",
+                "Indicator": "Voyageurs_Mois",
+                "Method": "Denton-Cholette",
+                "Reason": "Réconciliation annuelle",
+            }
+        ]
+    )
+
+    assert _check_change_log_traceability(metadata, change_log) is True
+    assert _check_change_log_traceability(metadata, change_log.iloc[0:0]) is False
+
+    unmatched = change_log.copy()
+    unmatched.loc[0, "Date"] = "2024-02"
+    assert _check_change_log_traceability(metadata, unmatched) is False
+
+
+def test_uncertainty_metadata_requires_ordered_documented_intervals() -> None:
+    valid = pd.DataFrame(
+        {
+            "Reconstructed_Value": [100.0],
+            "Uncertainty_Lower": [80.0],
+            "Uncertainty_Upper": [120.0],
+            "Calibration_Method": ["Bootstrap empirique par blocs"],
+        }
+    )
+    assert _check_uncertainty_metadata(valid) is True
+
+    reversed_bounds = valid.copy()
+    reversed_bounds.loc[0, "Uncertainty_Lower"] = 130.0
+    assert _check_uncertainty_metadata(reversed_bounds) is False
+
+    undocumented = valid.copy()
+    undocumented.loc[0, "Calibration_Method"] = "Indisponible (non calibrable)"
+    assert _check_uncertainty_metadata(undocumented) is False
+
+
+def test_uncertainty_metadata_rejects_arbitrary_fixed_width_intervals() -> None:
+    metadata = pd.DataFrame(
+        {
+            "Reconstructed_Value": [100.0],
+            "Uncertainty_Lower": [90.0],
+            "Uncertainty_Upper": [110.0],
+            "Calibration_Method": ["Intervalle arbitraire ±10%"],
+        }
+    )
+
+    assert _check_uncertainty_metadata(metadata) is False
