@@ -43,7 +43,8 @@ Ce document décrit le protocole scientifique du module `09 — Prévisions et i
 
 ## 4. Incertitude, sensibilité et projections 2030
 
-- **Intervalles de prévision 80 % et 95 %** : échelle résiduelle robuste calibrée sur les résidus hors échantillon (moyenne écart-type / MAD) avec élargissement croissant en $h^{\gamma}$ ($\gamma \in [0,42 ; 0,50]$) et contrainte de non-négativité sur les volumes/taux positifs.
+- **Intervalles heuristiques affichés aux niveaux nominaux 80 % et 95 %** : échelle résiduelle pré-test combinant résidus de backtesting, Validation et ajustement, puis élargissement en $h^{\gamma}$ ($\gamma \in [0,42 ; 0,50]$). Les multiplicateurs normaux ne constituent pas une calibration conformelle et la couverture nominale n'est pas garantie. Les résidus de Validation peuvent avoir participé au tuning ; la calibration peut donc être optimiste. La contrainte de non-négativité est appliquée aux volumes/taux positifs.
+- **Couverture empirique (PICP)** : proportion de valeurs Test comprises dans les intervalles, rapportée séparément des niveaux nominaux. Avec 12 observations Test, chaque observation représente 8,3 points de pourcentage ; avec 4 observations, 25 points. Ces taux sont descriptifs et ne prouvent pas une couverture à long terme de 80 % ou 95 %.
 - **Sensibilité aux données reconstruites** : comparaison systématique entre les modes `1. Officielles uniquement`, `2. Officielles + Mixtes` et `3. Toutes observations`.
 - **Projections annuelles 2030** : autorisées uniquement si la série se termine $\ge 2022$ et dispose d'un historique suffisant ($n \ge 36$ mois ou $\ge 6$ ans), avec agrégation stricte **Flux (`sum`) vs Stock (`last`) vs Taux/Indice (`mean`)**.
 - **Portabilité Windows / Linux** : les algorithmes utilisent nativement `xgboost`/`prophet` lorsqu'ils sont installés et autorisés par la politique système, et disposent d'implémentations mathématiques exactes en NumPy/SciPy pur lorsque des extensions Cython sont bloquées.
