@@ -669,7 +669,11 @@ def build_candidate_dataset(
                 bench_ref = str(row_orig["Indicateur_Macro_Officiel"])[:120] if pd.notna(row_orig["Indicateur_Macro_Officiel"]) else "—"
                 bench_per = str(row_orig["Annee"])
                 rel_cat = prov["reliability_category"]
-                val_st = "Non validée — valeur originale conservée"
+                val_st = (
+                    "Non validée — ajustement dérivé cohérent"
+                    if changed
+                    else "Non validée — valeur originale conservée"
+                )
                 gap_l = np.nan
                 reason = (
                     "Ajustement dérivé cohérent avec le flux primaire réconcilié"
