@@ -657,6 +657,23 @@ def run_full_forecasting_pipeline(
     else:
         comparison_df["Ratio MAE vs Naïf (Test)"] = np.nan
 
+    # Référence saisonnière sur exactement la même fenêtre Test, même si elle n'a pas été sélectionnée.
+    seasonal_fit = fit_and_forecast(
+        "seasonal_naive", d_tv, y_tv, horizon=len(y_te),
+        frequency=prepared.frequency, allow_non_negative=allow_non_negative,
+    )
+    seasonal_metrics = compute_forecast_metrics(
+        y_te, seasonal_fit.point_forecast, y_tv, season=season
+    )
+    seasonal_te_mae = seasonal_metrics.get("mae")
+    comparison_df["Test MAE Naïf saisonnier (référence)"] = seasonal_te_mae
+    if seasonal_te_mae is not None and seasonal_te_mae > 1e-12 and not comparison_df.empty:
+        comparison_df["Ratio MAE vs Naïf saisonnier (Test)"] = (
+            pd.to_numeric(comparison_df["Test MAE"], errors="coerce") / seasonal_te_mae
+        ).round(3)
+    else:
+        comparison_df["Ratio MAE vs Naïf saisonnier (Test)"] = np.nan
+
     best_key, rationale_fr = select_best_model(comparison_df, reconstructed_pct=reconstructed_pct)
     best_art = model_artifacts[best_key]
 
