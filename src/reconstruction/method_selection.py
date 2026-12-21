@@ -60,7 +60,8 @@ def select_best_methods_from_validation(results_df: pd.DataFrame) -> dict[tuple[
             mean_rmse = float(np.average(rmse_vals[valid_r], weights=w[valid_r])) if np.any(valid_r) else np.nan
             ann_values = pd.to_numeric(mg["annual_reconcil_err_pct"], errors="coerce").to_numpy(dtype=float)
             ann_values = ann_values[np.isfinite(ann_values)]
-            # Retenir le pire scénario : une moyenne pourrait masquer une violation isolée.\n            ann_err = float(np.max(np.abs(ann_values))) if len(ann_values) else np.nan
+            # Retenir le pire scénario : une moyenne pourrait masquer une violation isolée.
+            ann_err = float(np.max(np.abs(ann_values))) if len(ann_values) else np.nan
             jan_r = mg["jan_step_ratio"].dropna().mean() if mg["jan_step_ratio"].notna().any() else np.nan
             growth_d = mg["growth_distortion_pp"].dropna().mean() if mg["growth_distortion_pp"].notna().any() else np.nan
             summary_rows.append(
