@@ -219,7 +219,7 @@ def moving_block_bootstrap_ci(
             requested = (
                 int(block_length)
                 if block_length is not None
-                else max(2, min(12, int(round(n_t ** (1.0 / 3.0))))
+                else max(2, min(12, int(round(n_t ** (1.0 / 3.0)))))
             )
             b_len = min(requested, max_run) if block_length is None else requested
             if b_len < 2 or b_len > max_run:
