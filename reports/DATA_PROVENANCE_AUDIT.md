@@ -458,3 +458,9 @@ Trois tests ciblés couvrent la violation de contrainte, l'absence de preuve et 
 
 **Statut :** changements publiés sur la branche d'audit. Leur exécution reste à confirmer ; aucun résultat de test n'est revendiqué pour ces nouveaux cas.
 
+## 29. Complétude calendaire des métriques annuelles
+
+La validation des métriques annuelles se basait auparavant sur le seul nombre de lignes (12). Douze observations pouvaient donc être interprétées comme une année complète même si un mois était dupliqué et qu'un autre était absent.
+
+Les calculs de réconciliation annuelle, de profil saisonnier, de cibles de désagrégation et d'arrondi de Hamilton exigent maintenant exactement une observation pour chacun des mois 1 à 12. Un test synthétique vérifie qu'une année contenant un mois dupliqué ne produit ni erreur de réconciliation ni profil saisonnier présenté comme complet. Test ajouté, exécution à confirmer.
+
