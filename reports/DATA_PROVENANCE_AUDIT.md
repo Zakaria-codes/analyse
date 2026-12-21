@@ -262,7 +262,7 @@ Le backtesting du pipeline utilise maintenant `retune_each_origin=True`. Pour ch
 2. Les candidats d'hyperparamètres sont comparés uniquement sur cette validation interne.
 3. Le modèle est réajusté sur tout le passé de l'origine avec les paramètres retenus.
 4. La fenêtre de test du fold est prédite sans avoir servi au tuning.
-5. Si l'entraînement interne minimal ne peut pas être constitué (24 mois en mensuel, 4 années en annuel), le fold est ignoré plutôt que d'utiliser des hyperparamètres provenant d'une validation future.
+5. Si l'entraînement interne minimal ne peut pas être constitué (12 mois pour les modèles simples, 24 mois pour ML, 30 mois pour SARIMA/SARIMAX, 4 années en annuel), le fold est ignoré plutôt que d'utiliser des hyperparamètres provenant d'une validation future.
 
 Les sorties exposent `Tuning imbriqué`, `n_folds_requested`, `n_folds_completed` et `n_folds_skipped`. Le backtesting du pipeline principal et celui utilisé pour la calibration pré-Validation appliquent ce protocole.
 
