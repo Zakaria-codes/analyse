@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from src.reconstruction.method_selection import select_best_methods_from_validation
 from src.reconstruction.validation import _build_gap_masks, compute_reconstruction_metrics
