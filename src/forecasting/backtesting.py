@@ -479,9 +479,9 @@ def run_full_forecasting_pipeline(
     Exécute le pipeline complet :
       1. Split chronologique Train / Validation / Test intact
       2. Tuning sur Validation pour chaque modèle éligible
-      3. Backtesting rolling-origin sur Train + Validation
+      3. Backtesting rolling-origin imbriqué sur Train + Validation
       4. Évaluation finale sur le jeu de Test intact (MAE, RMSE, MAPE, sMAPE, MASE, R², PICP 80/95)
-      5. Sélection automatique du meilleur modèle sur Validation + stabilité
+      5. Sélection automatique du meilleur modèle sur Validation uniquement
       6. Ré-entraînement sur tout l'historique et génération des prévisions futures + IC 80/95 % + 2030.
     """
     if not prepared.is_eligible:
@@ -533,6 +533,7 @@ def run_full_forecasting_pipeline(
             hyperparams=best_hp,
             allow_non_negative=allow_non_negative,
             align_to_year_end=align_year_end,
+            retune_each_origin=True,
         )
 
         # MI-043 : Couverture pré-test sur la fenêtre Validation calibrée STRICTEMENT sur Train uniquement
@@ -558,6 +559,7 @@ def run_full_forecasting_pipeline(
             hyperparams=best_hp,
             allow_non_negative=allow_non_negative,
             align_to_year_end=align_year_end,
+            retune_each_origin=True,
         )
         sigma_val_check = estimate_residual_scale(tr_fit.residuals_in_sample, bt_train_only["residuals"])
         val_pis_check = compute_prediction_intervals(val_pred, sigma_val_check, model_key=m_key, allow_non_negative=allow_non_negative)
