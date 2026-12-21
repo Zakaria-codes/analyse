@@ -74,7 +74,7 @@ def test_scatter_plot_adds_trendline_for_non_degenerate_sample() -> None:
 
     assert len(fig.data) == 2
     assert fig.data[0].name == "Observations alignées"
-    assert "Régression linéaire" in fig.data[1].name
+    assert "Tendance linéaire (MCO)" == fig.data[1].name
 
 
 def test_time_series_chart_includes_available_moving_averages_and_breaks() -> None:
