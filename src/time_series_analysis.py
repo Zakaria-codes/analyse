@@ -713,9 +713,11 @@ def _extract_longest_contiguous_block(series: pd.Series) -> tuple[pd.Series, dic
         diffs = pd.Series(s.index).diff().dropna().dt.days
         min_step = int(diffs.min()) if not diffs.empty else 30
         if 25 <= min_step <= 35:
+            s.index = s.index.to_period("M").to_timestamp(how="start")
             full_idx = pd.date_range(s.index.min(), s.index.max(), freq="MS")
             s = s.reindex(full_idx)
         elif 300 <= min_step <= 400:
+            s.index = s.index.to_period("Y").to_timestamp(how="start")
             full_idx = pd.date_range(s.index.min(), s.index.max(), freq="YS")
             s = s.reindex(full_idx)
 
