@@ -63,7 +63,7 @@ def test_forecast_trajectory_handles_empty_optional_frames() -> None:
     empty = pd.DataFrame(columns=["date", "predicted"])
     future = pd.DataFrame(columns=["date", "forecast", "lower_95", "upper_95", "lower_80", "upper_80"])
 
-    fig = plot_forecast_trajectory(hist, empty, future, {"val_end": "2024-02"}, "Titre", "Unité", "Modèle")
+    fig = plot_forecast_trajectory(hist, empty, future, {"val_end": "2024-03"}, "Titre", "Unité", "Modèle")
     assert len(fig.data) == 1
     assert fig.data[0].name == "Historique (Train & Validation)"
 
