@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from src.forecasting.backtesting import (
+    build_annual_2030_projection,
     chronological_train_val_test_split,
     run_full_forecasting_pipeline,
     run_rolling_origin_backtest,
@@ -387,3 +388,24 @@ def test_fit_and_forecast_rejects_irregular_or_non_finite_inputs() -> None:
     invalid[4] = np.inf
     with pytest.raises(ValueError, match="valeurs finies"):
         fit_and_forecast("naive", dates, invalid, horizon=3)
+
+
+def test_annual_2030_projection_exposes_correlation_sensitivity(real_df: pd.DataFrame) -> None:
+    prepared = prepare_forecast_series(
+        real_df, "monthly_passengers", segment="Bus_Casa"
+    )
+    assert prepared.projection_2030_justified is True
+    projection = build_annual_2030_projection(
+        prepared, best_model_key="naive", best_hp={}, sigma_1=1.0
+    )
+    future = projection[projection["Statut"] == "Projection (conditionnelle)"]
+    assert not future.empty
+    required = [
+        "IC 95 % bas (rho=0,00)",
+        "IC 95 % haut (rho=0,00)",
+        "IC 95 % bas (rho=0,90)",
+        "IC 95 % haut (rho=0,90)",
+        "Élargissement IC95 rho 0→0,9 (%)",
+    ]
+    assert set(required).issubset(projection.columns)
+    assert future[required[:4]].notna().all().all()
