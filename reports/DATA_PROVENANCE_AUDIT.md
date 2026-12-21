@@ -349,3 +349,16 @@ Les valeurs exogènes futures réelles ne sont utilisées qu'après coup pour ca
 - **Conséquence : aucun test ajouté dans cette session ne peut être déclaré exécuté ou passé.** Les tests sont présents dans le dépôt, mais leur exécution complète sur Python 3.11/3.12 reste la condition finale avant de considérer l'audit comme validé en exécution.
 
 La distinction est maintenue entre correction publiée, vérification statique via les fichiers GitHub et validation automatisée réellement exécutée.
+
+
+## 21. Détecteur de chocs — suppression d'une définition redondante
+
+La revue du module `src/time_series_analysis.py` a révélé deux définitions successives de `detect_structural_breaks`. En Python, la seconde définition remplaçait silencieusement la première au chargement du module. Cette seconde version calculait les différences sans segmenter les séries aux lacunes calendaires : un écart de plusieurs mois ou années pouvait donc être présenté comme un choc mensuel/annuel observé.
+
+La définition redondante a été supprimée. La fonction active est désormais celle qui :
+- identifie la fréquence mensuelle ou annuelle ;
+- segmente les observations en blocs calendaires contigus ;
+- calcule les variations uniquement à l'intérieur de chaque bloc ;
+- refuse les dates dupliquées et les fréquences non reconnues.
+
+Un test de régression construit deux blocs séparés par une lacune et vérifie que le changement de niveau au début du second bloc n'est pas signalé comme un choc. Le test est ajouté au dépôt, mais son exécution reste à confirmer par CI ou localement.
