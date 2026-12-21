@@ -157,7 +157,8 @@ def compute_reconstruction_metrics(
                 if abs(t_agg) > 1e-9:
                     rel_errs.append(100.0 * abs(p_agg - t_agg) / abs(t_agg))
         if rel_errs:
-            ann_err_pct = float(np.mean(rel_errs))
+            # Conserver le pire écart annuel : la moyenne peut masquer une année non réconciliée.
+            ann_err_pct = float(np.max(rel_errs))
 
         # Distorsion du taux de croissance MoM (en points de pourcentage)
         valid_pos = both_ok & (yt_full > 1e-9) & (yp_full > 1e-9)
