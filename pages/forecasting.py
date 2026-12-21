@@ -487,6 +487,15 @@ def render_page() -> None:
             fig_res = plot_test_residuals(bt_art["test_df"], bt_art["model_label"], prepared.unit)
             render_plotly(fig_res, key=f"fc_plot_res_{target_id}_{bt_model}_{freq}_{rel_mode}")
 
+        exog_backtest_df = bt_data.get("exogenous_forecast_df", pd.DataFrame())
+        if not exog_backtest_df.empty:
+            section_header("Erreur des variables exogènes projetées par origine")
+            st.caption(
+                "Les exogènes réelles de la fenêtre future servent uniquement à mesurer l'erreur après prévision ; "
+                "elles ne sont jamais fournies au modèle lors du fold."
+            )
+            render_dataframe(styled_table(exog_backtest_df.round(3)))
+
         if not bt_data["folds_df"].empty:
             section_header("Performances détaillées par origine de backtesting (fenêtre expansive)")
             render_dataframe(styled_table(bt_data["folds_df"]))
