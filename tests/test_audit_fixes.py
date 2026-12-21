@@ -499,3 +499,119 @@ def test_mi075_reliability_sensitivity_aligns_common_origin(raw_df: pd.DataFrame
     assert "Origine utilisée" in sens_df.columns
     origins = sens_df["Origine utilisée"].replace("—", np.nan).dropna().unique().tolist()
     assert len(origins) == 1, f"Origines non alignées dans la sensibilité : {origins}"
+
+
+# =============================================================================
+# 6. RÉGRESSIONS & COMPLÉMENTS DE LA VÉRIFICATION INDÉPENDANTE FINALE
+# =============================================================================
+
+
+def test_final_reg_page08_audit_excludes_all_internal_helper_cols() -> None:
+    from src.statistical_dashboard import _cached_audit
+    from ui.data_context import load_mobility_dataset
+
+    enriched_df = load_mobility_dataset()
+    audit = _cached_audit(enriched_df)
+    assert audit["n_cols"] == 48, f"Expected 48 raw columns, got {audit['n_cols']}"
+
+
+def test_final_reg_page02_spatial_analytics_and_corridor_fallback(raw_df: pd.DataFrame) -> None:
+    from src.geo_loader import load_all_layers
+    from src.geo_processing import compute_corridor_and_network_metrics, compute_spatial_analytics
+
+    layers = load_all_layers()
+    provinces = layers["provinces"]
+
+    # selected_month=1 (Jan 2024) must exclude Busway (2024-03) and T3/T4 (2024-09)
+    _, sum_jan = compute_spatial_analytics(provinces, layers, selected_year=2024, selected_month=1)
+    _, sum_dec = compute_spatial_analytics(provinces, layers, selected_year=2024, selected_month=12)
+    assert sum_jan["total_busway_stations"] == 0
+    assert sum_dec["total_busway_stations"] > 0
+    assert sum_dec["total_tram_stations"] > sum_jan["total_tram_stations"]
+
+    # Corridor metrics: never substitute a future year when year < min available
+    corr_old, meta_old = compute_corridor_and_network_metrics(raw_df, selected_year=1990)
+    assert corr_old.empty
+    assert meta_old["used_year"] is None
+
+    # Corridor metrics: strict month filter when month has no observations
+    corr_empty_m, meta_empty_m = compute_corridor_and_network_metrics(raw_df, selected_year=2025, selected_month=13)
+    assert corr_empty_m.empty
+    assert meta_empty_m["fallback_note"] is not None
+
+
+def test_final_reg_mi018_casablanca_preserved_in_provincial_multivariate(raw_df: pd.DataFrame) -> None:
+    from src.multivariate_analysis import build_provincial_multivariate_table
+
+    prov_full, _ = build_provincial_multivariate_table(raw_df, year_range=(2000, 2026))
+    prov_recent, _ = build_provincial_multivariate_table(raw_df, year_range=(2014, 2024))
+    assert "casablanca" in set(prov_full["territory_id"])
+    assert "casablanca" in set(prov_recent["territory_id"])
+    casa_row = prov_full.loc[prov_full["territory_id"] == "casablanca"].iloc[0]
+    imm_col = [c for c in prov_full.columns if "immatriculation" in c.lower()][0]
+    assert casa_row[imm_col] > 40000.0
+
+
+def test_final_reg_mi001_mi002_grain_and_stock_perimeter_break(raw_df: pd.DataFrame) -> None:
+    from src.indicator_registry import classify_cell_provenance, extract_clean_indicator_frame, resolve_non_overlapping_geographic_grain
+
+    # Descriptive profile avoids mixing regional parent and child provinces when zones=None
+    prof_acc = compute_indicator_descriptive_profile(raw_df, "accidents", year_range=(2016, 2020))
+    assert prof_acc["grain_meta"]["rows_dropped_overlap"] > 0
+    assert prof_acc["data"]["geographic_level"].nunique() == 1
+
+    # Vehicle stock flags historical_metro -> single_zone perimeter break
+    vs_clean = extract_clean_indicator_frame(raw_df, "vehicle_stock")
+    _, vs_meta = resolve_non_overlapping_geographic_grain(vs_clean, "vehicle_stock")
+    assert vs_meta["perimeter_break"] is True
+
+    # Non-native broadcast IPC is NOT labelled direct Reelle_Officielle
+    tram_rows = raw_df[raw_df["Segment"] == "Tramway_Casa"].head(5).copy()
+    prov = classify_cell_provenance(tram_rows, "IPC_Transport_Base2017", ("Contexte_Economique_IPC",))
+    assert (prov == "Diffusee_Officielle_IPC").all()
+
+
+def test_final_reg_mi013_reconstruction_metadata_normalizes_long_gaps() -> None:
+    from ui.data_context import load_reconstruction_metadata
+
+    meta = load_reconstruction_metadata()
+    bus_60 = meta[(meta["Segment"] == "Bus_Casa") & (pd.to_numeric(meta["Gap_Length"], errors="coerce") == 60)]
+    sec_48 = meta[(meta["Segment"] == "Securite_Routiere") & (pd.to_numeric(meta["Gap_Length"], errors="coerce") == 48)]
+    assert not bus_60.empty and bus_60["Validation_Status"].str.contains("extrapolée", case=False).all()
+    assert not sec_48.empty and sec_48["Validation_Status"].str.contains("extrapolée", case=False).all()
+
+
+def test_final_reg_mi047_mi053_forecast_title_and_labels(raw_df: pd.DataFrame) -> None:
+    from src.forecasting.data_preparation import MODEL_TIERS
+    from src.forecasting.models import MODEL_LABELS_FR
+    from src.forecasting.visualization import plot_forecast_trajectory
+
+    assert MODEL_TIERS["sarima"]["label_fr"] == MODEL_LABELS_FR["sarima"]
+    assert MODEL_TIERS["sarimax"]["label_fr"] == MODEL_LABELS_FR["sarimax"]
+
+    prep = prepare_forecast_series(raw_df, "ipc_transport", segment="Contexte_Economique_IPC", zone="Casablanca", frequency="MS")
+    pipe = run_full_forecasting_pipeline(prep, horizon=6, selected_models=["naive", "moving_average"])
+    best_art = pipe["models"][pipe["best_model_key"]]
+    fig = plot_forecast_trajectory(
+        prep.series_df,
+        best_art["test_df"],
+        best_art["future_df"],
+        pipe["split_meta"],
+        title="Trajectoire test",
+        unit="pts",
+        model_label="Naïf",
+        subtitle="Sous-titre test",
+    )
+    assert "Trajectoire test" in str(fig.layout.title.text)
+    assert "Sous-titre test" in str(fig.layout.title.text)
+
+
+def test_final_reg_mi079_gap_aware_cluster_bootstrap() -> None:
+    # Two separated blocks (2016-2017 and 2020-2021) with 24-month gap in between
+    d1 = pd.date_range("2016-01-01", periods=12, freq="MS")
+    d2 = pd.date_range("2020-01-01", periods=12, freq="MS")
+    dates = np.repeat(np.concatenate([d1, d2]), 2)
+    groups = np.tile(["casa", "settat"], 24)
+    vals = np.linspace(1.0, 48.0, len(dates))
+    bb = moving_block_bootstrap_ci(vals, dates=dates, groups=groups, block_length=4, n_boot=100)
+    assert bb["valid"] and bb["resampling_mode"] == "date_cluster_block"

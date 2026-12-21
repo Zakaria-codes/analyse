@@ -90,7 +90,8 @@ def render_page() -> None:
             for f_obj in uploaded_files:
                 f_bytes = len(f_obj.getvalue())
                 if cum_bytes + f_bytes > max_bytes:
-                    st.warning(f"Quota cumulé de {max_total_mb:.0f} Mo atteint : document ignoré ({f_obj.name}).")
+                    safe_name = str(f_obj.name).replace("[", "\\[").replace("]", "\\]").replace("*", "\\*").replace("_", "\\_").replace("`", "'")
+                    st.warning(f"Quota cumulé de {max_total_mb:.0f} Mo atteint : document ignoré ({safe_name}).")
                     continue
                 cum_bytes += f_bytes
                 accepted_files.append((f_obj, f_bytes))

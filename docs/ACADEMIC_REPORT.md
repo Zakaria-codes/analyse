@@ -122,7 +122,7 @@ Le design system centralisé (`#132F3E`, `#1B4154`, `#0F766E`, `#C97A1D`, `#F4F7
 
 ## 20. Tests et validation
 
-- **Tests automatisés (`python -m pytest tests/ -v`)** : **67 passed, 0 failed, 0 skipped** en `12,15 s` sur 11 modules (`reports/TEST_RESULTS.md`), incluant le contrôle SHA-256 consolidé, la préservation bit-à-bit des 462 lignes officielles, l'absence de fuite temporelle et la conformité physique globale.
+- **Tests automatisés (`python -m pytest tests/ -v`)** : **101 passed, 0 failed, 0 skipped** (dont 34 tests de non-régression ciblés dans `tests/test_audit_fixes.py`, voir `FINAL_INDEPENDENT_VERIFICATION.md`), incluant le contrôle SHA-256 consolidé, la préservation bit-à-bit des 462 lignes officielles, l'absence de fuite temporelle et la conformité physique globale.
 - **Validation navigateur en direct (`http://localhost:8510`)** : **14 / 14 pages validées** (`0` exception Streamlit, `0` erreur console) et **5 / 5 résolutions responsive validées** (`1920×1080`, `1440×900`, `1366×768`, `768×1024`, `390×844`, `0` débordement horizontal).
 
 ## 21. Résultats obtenus

@@ -40,6 +40,7 @@ from src.reconstruction.interpolation import (
 from src.reconstruction.method_selection import select_best_methods_from_validation
 from src.reconstruction.provenance import (
     METADATA_COLUMNS,
+    ORIGINAL_CSV_SHA256,
     infer_indicator_level_provenance,
     verify_official_rows_preserved,
     verify_original_dataset_immutability,

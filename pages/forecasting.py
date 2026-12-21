@@ -106,8 +106,9 @@ def render_page() -> None:
         category="DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
         title="09 — Prévisions et intelligence prédictive",
         objective=(
-            "Modélisation prédictive chronologique (baselines, lissage exponentiel, Holt-Winters, ARIMA/SARIMA/SARIMAX, "
-            "Random Forest, XGBoost/GBDT) avec backtesting glissant, jeu de test intact et intervalles d'incertitude 80 % / 95 %."
+            "Modélisation prédictive chronologique (baselines, lissage exponentiel, Holt-Winters, ARIMA/SARIMA CSS, "
+            "régression Ridge exogène + AR(1), Random Forest CART, GBDT régularisé L2) avec backtesting glissant, "
+            "jeu de test intact et intervalles d'incertitude 80 % / 95 %."
         ),
         show_active_filters=False,
         require_non_empty=False,

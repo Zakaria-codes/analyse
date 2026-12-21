@@ -106,6 +106,8 @@ from src.time_series_analysis import (
     detect_structural_breaks,
     prepare_regular_time_series,
 )
+from ui.chart_theme import apply_plotly_theme
+from ui.data_context import INTERNAL_HELPER_COLS
 
 PLOTLY_CONFIG = {"displaylogo": False, "responsive": True}
 _PLOT_HAS_WIDTH = "width" in inspect.signature(st.plotly_chart).parameters
@@ -126,17 +128,10 @@ def _render_df(frame: pd.DataFrame, hide_index: bool = True) -> None:
         st.dataframe(frame, use_container_width=True, hide_index=hide_index)
 
 
-_INTERNAL_APP_HELPER_COLS = {
-    "Mode",
-    "Famille",
-    "Mode_Transport_Label",
-    "Statut_Label",
-    "Type_Observation_Label",
-    "Est_Benchmark_National",
-}
+_INTERNAL_APP_HELPER_COLS = INTERNAL_HELPER_COLS
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, max_entries=4)
 def _cached_audit(df: pd.DataFrame) -> dict[str, Any]:
     raw_cols = [c for c in df.columns if c not in _INTERNAL_APP_HELPER_COLS]
     return run_full_statistical_audit(df[raw_cols])
@@ -716,14 +711,14 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     if edf["yoy_pct"].notna().any():
                         fig_yoy.add_trace(go.Scatter(x=edf["date"], y=edf["yoy_pct"], mode="lines", name="YoY (%)", line=dict(color=STAT_COLORS["coral"], width=2.2)))
                     fig_yoy.add_hline(y=0.0, line_dash="dot", line_color="#64748B")
-                    fig_yoy.update_layout(title="Variations MoM et YoY (%)", height=350, paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF", margin=dict(l=45, r=20, t=50, b=40))
-                    _render_plot(fig_yoy)
+                    fig_yoy.update_layout(title="Variations MoM et YoY (%)")
+                    _render_plot(apply_plotly_theme(fig_yoy, height=350))
                 with v_col2:
                     fig_b100 = go.Figure()
                     fig_b100.add_trace(go.Scatter(x=edf["date"], y=edf["base_100"], mode="lines", name="Indice Base 100", line=dict(color=STAT_COLORS["teal"], width=2.2)))
                     fig_b100.add_hline(y=100.0, line_dash="dot", line_color="#64748B")
-                    fig_b100.update_layout(title="Indice Base 100 (début de période = 100)", height=350, paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF", margin=dict(l=45, r=20, t=50, b=40))
-                    _render_plot(fig_b100)
+                    fig_b100.update_layout(title="Indice Base 100 (début de période = 100)")
+                    _render_plot(apply_plotly_theme(fig_b100, height=350))
 
                 # Décomposition saisonnière (uniquement mensuelle)
                 if freq == "MS":
@@ -830,8 +825,7 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                         title=f"Comparaison des profils saisonniers entre périodes historiques — {spec.label_fr}",
                     )
                     fig_per.add_hline(y=100.0, line_dash="dot", line_color="#64748B")
-                    fig_per.update_layout(height=360, paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF")
-                    _render_plot(fig_per)
+                    _render_plot(apply_plotly_theme(fig_per, height=380))
 
                 _render_df(seas["monthly_profile"], hide_index=True)
                 _csv_download(seas["monthly_profile"], f"saisonnalite_{selected_indicator}.csv", "Exporter le profil saisonnier (CSV)", key="dl_seas")
@@ -849,8 +843,7 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     title="Profils saisonniers comparés par mode de transport (Base 100 = moyenne du mode)",
                 )
                 fig_mm.add_hline(y=100.0, line_dash="dot", line_color="#64748B")
-                fig_mm.update_layout(height=400, paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF")
-                _render_plot(fig_mm)
+                _render_plot(apply_plotly_theme(fig_mm, height=420))
                 _render_df(sum_modes, hide_index=True)
 
 
@@ -1089,21 +1082,30 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 segments=selected_segments or None, zones=selected_zones or None, year_range=year_range,
             )
             if not full_ind_df.empty:
-                st_counts = full_ind_df["Statut_Donnee"].value_counts().reset_index()
-                st_counts.columns = ["Statut_Donnee", "Observations"]
+                status_col = "_cell_status" if "_cell_status" in full_ind_df.columns else "Statut_Donnee"
+                st_counts = full_ind_df[status_col].value_counts().reset_index()
+                st_counts.columns = ["Statut effectif", "Observations"]
                 fig_st = px.bar(
                     st_counts,
-                    x="Statut_Donnee",
+                    x="Statut effectif",
                     y="Observations",
-                    color="Statut_Donnee",
+                    color="Statut effectif",
                     color_discrete_sequence=PALETTE_SEQ,
-                    title=f"Ventilation des observations par statut de fiabilité — {spec.label_fr}",
+                    title=f"Ventilation par statut effectif (cellule) — {spec.label_fr}",
                 )
-                fig_st.update_layout(height=360, paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF", showlegend=False)
-                _render_plot(fig_st)
+                fig_st.update_layout(showlegend=False)
+                _render_plot(apply_plotly_theme(fig_st, height=380))
 
-                # Block Bootstrap sur la moyenne / médiane
-                bb = moving_block_bootstrap_ci(full_ind_df["_value"], statistic_fn=np.mean, block_length=4, n_boot=500, confidence=1.0 - alpha)
+                # Block Bootstrap sur la moyenne / médiane (MI-079 : clusters de dates pour panels multi-territoires)
+                bb = moving_block_bootstrap_ci(
+                    full_ind_df["_value"],
+                    statistic_fn=np.mean,
+                    block_length=4,
+                    n_boot=500,
+                    confidence=1.0 - alpha,
+                    dates=full_ind_df["_date"] if "_date" in full_ind_df.columns else None,
+                    groups=full_ind_df["territory_id"] if "territory_id" in full_ind_df.columns else None,
+                )
                 if bb.get("valid"):
                     st.info(
                         f"**Intervalle de confiance Moving Block Bootstrap ({int((1 - alpha) * 100)} %, blocs de {bb['block_length']} obs.) :** "

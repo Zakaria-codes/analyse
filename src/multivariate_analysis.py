@@ -21,6 +21,7 @@ from scipy.spatial.distance import pdist, squareform
 
 from src.geo_loader import load_territory_mapping
 from src.indicator_registry import (
+    CASABLANCA_SUBZONES,
     extract_clean_indicator_frame,
     get_indicator_spec,
 )
@@ -147,11 +148,32 @@ def build_provincial_multivariate_table(
         if clean.empty:
             continue
 
-        # Exclure les sous-zones de Casablanca et restreindre strictement aux 9 provinces canoniques
-        clean = clean[
-            (clean["geographic_level"] == "Province/Préfecture")
-            & clean["territory_id"].isin(valid_provinces["territory_id"])
-        ].copy()
+        # MI-018 : consolider les 4 sous-zones de Casablanca (2007–2023) vers la Préfecture de Casablanca
+        # sans jamais double-compter les dates où la ligne directe "Casablanca" existe déjà (2004–2006).
+        sub_mask = clean["Zone"].isin(CASABLANCA_SUBZONES) & (clean["territory_id"] == "casablanca")
+        prov_mask = (clean["geographic_level"] == "Province/Préfecture") & clean["territory_id"].isin(valid_provinces["territory_id"])
+        clean_prov = clean[prov_mask].copy()
+        if sub_mask.any() and spec.valid_aggregation in ("sum", "last"):
+            casa_direct_dates = set(clean_prov.loc[clean_prov["territory_id"] == "casablanca", "_date"].dropna().tolist())
+            sub_df = clean[sub_mask].copy()
+            if casa_direct_dates:
+                sub_df = sub_df[~sub_df["_date"].isin(casa_direct_dates)]
+            if not sub_df.empty:
+                casa_cons = (
+                    sub_df.groupby(["_date", "Annee"], as_index=False)["_value"]
+                    .sum()
+                    .assign(
+                        territory_id="casablanca",
+                        canonical_name="Préfecture de Casablanca",
+                        geographic_level="Province/Préfecture",
+                    )
+                )
+                clean_prov = pd.concat([clean_prov[["territory_id", "canonical_name", "geographic_level", "_date", "Annee", "_value"]], casa_cons], ignore_index=True)
+                warnings_list.append(
+                    f"« {spec.label_fr} » : les 4 sous-zones historiques de Casablanca ({int(sub_df['Annee'].min())}–{int(sub_df['Annee'].max())}) "
+                    "ont été consolidées par date vers la Préfecture de Casablanca (sans double comptage)."
+                )
+        clean = clean_prov
         if clean["territory_id"].nunique() < 4:
             warnings_list.append(
                 f"« {spec.label_fr} » ne couvre que {clean['territory_id'].nunique()} province(s) sur 9 et a été écarté de l'analyse provinciale."

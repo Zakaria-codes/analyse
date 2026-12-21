@@ -156,6 +156,7 @@ def plot_forecast_trajectory(
             line_width=1.6,
         )
 
+    fig.update_layout(title=title)
     fig.update_xaxes(title_text="Date")
     fig.update_yaxes(title_text=unit)
     return apply_plotly_theme(fig, height=450, subtitle=subtitle)

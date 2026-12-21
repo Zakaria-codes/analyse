@@ -19,7 +19,7 @@ Première région économique et démographique du Maroc (9 préfectures et prov
 1. Un **pilotage stratégique multimodal** sans double comptage ni mélange d'unités.
 2. Une **cartographie SIG interactive vérifiée** (12 couches OpenStreetMap, 220 stations/gares, 1 924,7 km de réseaux, analyses spatiales métriques UTM 29N).
 3. Un **moteur statistique rigoureux** en 5 pôles (10 modules : distributions, corrélations FDR & détrendées, STL/ADF/KPSS, tests d'hypothèses, régressions chronologiques, ACP/clustering provincial, fiabilité Block Bootstrap).
-4. Un **moteur de prévision chronologique** comparant 10 modèles (baselines, SES, Holt-Winters, ARIMA, SARIMA, SARIMAX, Random Forest, GBDT régularisé L2) avec validation Train/Validation/Test intact, backtesting à origine glissante, intervalles 80/95 % et projections conditionnelles 2030.
+4. Un **moteur de prévision chronologique** comparant 10 modèles (baselines, SES, Holt-Winters, ARIMA CSS, SARIMA AR/MA saisonnier CSS, Régression Ridge exogène + AR(1), Random Forest CART, GBDT régularisé L2) avec validation Train/Validation/Test intact, backtesting à origine glissante, intervalles 80/95 % et projections conditionnelles 2030.
 
 ---
 
@@ -103,7 +103,7 @@ python -m streamlit run app.py
 ```bash
 python -m pytest tests/ -v
 ```
-Résultat vérifié : **67 passed, 0 failed, 0 skipped** en `12,15 s` (détails dans [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) et `tests/test_reconstruction.py`).
+Résultat vérifié : **101 passed, 0 failed, 0 skipped** (détails dans [FINAL_INDEPENDENT_VERIFICATION.md](FINAL_INDEPENDENT_VERIFICATION.md), [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) et `tests/`).
 
 ### Déploiement sur Streamlit Community Cloud (sans Docker)
 

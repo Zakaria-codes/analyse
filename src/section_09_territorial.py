@@ -176,6 +176,7 @@ def _cached_spatial_tab_summary(spatial_year: int, spatial_month: int | None, _d
         layers_for_sp,
         pop_joined_gdf=pop_gdf,
         selected_year=spatial_year,
+        selected_month=spatial_month,
     )
     buf_rows = []
     for rad in (400, 500, 800):
@@ -266,13 +267,16 @@ def render_section_09_territorial(
             selected_year_state = int(st.session_state.get("geo_filter_year", default_geo_year))
             if selected_year_state not in avail_years_df:
                 selected_year_state = default_geo_year
+            raw_month_state = st.session_state.get("geo_filter_month", 0)
+            selected_month_state = None if not raw_month_state else int(raw_month_state)
 
-            # Pré-calcul KPIs dynamiques sur l'année active
+            # Pré-calcul KPIs dynamiques sur l'année et le mois actifs
             _, spatial_summary_kpi = compute_spatial_analytics(
                 provinces_gdf,
                 layers_raw,
                 pop_joined_gdf=None,
                 selected_year=selected_year_state,
+                selected_month=selected_month_state,
             )
             join_diag = validate_csv_geo_join(full_df, provinces_gdf, mapping_df=mapping_df)
 
@@ -697,7 +701,8 @@ def render_section_09_territorial(
         else:
             st.markdown("#### Densité des infrastructures, population par point d'arrêt et accessibilité (UTM 29N — EPSG:32629)")
             spatial_year = int(st.session_state.get("geo_filter_year", default_geo_year))
-            spatial_month = st.session_state.get("geo_filter_month", None)
+            raw_spatial_month = st.session_state.get("geo_filter_month", 0)
+            spatial_month = None if not raw_spatial_month else int(raw_spatial_month)
             analytics_df, spatial_sum, buf_df, pop_meta = _cached_spatial_tab_summary(
                 spatial_year,
                 spatial_month,

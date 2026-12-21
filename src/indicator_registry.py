@@ -566,7 +566,7 @@ def classify_cell_provenance(
         non_native = ~seg_series.isin(native_segments)
         if non_native.any():
             if column in ("IPC_Transport_Base2017", "IPC_Carburants_Base2017"):
-                cell_status = cell_status.where(~non_native, "Reelle_Officielle")
+                cell_status = cell_status.where(~non_native, "Diffusee_Officielle_IPC")
             elif column == "Population_Totale":
                 cell_status = cell_status.where(~non_native, "Interpolee")
             else:
@@ -727,14 +727,20 @@ def resolve_non_overlapping_geographic_grain(
             f"Anti-double comptage géographique appliqué : {dropped_rows} ligne(s) redondante(s) parent/enfant "
             "écartée(s) afin de conserver un grain territorial unique par période."
         )
-    perimeter_break = "historical_metro" in grains_used and (
-        "regional_parent" in grains_used or "partition_9_provinces" in grains_used
+    perimeter_break = "historical_metro" in grains_used and bool(
+        grains_used & {"regional_parent", "partition_9_provinces", "single_zone", "disjoint_territories"}
     )
     if perimeter_break:
-        warnings_list.append(
-            "Rupture de périmètre administratif détectée dans la série : passage de l'ancien périmètre "
-            "Grand Casablanca au périmètre élargi Région Casablanca–Settat (9 préfectures/provinces)."
-        )
+        if grains_used & {"regional_parent", "partition_9_provinces"}:
+            warnings_list.append(
+                "Rupture de périmètre administratif détectée dans la série : passage de l'ancien périmètre "
+                "Grand Casablanca au périmètre élargi Région Casablanca–Settat (9 préfectures/provinces)."
+            )
+        else:
+            warnings_list.append(
+                "Rupture de périmètre géographique détectée dans la série : mélange entre l'ancien agrégat "
+                "Grand Casablanca et des territoires isolés non équivalents (ne pas comparer directement les niveaux)."
+            )
 
     grain_label = (
         next(iter(grains_used))

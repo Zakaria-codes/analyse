@@ -244,7 +244,7 @@ def validate_mobility_dataframe(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[
     raw_dates = data["Date"].astype(str).str.strip()
     parsed_ym = pd.to_datetime(raw_dates, format="%Y-%m", errors="coerce")
     if parsed_ym.isna().any():
-        parsed_ym = parsed_ym.fillna(pd.to_datetime(raw_dates, errors="coerce"))
+        parsed_ym = parsed_ym.fillna(pd.to_datetime(raw_dates, format="mixed", errors="coerce"))
     invalid_date_mask = parsed_ym.isna()
     report["quarantined_invalid_date"] = int(invalid_date_mask.sum())
     data["Date"] = parsed_ym
@@ -397,7 +397,17 @@ def load_reconstruction_metadata(file_path: str | Path | None = None) -> pd.Data
     target = Path(file_path) if file_path else RECONSTRUCTION_METADATA_FILE
     if not target.exists():
         return pd.DataFrame()
-    return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
+    meta = _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
+    if meta.empty or not {"Segment", "Gap_Length", "Validation_Status"}.issubset(meta.columns):
+        return meta
+    # MI-013 : aligner l'affichage des statuts de validation des longues lacunes (48m/60m > bancs 6m/12m)
+    out = meta.copy()
+    gap_num = pd.to_numeric(out["Gap_Length"], errors="coerce")
+    bus_60_mask = (out["Segment"] == "Bus_Casa") & (gap_num == 60) & out["Validation_Status"].astype(str).str.startswith("Empiriquement validée")
+    sec_48_mask = (out["Segment"] == "Securite_Routiere") & (gap_num == 48) & out["Validation_Status"].astype(str).str.startswith("Empiriquement validée")
+    out.loc[bus_60_mask, "Validation_Status"] = "Validation extrapolée (lacune 60 mois > banc 12 mois)"
+    out.loc[sec_48_mask, "Validation_Status"] = "Validation extrapolée (lacune 48 mois > banc 6 mois)"
+    return out
 
 
 def load_reconstruction_validation_results(file_path: str | Path | None = None) -> pd.DataFrame:

@@ -21,6 +21,7 @@ from scipy import stats
 from src.indicator_registry import (
     extract_clean_indicator_frame,
     get_indicator_spec,
+    resolve_non_overlapping_geographic_grain,
 )
 from src.statistical_reliability import (
     compute_reliability_profile,
@@ -249,6 +250,10 @@ def compute_indicator_descriptive_profile(
         year_range=year_range,
         months=months,
     )
+    grain_meta: dict[str, Any] = {"grain_mode": "explicit_zones", "rows_dropped_overlap": 0, "perimeter_break": False, "warnings": []}
+    if not zones and not clean_df.empty:
+        # MI-001 / MI-017 : éviter de mélanger parents régionaux, métropolitains, inter-provinciaux et provinces
+        clean_df, grain_meta = resolve_non_overlapping_geographic_grain(clean_df, indicator_key)
     reliability = compute_reliability_profile(clean_df)
     is_ts = clean_df["_date"].nunique() >= 12 if not clean_df.empty else False
 
@@ -293,6 +298,7 @@ def compute_indicator_descriptive_profile(
         "data": clean_df,
         "summary": summary,
         "reliability": reliability,
+        "grain_meta": grain_meta,
     }
 
 

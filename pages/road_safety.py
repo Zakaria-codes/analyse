@@ -58,8 +58,8 @@ def render_page() -> None:
             acc_kpi_period = f"Grand Casablanca (n = {len(gc_secu)} mois)"
         else:
             prov_secu = secu_df[(~secu_df["Zone"].isin({"Casablanca-Settat", "Grand Casablanca", "Casablanca - Médiouna - Nouaceur"})) & secu_df["Nombre_Accidents"].notna()]
-            acc_kpi_val = format_number(positive_mean(prov_secu["Nombre_Accidents"]), 1)
-            acc_kpi_period = f"Moy./province (n = {len(prov_secu)} obs.)"
+            acc_kpi_val = format_number(float(prov_secu["Nombre_Accidents"].mean()), 1) if not prov_secu.empty else "—"
+            acc_kpi_period = f"Moy./province zéros inclus (n = {len(prov_secu)} obs.)"
 
     # KPIs de synthèse
     kpi_row(
@@ -259,7 +259,13 @@ def render_page() -> None:
             rc1, rc2 = st.columns(2, gap="medium")
             with rc1:
                 if not prov_routes.empty:
-                    prov_agg = prov_routes.groupby("Zone", as_index=False)["Reseau_Km_Reel"].mean().sort_values("Reseau_Km_Reel", ascending=False)
+                    prov_agg = (
+                        prov_routes.dropna(subset=["Reseau_Km_Reel"])
+                        .sort_values("Date")
+                        .groupby("Zone", as_index=False)["Reseau_Km_Reel"]
+                        .last()
+                        .sort_values("Reseau_Km_Reel", ascending=False)
+                    )
                     fig = px.bar(
                         prov_agg,
                         x="Zone",

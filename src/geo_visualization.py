@@ -575,10 +575,14 @@ def build_gis_map(
                 else GEO_COLORS["highway"]
             )
             weight = 4.2 if code in {"A3", "A31"} else 2.8
+            opening_raw = _fmt_date(row.get("opening_date"))
+            is_verified_hw = code in {"A3", "A31"}
+            opening_label = "Ouverture vérifiée" if is_verified_hw else "Ouverture (repère OSM)"
+            opening_val = opening_raw if is_verified_hw else f"{opening_raw} (non historisé)"
             pop_rows = [
                 ("Axe", str(row.get("name", code))),
                 ("Opérateur", str(row.get("operator", "Autoroutes du Maroc (ADM)"))),
-                ("Ouverture vérifiée", _fmt_date(row.get("opening_date"))),
+                (opening_label, opening_val),
                 ("Linéaire OSM (MA-06)", f"{_fmt_num(row.get('length_km'), 1)} km"),
             ]
             if code in {"A3", "A31"} and "Autoroute_A3_A31" in sat_by_seg:
@@ -644,7 +648,7 @@ def build_gis_map(
             },
             tooltip=folium.GeoJsonTooltip(
                 fields=["name", "length_km"],
-                aliases=["Ligne ferroviaire :", "Longueur OSM (km) :"],
+                aliases=["Ligne ferroviaire (état OSM actuel) :", "Longueur OSM (km) :"],
             ),
         ).add_to(fg_rail)
         fg_rail.add_to(m)

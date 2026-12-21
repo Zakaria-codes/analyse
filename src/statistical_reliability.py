@@ -168,19 +168,30 @@ def moving_block_bootstrap_ci(
             date_buckets = [panel.loc[panel["d"] == dt, "v"].to_numpy(dtype=float) for dt in uniq_dates]
             b_len = block_length if block_length is not None else max(2, min(12, int(round(n_t ** (1.0 / 3.0)))))
             b_len = min(b_len, n_t)
-            n_blocks_avail = n_t - b_len + 1
+            # MI-079 : ne construire que des blocs calendaires contigus (sans franchir de lacunes > 1 mois)
+            valid_starts: list[int] = []
+            ts_idx = pd.DatetimeIndex(uniq_dates)
+            month_ord = (ts_idx.year * 12 + ts_idx.month).to_numpy(dtype=int)
+            for s in range(0, n_t - b_len + 1):
+                if np.all(np.diff(month_ord[s : s + b_len]) <= 1):
+                    valid_starts.append(s)
+            if not valid_starts:
+                # Repli : blocs de taille 1 (dates entières) si aucune fenêtre contiguë n'est assez longue
+                b_len = 1
+                valid_starts = list(range(n_t))
+            valid_starts_arr = np.asarray(valid_starts, dtype=int)
             n_blocks_draw = int(np.ceil(n_t / b_len))
             rng = np.random.default_rng(seed)
             boot_stats = np.empty(n_boot, dtype=float)
             for i in range(n_boot):
-                starts = rng.integers(0, n_blocks_avail, size=n_blocks_draw)
+                starts = rng.choice(valid_starts_arr, size=n_blocks_draw, replace=True)
                 drawn_dates: list[np.ndarray] = []
                 count_d = 0
                 for s in starts:
                     for off in range(b_len):
                         if count_d >= n_t:
                             break
-                        drawn_dates.append(date_buckets[s + off])
+                        drawn_dates.append(date_buckets[int(s) + off])
                         count_d += 1
                 sample = np.concatenate(drawn_dates)
                 boot_stats[i] = float(statistic_fn(sample))
@@ -288,7 +299,13 @@ def compare_reliability_modes_sensitivity(
         mean_v = float(np.mean(vals))
         med_v = float(np.median(vals))
         std_v = float(np.std(vals, ddof=1)) if n > 1 else 0.0
-        bci = moving_block_bootstrap_ci(vals, statistic_fn=np.mean, n_boot=300)
+        bci = moving_block_bootstrap_ci(
+            vals,
+            statistic_fn=np.mean,
+            n_boot=300,
+            dates=sub["_date"] if "_date" in sub.columns else None,
+            groups=sub["territory_id"] if "territory_id" in sub.columns else None,
+        )
         prof = compute_reliability_profile(sub, indicator_key=indicator_key)
         estimates[mode_key] = mean_v
 

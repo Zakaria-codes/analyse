@@ -102,16 +102,24 @@ def render_page() -> None:
     gis_stats = _cached_gis_headline()
 
     # ── 1. Vue synthétique inter-piliers ─────────────────────────────────────
+    comp_distinct = (
+        comparison_df[comparison_df["Mode de transport"] != "TCSP Combiné (Tramway + Busway)"]
+        if not comparison_df.empty
+        else comparison_df
+    )
     st_raw = filtered_df["Statut_Donnee"].fillna("").astype(str).str.strip()
-    off_pct = float(st_raw.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).mean() * 100.0)
+    n_tot = max(1, len(st_raw))
+    n_direct = int((st_raw == "Reelle_Officielle").sum())
+    n_calc = int((st_raw == "Calculee_Donnees_Reelles").sum())
+    off_pct = float((n_direct + n_calc) / n_tot * 100.0)
     anchored_pct = float(st_raw.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles", "Mixte_Reelle_Estimee"]).mean() * 100.0)
     kpi_row(
         [
             {
                 "label": "Réseaux régionaux actifs",
-                "value": str(len(comparison_df)),
-                "unit": "réseaux",
-                "period": f"{int(filtered_df['Annee'].min())}–{int(filtered_df['Annee'].max())}",
+                "value": str(len(comp_distinct)),
+                "unit": "réseaux distincts",
+                "period": f"{int(filtered_df['Annee'].min())}–{int(filtered_df['Annee'].max())} (hors TCSP comb.)",
                 "tone": "teal",
             },
             {
@@ -122,10 +130,10 @@ def render_page() -> None:
                 "tone": "default",
             },
             {
-                "label": "Part officielle directe",
+                "label": "Part officielle & calculée",
                 "value": f"{off_pct:.1f}",
                 "unit": "%",
-                "period": f"Ancrage bilans : {anchored_pct:.1f} %",
+                "period": f"Directes : {n_direct} (incl. 0 pré-ouv.) · Calc. : {n_calc} · Ancrage : {anchored_pct:.1f} %",
                 "tone": "amber" if off_pct < 20.0 else "success",
             },
             {
@@ -317,7 +325,13 @@ def render_page() -> None:
         "Insights générés sur la plage d'années filtrée (contexte régional global ; voir le filtre actif pour les sous-ensembles).",
     )
     yr_sel = (int(filtered_df["Annee"].min()), int(filtered_df["Annee"].max()))
-    insights = _cached_stat_insights(filtered_df if len(filtered_df) >= 24 else df_full, year_range=yr_sel)
+    used_full_fallback = len(filtered_df) < 24
+    if used_full_fallback:
+        st.caption(
+            f"Note : la sélection filtrée compte moins de 24 observations ({len(filtered_df)}). "
+            "Les conclusions automatisées ci-dessous sont calculées sur la base complète pour préserver la robustesse statistique."
+        )
+    insights = _cached_stat_insights(df_full if used_full_fallback else filtered_df, year_range=yr_sel)
     if insights:
         for ins in insights:
             tone = "error" if ins.severity == "warning" else ("teal" if ins.severity == "highlight" else "navy")

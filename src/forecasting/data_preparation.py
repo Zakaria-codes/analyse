@@ -33,9 +33,9 @@ MODEL_TIERS: dict[str, dict[str, Any]] = {
     "moving_average": {"min_obs_m": 12, "min_obs_y": 4, "tier": "Référence", "label_fr": "Moyenne mobile"},
     "exponential_smoothing": {"min_obs_m": 14, "min_obs_y": 5, "tier": "Statistique", "label_fr": "Lissage exponentiel (SES)"},
     "holt_winters": {"min_obs_m": 24, "min_obs_y": 6, "tier": "Statistique", "label_fr": "Holt-Winters (amorti)"},
-    "arima": {"min_obs_m": 24, "min_obs_y": 8, "tier": "Statistique", "label_fr": "ARIMA"},
-    "sarima": {"min_obs_m": 36, "min_obs_y": 999, "tier": "Statistique avancé", "label_fr": "SARIMA (saisonnier)"},
-    "sarimax": {"min_obs_m": 36, "min_obs_y": 999, "tier": "Statistique exogène", "label_fr": "SARIMAX (exogènes causaux)"},
+    "arima": {"min_obs_m": 24, "min_obs_y": 8, "tier": "Statistique", "label_fr": "ARIMA (CSS)"},
+    "sarima": {"min_obs_m": 36, "min_obs_y": 999, "tier": "Statistique avancé", "label_fr": "SARIMA (AR additif saisonnier CSS)"},
+    "sarimax": {"min_obs_m": 36, "min_obs_y": 999, "tier": "Statistique exogène", "label_fr": "Régression Ridge exogène + AR(1)"},
     "random_forest": {"min_obs_m": 48, "min_obs_y": 14, "tier": "Machine Learning", "label_fr": "Random Forest Regressor (CART)"},
     "xgboost": {"min_obs_m": 48, "min_obs_y": 14, "tier": "Machine Learning", "label_fr": "GBDT régularisé L2 (style XGBoost)"},
 }
@@ -428,8 +428,14 @@ def prepare_forecast_series(
         is_eligible = False
         inelig_reason = f"Variable constante ou en paliers ({n_uniq} valeurs uniques, CV = {cv * 100:.2f} %) : la prévision statistique est sans objet."
 
-    # Prédicteurs exogènes alignés avec screening causal jusqu'à la fin estimée de Train+Val (MI-041)
-    train_val_cutoff = work_df["date"].iloc[max(0, int(n_obs * 0.75) - 1)] if n_obs > 0 else None
+    # Prédicteurs exogènes alignés avec screening causal strict sur la fenêtre Train (MI-041)
+    if n_obs >= 4:
+        from src.forecasting.backtesting import chronological_train_val_test_split
+
+        train_end_idx, _ = chronological_train_val_test_split(n_obs, frequency=frequency)
+        train_cutoff = work_df["date"].iloc[max(0, train_end_idx - 1)]
+    else:
+        train_cutoff = work_df["date"].iloc[-1] if n_obs > 0 else None
     exog_df = (
         prepare_exogenous_predictors(
             df,
@@ -437,7 +443,7 @@ def prepare_forecast_series(
             frequency=frequency,
             reliability_mode=reliability_mode,
             exclude_indicator=indicator_key,
-            as_of_cutoff=train_val_cutoff,
+            as_of_cutoff=train_cutoff,
         )
         if is_eligible
         else pd.DataFrame()

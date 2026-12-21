@@ -9,6 +9,7 @@ et infobulle interactive lisible.
 
 from __future__ import annotations
 
+import textwrap
 from typing import Any
 
 import numpy as np
@@ -55,17 +56,34 @@ def _apply_stat_layout(
     height: int = 420,
     showlegend: bool = True,
 ) -> go.Figure:
-    full_title = f"<b>{title}</b>" + (f"<br><span style='font-size:12px;color:#526571;'>{subtitle}</span>" if subtitle else "")
+    title_wrapped = (
+        "<br>".join(textwrap.wrap(str(title), width=36, break_long_words=False, break_on_hyphens=False))
+        if title and "<br>" not in str(title)
+        else str(title)
+    )
+    title_lines = max(1, title_wrapped.count("<br>") + 1) if title_wrapped else 0
+    if subtitle:
+        sub_wrapped = (
+            "<br>".join(textwrap.wrap(str(subtitle), width=42, break_long_words=False))
+            if "<br>" not in str(subtitle)
+            else str(subtitle)
+        )
+        title_lines += sub_wrapped.count("<br>") + 1
+        full_title = f"<b>{title_wrapped}</b><br><span style='font-size:11px;color:#526571;'>{sub_wrapped}</span>"
+    else:
+        full_title = f"<b>{title_wrapped}</b>"
+    top_margin = max(56, 36 + title_lines * 20)
     fig.update_layout(
-        title=dict(text=full_title, x=0.0, xanchor="left", font=dict(size=15, color=STAT_COLORS["navy"])),
+        autosize=True,
+        title=dict(text=full_title, x=0.0, xanchor="left", y=0.98, yanchor="top", font=dict(size=13.5, color=STAT_COLORS["navy"])),
         paper_bgcolor=STAT_COLORS["surface"],
         plot_bgcolor=STAT_COLORS["surface"],
         font=dict(family="Inter, Segoe UI, sans-serif", size=12, color=STAT_COLORS["navy"]),
         height=height,
-        margin=dict(l=54, r=24, t=72 if subtitle else 54, b=48),
+        margin=dict(l=54, r=18, t=top_margin, b=66 if showlegend else 48),
         hovermode="closest",
         showlegend=showlegend,
-        legend=dict(orientation="h", yanchor="bottom", y=-0.22, xanchor="left", x=0.0, font=dict(size=11)),
+        legend=dict(orientation="h", yanchor="top", y=-0.20, xanchor="left", x=0.0, font=dict(size=11)),
     )
     fig.update_xaxes(
         title_text=xaxis_title,

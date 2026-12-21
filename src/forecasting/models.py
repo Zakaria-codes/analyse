@@ -529,7 +529,12 @@ def _fit_predict_sarimax(
             np.cos(4.0 * np.pi * m / 12.0),
         ]
         for c in ex_cols:
-            cols.append(pd.to_numeric(ex_df[c], errors="coerce").ffill().bfill().to_numpy(dtype=float))
+            # MI-041 : forward-fill strictement causal (aucun backfill depuis le futur)
+            s_ex = pd.to_numeric(ex_df[c], errors="coerce").ffill()
+            if s_ex.isna().any():
+                # Si une valeur initiale manque avant toute observation causale, ignorer cette colonne
+                continue
+            cols.append(s_ex.to_numpy(dtype=float))
         return np.column_stack(cols)
 
     X_tr_raw = _design_mat(pd.DatetimeIndex(dates), exog_train)

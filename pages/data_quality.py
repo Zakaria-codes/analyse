@@ -300,7 +300,7 @@ def _render_reconstruction_reliability_subsection() -> None:
 
             show_cols = [
                 "Date", "Segment", "Zone", "Indicator", "Original_Value", "Reconstructed_Value",
-                "Original_Status", "Reconstruction_Method", "Validation_sMAPE",
+                "Original_Status", "Reconstruction_Method", "Validation_Status", "Gap_Length", "Validation_sMAPE",
                 "Uncertainty_Lower", "Uncertainty_Upper", "Calibration_Method", "Reliability_Category",
             ]
             render_dataframe(m_filt[[c for c in show_cols if c in m_filt.columns]].head(300), height=360)

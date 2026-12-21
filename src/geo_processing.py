@@ -559,14 +559,20 @@ def compute_corridor_and_network_metrics(
             sub = sub_y
         elif avail_years:
             le_years = [y for y in avail_years if y <= int(selected_year)]
-            used_year = max(le_years) if le_years else min(avail_years)
-            sub = sub[sub["Annee"] == used_year]
-            fallback_note = f"Aucune donnée de réseau sur {selected_year} : affichage de {used_year}."
+            if le_years:
+                used_year = max(le_years)
+                sub = sub[sub["Annee"] == used_year]
+                fallback_note = f"Aucune donnée de réseau sur {selected_year} : affichage de la dernière année antérieure ({used_year})."
+            else:
+                # MI-020 : ne jamais substituer une année future lorsqu'aucune donnée antérieure n'existe
+                used_year = None
+                sub = sub.iloc[0:0]
+                fallback_note = f"Aucune donnée de réseau disponible en {selected_year} ou antérieurement (première année : {min(avail_years)})."
 
     if selected_month is not None and not sub.empty:
-        sub_m = sub[sub["Mois"] == int(selected_month)]
-        if not sub_m.empty:
-            sub = sub_m
+        sub = sub[sub["Mois"] == int(selected_month)]
+        if sub.empty and fallback_note is None:
+            fallback_note = f"Aucune donnée de réseau disponible pour le mois {int(selected_month):02d} sur l'année {used_year or selected_year}."
 
     def _pos_mean(series: pd.Series) -> float | None:
         vals = pd.to_numeric(series, errors="coerce").dropna()
@@ -612,6 +618,7 @@ def compute_spatial_analytics(
     layers: dict[str, gpd.GeoDataFrame],
     pop_joined_gdf: gpd.GeoDataFrame | None = None,
     selected_year: int | None = None,
+    selected_month: int | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """
     Calcule les indicateurs d'analyse spatiale en projection métrique UTM 29N (EPSG:32629) :
@@ -627,15 +634,15 @@ def compute_spatial_analytics(
     prov_m = provinces_gdf[["territory_id", "short_name", "territory_type", "geometry"]].to_crs(METRIC_CRS).copy()
     prov_m["area_km2"] = prov_m.geometry.area / 1_000_000.0
 
-    # Filtrer les couches par année d'ouverture vérifiée
-    tram_st = filter_infrastructure_by_year(layers.get("tramway_stations"), selected_year)
-    bus_st = filter_infrastructure_by_year(layers.get("busway_stations"), selected_year)
-    rail_st = filter_infrastructure_by_year(layers.get("railway_stations"), selected_year)
+    # Filtrer les couches par date d'ouverture vérifiée (année et mois si précisé)
+    tram_st = filter_infrastructure_by_year(layers.get("tramway_stations"), selected_year, selected_month=selected_month)
+    bus_st = filter_infrastructure_by_year(layers.get("busway_stations"), selected_year, selected_month=selected_month)
+    rail_st = filter_infrastructure_by_year(layers.get("railway_stations"), selected_year, selected_month=selected_month)
 
-    tram_rt = filter_infrastructure_by_year(layers.get("tramway_routes"), selected_year)
-    bus_rt = filter_infrastructure_by_year(layers.get("busway_routes"), selected_year)
-    rail_rt = filter_infrastructure_by_year(layers.get("railway_routes"), selected_year)
-    hw_rt = filter_infrastructure_by_year(layers.get("highways"), selected_year)
+    tram_rt = filter_infrastructure_by_year(layers.get("tramway_routes"), selected_year, selected_month=selected_month)
+    bus_rt = filter_infrastructure_by_year(layers.get("busway_routes"), selected_year, selected_month=selected_month)
+    rail_rt = filter_infrastructure_by_year(layers.get("railway_routes"), selected_year, selected_month=selected_month)
+    hw_rt = filter_infrastructure_by_year(layers.get("highways"), selected_year, selected_month=selected_month)
 
     def _count_points_by_prov(pts_gdf: gpd.GeoDataFrame | None) -> dict[str, int]:
         if pts_gdf is None or pts_gdf.empty:

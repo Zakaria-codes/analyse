@@ -173,6 +173,17 @@ def render_page() -> None:
                 title="Évolution du volume mensuel de voyageurs (transports collectifs)",
             )
             render_plotly(apply_plotly_theme(fig, 460))
+            tcsp_mois = data[data["Segment"] == "TCSP_Casa_Combine"]
+            if not tcsp_mois.empty:
+                tcsp_m_span = (
+                    f"{int(tcsp_mois['Annee'].min())}"
+                    if tcsp_mois["Annee"].min() == tcsp_mois["Annee"].max()
+                    else f"{int(tcsp_mois['Annee'].min())}–{int(tcsp_mois['Annee'].max())}"
+                )
+                st.caption(
+                    f"Couverture dynamique : « TCSP Combiné (Tramway + Busway) » couvre les voyageurs mensuels positifs "
+                    f"sur {tcsp_m_span} ({len(tcsp_mois)} mois)."
+                )
 
     with tab_idx:
         col = "Indice_Frequentation_Base100"

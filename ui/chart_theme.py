@@ -126,7 +126,7 @@ def apply_plotly_theme(
     if fig.layout.title and fig.layout.title.text:
         raw_title = str(fig.layout.title.text)
 
-    # MI-061 : retour à la ligne contrôlé des titres longs pour éviter tout débordement SVG à 768 px et 390 px
+    # MI-061 : retour à la ligne contrôlé des titres et sous-titres pour éviter tout débordement SVG à 768 px et 390 px
     title_lines = 1
     if raw_title and "<br>" not in raw_title and not raw_title.startswith("<b>"):
         wrapped = textwrap.wrap(raw_title, width=32, break_long_words=False, break_on_hyphens=False)
@@ -139,8 +139,13 @@ def apply_plotly_theme(
         else:
             full_title = f"<b>{wrapped_html}</b>"
     elif subtitle and raw_title and "<br>" not in raw_title:
-        full_title = f"<b>{raw_title}</b><br><span style='font-size:11.5px;color:{COLORS['muted']};'>{subtitle}</span>"
-        title_lines = 2
+        sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=38, break_long_words=False))
+        full_title = f"<b>{raw_title}</b><br><span style='font-size:11px;color:{COLORS['muted']};'>{sub_wrapped}</span>"
+        title_lines = 2 + sub_wrapped.count("<br>")
+    elif subtitle and not raw_title:
+        sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=38, break_long_words=False))
+        full_title = f"<span style='font-size:11px;color:{COLORS['muted']};'>{sub_wrapped}</span>"
+        title_lines = 1 + sub_wrapped.count("<br>")
     elif raw_title and not raw_title.startswith("<b>"):
         full_title = f"<b>{raw_title}</b>"
         title_lines = raw_title.count("<br>") + 1
@@ -148,26 +153,30 @@ def apply_plotly_theme(
         full_title = raw_title
         title_lines = max(1, raw_title.count("<br>") + 1) if raw_title else 1
 
-    legend_bottom_margin = 48
+    legend_bottom_margin = 56
     if show_legend and not is_pie and n_traces > 1:
-        legend_bottom_margin = 76 if n_traces <= 6 else 108
+        legend_bottom_margin = 98 if n_traces <= 6 else 132
     if source_note:
-        legend_bottom_margin += 22
+        legend_bottom_margin += 24
 
-    top_margin = max(52, 34 + title_lines * 20)
+    top_margin = max(62, 42 + title_lines * 22)
     fig.update_layout(
         template="plotly_white",
+        autosize=True,
         title=dict(
             text=full_title,
             x=0.0,
             xanchor="left",
-            font=dict(family=TYPOGRAPHY["font_family"], size=13.5, color=COLORS["navy"]),
+            y=0.96,
+            yanchor="top",
+            pad=dict(t=4, l=4),
+            font=dict(family=TYPOGRAPHY["font_family"], size=13.0, color=COLORS["navy"]),
         ),
         font=dict(family=TYPOGRAPHY["font_family"], size=TYPOGRAPHY["axis_title_size"], color=COLORS["ink"]),
         paper_bgcolor=COLORS["surface"],
         plot_bgcolor=COLORS["surface"],
         height=height,
-        margin=dict(l=52, r=20, t=top_margin, b=legend_bottom_margin),
+        margin=dict(l=54, r=20, t=top_margin, b=legend_bottom_margin),
         hoverlabel=dict(
             bgcolor=COLORS["navy"],
             bordercolor=COLORS["navy"],
@@ -176,7 +185,7 @@ def apply_plotly_theme(
         legend=dict(
             orientation="h",
             yanchor="top",
-            y=-0.18 if not is_bar else -0.24,
+            y=-0.28 if not is_bar else -0.32,
             xanchor="left",
             x=0.0,
             bgcolor="rgba(255,255,255,0)",
