@@ -135,3 +135,16 @@ def test_panel_bootstrap_rejects_misaligned_inputs() -> None:
             dates=pd.date_range("2020-01-01", periods=11, freq="MS"),
             groups=np.tile(["A", "B"], 6),
         )
+
+
+def test_panel_bootstrap_does_not_fall_back_to_univariate_for_short_series() -> None:
+    dates = pd.date_range("2022-01-01", periods=5, freq="MS")
+    result = moving_block_bootstrap_ci(
+        np.arange(5, dtype=float),
+        dates=dates,
+        groups=["Casablanca"] * 5,
+        n_boot=100,
+    )
+    assert result["valid"] is False
+    assert result["resampling_mode"] == "date_cluster_block"
+    assert "minimum requis = 6" in result["note"]
