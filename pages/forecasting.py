@@ -249,6 +249,10 @@ def render_page() -> None:
         end_fc_dt = pd.Timestamp(fut_df["date"].iloc[-1]).strftime("%Y-%m")
         delta_pct = ((end_fc_val - last_hist_val) / abs(last_hist_val) * 100.0) if abs(last_hist_val) > 1e-9 else None
 
+        mase_lag_label = (
+            "lag 12 (naïf saisonnier)" if prepared.frequency == "MS" and split_meta["n_train"] > 14
+            else "lag 1 (naïf)"
+        )
         kpi_row(
             [
                 {
@@ -261,7 +265,7 @@ def render_page() -> None:
                 {
                     "label": "Test MASE (intact)",
                     "value": format_number(t_met["mase"], 3),
-                    "unit": "< 1 = bat naïf saisonnier (échelle Train)",
+                    "unit": f"< 1 = bat la référence {mase_lag_label}",
                     "period": f"Test : {split_meta['test_start']} → {split_meta['test_end']}",
                     "tone": "success" if (t_met["mase"] is not None and t_met["mase"] < 1.0) else "amber",
                 },
