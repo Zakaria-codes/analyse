@@ -41,6 +41,7 @@ from src.reconstruction.provenance import (
     verify_original_dataset_immutability,
 )
 from src.reconstruction.validation import _build_gap_masks
+from src.reconstruction.audit import _calendar_aware_step_metrics
 from src.regression_analysis import _fit_ridge_cv_numpy, run_explanatory_regression
 from src.seasonality_analysis import compute_seasonality_profile
 from src.statistical_insights import generate_automated_statistical_insights
@@ -65,6 +66,30 @@ def raw_df() -> pd.DataFrame:
 @pytest.fixture(scope="module")
 def enriched_df() -> pd.DataFrame:
     return load_mobility_dataset(str(DATA_FILE))
+
+
+def test_reconstruction_audit_january_jump_does_not_bridge_calendar_gaps() -> None:
+    dates = pd.to_datetime(["2021-01-01", "2021-02-01", "2022-01-01", "2022-02-01"])
+    values = [100.0, 110.0, 1000.0, 1100.0]
+
+    result = _calendar_aware_step_metrics(dates, values)
+
+    # Le grand saut février 2021 -> janvier 2022 n'est pas un MoM valide.
+    assert result["jan_mean_pct"] is None
+    assert result["other_mean_pct"] == pytest.approx(10.0)
+    assert result["jan_other_ratio"] is None
+
+
+def test_reconstruction_audit_year_profile_correlation_does_not_bridge_missing_year() -> None:
+    dates = pd.date_range("2020-01-01", periods=12, freq="MS").append(
+        pd.date_range("2022-01-01", periods=12, freq="MS")
+    )
+    values = np.tile(np.arange(1.0, 13.0), 2)
+
+    result = _calendar_aware_step_metrics(dates, values)
+
+    assert result["monthly_share_std"] is not None
+    assert result["year_profile_corr"] is None
 
 
 # =============================================================================
