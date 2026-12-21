@@ -35,12 +35,13 @@ Ce document décrit le protocole scientifique du module `09 — Prévisions et i
    - **Train** : apprentissage initial.
    - **Validation** : sélection des hyperparamètres et choix du modèle gagnant.
    - **Test final intact** : évaluation hors échantillon stricte, jamais consultée pendant le tuning.
-2. **Validation des entrées modèle** : `fit_and_forecast` refuse désormais les horizons non positifs, les vecteurs non finis ou mal dimensionnés, les dates invalides/dupliquées et les séries calendaires irrégulières.
-3. **Rolling-Origin Backtesting imbriqué (fenêtre expansive)** : jusqu'à 4 origines pré-test ; les dates doivent être régulières, uniques et sans lacune. À chaque origine, les hyperparamètres sont retunés sur une validation interne située strictement avant la fenêtre évaluée. Si l'historique antérieur ne permet pas de constituer un entraînement interne minimal (24 mois ou 4 années), le fold est ignoré plutôt que réutiliser un réglage appris sur une Validation future. Le nombre de folds demandés, terminés et ignorés est exposé.
+2. **Validation des entrées modèle** : `fit_and_forecast` refuse les horizons non positifs, les vecteurs non finis ou mal dimensionnés, les dates invalides/dupliquées et les séries calendaires irrégulières.
+3. **Rolling-Origin Backtesting imbriqué (fenêtre expansive)** : jusqu'à 4 origines pré-test ; les dates doivent être régulières, uniques et sans lacune. À chaque origine, les hyperparamètres sont retunés sur une validation interne située strictement avant la fenêtre évaluée. Si l'historique antérieur ne permet pas de constituer un entraînement interne minimal (24 mois ou 4 années), le fold est ignoré plutôt que de réutiliser un réglage appris sur une Validation future. Le nombre de folds demandés, terminés et ignorés est exposé.
+4. **Diagnostics résiduels hors échantillon** : les résidus des folds imbriqués sont examinés avec Ljung–Box (autocorrélation), ARCH LM (hétéroscédasticité conditionnelle) et Jarque–Bera (normalité). Les p-values sont descriptives, ne constituent pas une preuve des hypothèses et ne sont pas utilisées pour sélectionner le modèle.
 5. **Sélection du modèle** : elle repose exclusivement sur la métrique de Validation globale et la règle de parcimonie ; les colonnes Backtest MASE et sa dispersion restent des diagnostics et ne participent pas au score de sélection. Le Test final reste réservé à l'évaluation après sélection.
-3. **Métriques calculées (`src/forecasting/evaluation.py`)** :
-   - `MAE`, `RMSE`, `MAPE` (désactivé si valeurs nulles), `sMAPE`, **`MASE`** (rapport MAE / échelle naïve saisonnière en échantillon lorsque la fréquence est mensuelle, avec un lag de 12 ; lag 1 sinon), `R²` (complémentaire) et **couverture empirique des intervalles de prévision** (`PICP 80 %`, `PICP 95 %`).
-4. **Règle de parcimonie** : si un modèle complexe améliore le meilleur modèle de référence simple de moins de 2 % sur la Validation, le modèle simple est automatiquement privilégié.
+6. **Métriques calculées** : `MAE`, `RMSE`, `MAPE` (désactivé si valeurs nulles), `sMAPE`, `MASE` (rapport MAE / échelle naïve saisonnière en échantillon lorsque la fréquence est mensuelle, lag 12 ; lag 1 sinon), `R²` (complémentaire) et couverture empirique des intervalles (`PICP 80 %`, `PICP 95 %`).
+7. **Parcimonie** : si un modèle complexe améliore le meilleur modèle de référence simple de moins de 2 % sur la Validation (15 % pour les séries majoritairement reconstruites), le modèle simple est privilégié.
+
 
 ---
 
