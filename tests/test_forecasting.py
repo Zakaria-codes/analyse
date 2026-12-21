@@ -409,3 +409,17 @@ def test_annual_2030_projection_exposes_correlation_sensitivity(real_df: pd.Data
     ]
     assert set(required).issubset(projection.columns)
     assert future[required[:4]].notna().all().all()
+
+
+def test_nested_backtest_reports_no_folds_when_history_is_too_short() -> None:
+    dates = pd.Series(pd.date_range("2018-01-01", periods=6, freq="YS"))
+    values = np.array([10.0, 11.0, 12.0, 13.0, 14.0, 15.0])
+    result = run_rolling_origin_backtest(
+        "naive", dates, values, exog_df=None, frequency="YS",
+        n_splits=4, horizon=2, retune_each_origin=True,
+    )
+    assert result["folds_df"].empty
+    assert result["n_folds_completed"] == 0
+    assert result["n_folds_skipped"] == 1
+    assert result["fallback_short_history"] is True
+    assert result["mean_mase"] is None
