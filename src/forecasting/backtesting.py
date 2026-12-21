@@ -125,10 +125,13 @@ def run_rolling_origin_backtest(
     hyperparams: dict[str, Any] | None = None,
     allow_non_negative: bool = True,
     align_to_year_end: bool = False,
+    retune_each_origin: bool = False,
 ) -> dict[str, Any]:
     """
     Exécute un backtesting à origine glissante (expanding window / TimeSeriesSplit)
     afin de mesurer la stabilité hors échantillon multi-origines et calibrer les résidus.
+    Lorsque retune_each_origin=True, chaque fold règle ses hyperparamètres sur une
+    validation interne strictement antérieure à sa fenêtre de test.
     Lorsque `align_to_year_end=True` (séries mensuelles désagrégées sur bilans annuels),
     aligne les coupures sur des fins d'année civile (décembre) pour prévenir la fuite
     intra-annuelle liée au total annuel officiel.
@@ -170,6 +173,11 @@ def run_rolling_origin_backtest(
             "mean_mae": None,
             "residuals": np.array([], dtype=float),
             "year_end_aligned": False,
+            "n_folds_requested": int(n_splits),
+            "n_folds_completed": 0,
+            "n_folds_skipped": int(n_splits),
+            "nested_tuning": bool(retune_each_origin),
+            "fallback_short_history": True,
         }
 
     # Calculer jusqu'à `n_splits` origines régulièrement espacées (ou alignées sur décembre si demandé)
@@ -193,12 +201,35 @@ def run_rolling_origin_backtest(
     fold_rows: list[dict[str, Any]] = []
     pred_frames: list[pd.DataFrame] = []
     all_resids: list[np.ndarray] = []
+    skipped_folds = 0
 
     for fold_idx, orig in enumerate(origins, start=1):
         d_tr = dates.iloc[:orig]
         y_tr = y[:orig]
         d_te = dates.iloc[orig : orig + h_eff]
         y_te = y[orig : orig + h_eff]
+        fold_hyperparams = hyperparams
+        nested_tuned = False
+
+        if retune_each_origin:
+            inner_val_len = min(h_eff, max(2, len(y_tr) // 5))
+            inner_train_end = len(y_tr) - inner_val_len
+            min_inner_train = 24 if frequency == "MS" else 4
+            if inner_train_end < min_inner_train:
+                # Ne jamais réutiliser un réglage appris sur une Validation future.
+                skipped_folds += 1
+                continue
+            fold_hyperparams, _, _ = tune_model_on_validation(
+                model_key,
+                d_tr.iloc[:inner_train_end],
+                y_tr[:inner_train_end],
+                d_tr.iloc[inner_train_end:],
+                y_tr[inner_train_end:],
+                exog_df,
+                frequency=frequency,
+                allow_non_negative=allow_non_negative,
+            )
+            nested_tuned = True
 
         res = fit_and_forecast(
             model_key,
@@ -207,7 +238,7 @@ def run_rolling_origin_backtest(
             horizon=len(y_te),
             frequency=frequency,
             exog_df=exog_df,
-            hyperparams=hyperparams,
+            hyperparams=fold_hyperparams,
             allow_non_negative=allow_non_negative,
         )
         met = compute_forecast_metrics(y_te, res.point_forecast, y_tr, season=season)
@@ -222,6 +253,7 @@ def run_rolling_origin_backtest(
                 "RMSE": met["rmse"],
                 "sMAPE (%)": met["smape"],
                 "MASE": met["mase"],
+                "Tuning imbriqué": nested_tuned,
             }
         )
         pred_frames.append(
@@ -249,6 +281,11 @@ def run_rolling_origin_backtest(
         "mean_mae": round(float(mae_vals.mean()), 3) if not mae_vals.empty else None,
         "residuals": resids_all,
         "year_end_aligned": year_end_used,
+        "n_folds_requested": int(len(origins)),
+        "n_folds_completed": int(len(fold_rows)),
+        "n_folds_skipped": int(skipped_folds),
+        "nested_tuning": bool(retune_each_origin),
+        "fallback_short_history": bool(retune_each_origin and not fold_rows),
     }
 
 
