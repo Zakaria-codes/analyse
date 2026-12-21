@@ -236,9 +236,8 @@ def test_step_jump_metrics_do_not_bridge_missing_months() -> None:
 
     dates = pd.date_range("2020-01-01", periods=15, freq="MS").delete(7)
     serial = dates.year * 12 + dates.month
-    values = 100.0 * (1.1 ** np.arange(len(dates)))
-    # Inject an additional jump at the first observation after the calendar gap.
-    values[7] *= 1.5
+    # A skipped month creates a 21% two-month change, which must not be treated as MoM.
+    values = 100.0 * (1.1 ** (serial - serial[0]))
     frame = pd.DataFrame(
         {
             "Date": dates.strftime("%Y-%m"),
