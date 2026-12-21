@@ -492,6 +492,9 @@ def prepare_forecast_series(
     elif last_year < 2022:
         proj_2030_ok = False
         proj_2030_reason = f"Dernière observation trop ancienne ({last_year} < 2022) : extrapolation jusqu'en 2030 non justifiable scientifiquement."
+    elif projection_horizon <= 0:
+        proj_2030_ok = False
+        proj_2030_reason = "La série atteint déjà ou dépasse décembre 2030 : aucune extrapolation future vers 2030 n'est nécessaire."
     elif n_obs < minimum_history or n_obs < projection_horizon:
         proj_2030_ok = False
         proj_2030_reason = (
