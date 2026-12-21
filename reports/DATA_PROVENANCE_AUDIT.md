@@ -378,7 +378,7 @@ Une nouvelle série de tests de régression a été ajoutée à la branche afin 
 - `tests/test_forecasting_visualization.py` : séparation visuelle Train/Validation/Test, intervalles futurs, comparaisons MASE, folds de backtesting, projections annuelles et résidus.
 - `tests/test_statistical_visualization.py` : histogramme/KDE, ECDF, quantiles, matrice de corrélation, nuage de points, moyennes mobiles, heatmap annuelle et profil saisonnier.
 
-Au total, **54 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
+Au total, **56 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
 
 Une formulation du pied de page UI a également été corrigée : « 18 sources officielles » devient « 18 références documentaires », cohérent avec l'audit de provenance qui constate que les pièces primaires tabulaires ne sont pas archivées dans le dépôt.
 
@@ -432,4 +432,4 @@ Les critères sont désormais vérifiés sur les éléments observables :
 - chaque modification doit avoir une clé unique, une méthode et une justification non vides, et correspondre à une ligne de métadonnées ;
 - chaque intervalle déclaré doit avoir des bornes finies et ordonnées autour de la valeur centrale, ainsi qu'une méthode documentée ; les libellés d'intervalle arbitraire fixe (par exemple ±10 %) sont refusés.
 
-Trois tests supplémentaires couvrent la correspondance du journal, les bornes inversées, les méthodes indisponibles et les intervalles fixes arbitraires. Les critères 7 et 10 du rapport ne reposent donc plus sur la seule présence de lignes. Les tests restent non exécutés à ce stade.
+Trois tests supplémentaires couvrent la correspondance du journal, les bornes inversées, les méthodes indisponibles et les intervalles fixes arbitraires. Deux autres tests vérifient que le critère TCSP/sécurité routière exige les douze mois de chaque série TCSP, des observations de sécurité routière et des métriques physiques calculables ; le critère physique exige également des observations numériques réelles. Les critères 7 et 10 du rapport ne reposent donc plus sur la seule présence de lignes. Les tests restent non exécutés à ce stade.
