@@ -99,6 +99,62 @@ def _check_unvalidated_metadata(metadata_df: pd.DataFrame) -> bool:
     return bool(original_status.eq(candidate_status).all())
 
 
+def _check_change_log_traceability(
+    metadata_df: pd.DataFrame,
+    change_log_df: pd.DataFrame,
+) -> bool:
+    """Vérifie que chaque cellule modifiée est unique, documentée et présente en métadonnées."""
+    keys = ["Date", "Segment", "Zone", "Indicator"]
+    if metadata_df is None or change_log_df is None or metadata_df.empty or change_log_df.empty:
+        return False
+    if not set(keys + ["Reconstruction_Method", "Change_Reason"]).issubset(metadata_df.columns):
+        return False
+    if not set(keys + ["Method", "Reason"]).issubset(change_log_df.columns):
+        return False
+    if metadata_df.duplicated(subset=keys).any() or change_log_df.duplicated(subset=keys).any():
+        return False
+
+    meta_keys = set(map(tuple, metadata_df[keys].astype(str).to_numpy()))
+    change_keys = set(map(tuple, change_log_df[keys].astype(str).to_numpy()))
+    documented = (
+        change_log_df["Method"].fillna("").astype(str).str.strip().ne("").all()
+        and change_log_df["Reason"].fillna("").astype(str).str.strip().ne("").all()
+        and metadata_df["Reconstruction_Method"].fillna("").astype(str).str.strip().ne("").all()
+        and metadata_df["Change_Reason"].fillna("").astype(str).str.strip().ne("").all()
+    )
+    return bool(documented and change_keys.issubset(meta_keys))
+
+
+def _check_uncertainty_metadata(metadata_df: pd.DataFrame) -> bool:
+    """Vérifie que les intervalles affichés sont ordonnés, documentés et non arbitraires."""
+    required = {"Reconstructed_Value", "Uncertainty_Lower", "Uncertainty_Upper", "Calibration_Method"}
+    if metadata_df is None or metadata_df.empty or not required.issubset(metadata_df.columns):
+        return False
+
+    lower = pd.to_numeric(metadata_df["Uncertainty_Lower"], errors="coerce")
+    upper = pd.to_numeric(metadata_df["Uncertainty_Upper"], errors="coerce")
+    center = pd.to_numeric(metadata_df["Reconstructed_Value"], errors="coerce")
+    has_interval = lower.notna() & upper.notna() & center.notna()
+    if not has_interval.any():
+        return False
+
+    lo = lower[has_interval].to_numpy(dtype=float)
+    hi = upper[has_interval].to_numpy(dtype=float)
+    mid = center[has_interval].to_numpy(dtype=float)
+    methods = metadata_df.loc[has_interval, "Calibration_Method"].fillna("").astype(str).str.strip()
+    documented = methods.ne("") & ~methods.str.contains("Indisponible", case=False, regex=False)
+    arbitrary = methods.str.contains("±10%", case=False, regex=False) | methods.str.contains("arbitraire", case=False, regex=False)
+    return bool(
+        np.all(np.isfinite(lo))
+        and np.all(np.isfinite(hi))
+        and np.all(np.isfinite(mid))
+        and np.all(lo <= mid + 1e-9)
+        and np.all(mid <= hi + 1e-9)
+        and documented.all()
+        and not arbitrary.any()
+    )
+
+
 def compare_original_vs_candidate(
     original_df: pd.DataFrame,
     candidate_df: pd.DataFrame,
@@ -216,10 +272,10 @@ def compare_original_vs_candidate(
         ("4. Clés d'observation préservées (6 724)", len(original_df) == len(candidate_df) and original_df[["Date", "Segment", "Zone"]].equals(candidate_df[["Date", "Segment", "Zone"]])),
         ("5. Bilans officiels & TCSP 2025 respectés", (phys_cand["tcsp_2025_max_monthly_error"] or 0.0) < 1e-6 and phys_cand["sr_non_integer_annual_sums"] == 0),
         ("6. Contraintes physiques 100 % conformes (0 décimale interdite, 0 négatif)", phys_cand["all_passed"]),
-        ("7. Améliorations empiriquement démontrées sur familles modifiées", len(change_log_df) > 0),
+        ("7. Cellules modifiées reliées à une méthode et une justification", _check_change_log_traceability(metadata_df, change_log_df)),
         ("8. Estimations non validées conservées et identifiées", _check_unvalidated_metadata(metadata_df)),
         ("9. Traçabilité intégrale (métadonnées + journal des changements)", n_meta_total > 0 and len(change_log_df) > 0),
-        ("10. Incertitude calibrée uniquement sur preuves empiriques (pas de ±10 % arbitraire)", n_meta_unc > 0),
+        ("10. Intervalles d'incertitude ordonnés et associés à une méthode documentée", _check_uncertainty_metadata(metadata_df)),
     ]
     all_criteria_ok = all(ok for _, ok in criteria)
     recommendation = (
@@ -233,6 +289,8 @@ def compare_original_vs_candidate(
         "preservation": pres,
         "original_file_check": original_file_check,
         "unvalidated_metadata_integrity": _check_unvalidated_metadata(metadata_df),
+        "change_log_traceability": _check_change_log_traceability(metadata_df, change_log_df),
+        "uncertainty_metadata_integrity": _check_uncertainty_metadata(metadata_df),
         "physical_original": phys_orig,
         "physical_candidate": phys_cand,
         "step_jumps": step_rows,
