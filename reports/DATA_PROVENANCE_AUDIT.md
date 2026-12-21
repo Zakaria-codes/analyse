@@ -80,7 +80,21 @@ Des tests ciblés ont été ajoutés pour vérifier :
 
 **Limite de validation :** les modifications sont publiées sur la branche GitHub d'audit, mais aucun run GitHub Actions n'est disponible dans le dépôt à cet instant. Les tests ajoutés n'ont donc pas encore été exécutés dans l'environnement CI ; ils ne doivent pas être présentés comme passés.
 
-## 6. Améliorations prioritaires de la traçabilité
+## 6. Audit des corrélations et de la correction FDR
+
+Une incohérence a été confirmée dans `src/correlation_analysis.py` : le moteur détectait certaines p-values iid comme non exploitables (autocorrélation temporelle, ex-aequo importants ou données reconstruites), mais `compute_correlation_matrix` pouvait malgré tout les inclure dans la correction Benjamini–Hochberg et afficher un résultat « significatif (FDR) ».
+
+### Correction appliquée
+
+- Chaque paire expose désormais l'indicateur `p-value iid exploitable`.
+- La correction FDR n'est calculée que sur les p-values non nulles et déclarées exploitables par les garde-fous.
+- Les p-values nominales conservées à titre descriptif mais incompatibles avec les hypothèses iid sont marquées « Non testable (hypothèses iid) » ; elles ne reçoivent pas de p-value FDR ni de label de significativité.
+
+Un test synthétique avec deux séries fortement autocorrélées vérifie qu'une p-value nominale faible ne devient pas une significativité FDR lorsque les hypothèses iid sont invalidées.
+
+**Précaution :** cette correction ne rend pas les p-values iid robustes à l'autocorrélation ; elle évite seulement de leur attribuer à tort une validation FDR. Une inférence temporelle dédiée (par exemple bootstrap par blocs ou modèle explicite de dépendance) reste nécessaire avant toute conclusion confirmatoire.
+
+## 7. Améliorations prioritaires de la traçabilité
 
 Pour chaque source tabulaire, compléter progressivement le registre avec :
 
@@ -95,7 +109,7 @@ Pour chaque source tabulaire, compléter progressivement le registre avec :
 
 Ne pas transformer automatiquement les références en statut « vérifié » sans document primaire inspectable. Si une source n'est plus accessible, conserver la référence et marquer explicitement la limite.
 
-## 7. État de l'audit
+## 8. État de l'audit
 
 - **Confirmé dans les fichiers documentaires :** les 18 sources tabulaires sont référencées et déclarées sans artefact primaire dans le dépôt.
 - **Non vérifié dans cet audit :** l'exactitude de chaque valeur du CSV, l'existence éventuelle de documents dans des espaces externes et la reproduction indépendante des transformations.
