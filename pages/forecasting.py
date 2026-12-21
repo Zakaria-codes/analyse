@@ -456,6 +456,14 @@ def render_page() -> None:
         )
         bt_art = pipe["models"][bt_model]
         bt_data = bt_art["backtest"]
+        residual_diag = bt_art.get("residual_diagnostics", {})
+        st.caption(
+            f"Diagnostics résiduels hors échantillon (n={residual_diag.get('n', 0)}) — "
+            f"Ljung–Box p={format_number(residual_diag.get('ljung_box_pvalue'), 3)} · "
+            f"ARCH LM p={format_number(residual_diag.get('arch_pvalue'), 3)} · "
+            f"Jarque–Bera p={format_number(residual_diag.get('jarque_bera_pvalue'), 3)}. "
+            "Tests descriptifs, à interpréter prudemment sur petits échantillons."
+        )
         st.caption(
             f"Nested tuning par origine : {bt_data.get('n_folds_completed', 0)} fold(s) terminé(s) · "
             f"{bt_data.get('n_folds_skipped', 0)} ignoré(s) pour historique insuffisant. "
