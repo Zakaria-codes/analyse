@@ -201,7 +201,7 @@ def compute_residual_diagnostics(residuals: np.ndarray | pd.Series) -> dict[str,
         pass
     try:
         if n > arch_lag + 5:
-            arch = het_arch(arr, nlags=arch_lag)
+            arch = het_arch(arr, nlags=arch_lag, result_object=False)
             result["arch_lag"] = int(arch_lag)
             result["arch_pvalue"] = float(arch[1])
     except Exception:

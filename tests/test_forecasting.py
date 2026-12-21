@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import warnings
 
 import numpy as np
 import pandas as pd
 import pytest
+from statsmodels.stats.diagnostic import het_arch
 
 from src.forecasting.backtesting import (
     build_annual_2030_projection,
@@ -449,11 +451,17 @@ def test_out_of_sample_residual_diagnostics_handle_short_and_autocorrelated_samp
     eps = rng.normal(0.0, 1.0, 120)
     for i in range(1, len(ar_residuals)):
         ar_residuals[i] = 0.85 * ar_residuals[i - 1] + eps[i]
-    diag = compute_residual_diagnostics(ar_residuals)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", FutureWarning)
+        diag = compute_residual_diagnostics(ar_residuals)
     assert diag["n"] == 120
     assert diag["ljung_box_pvalue"] is not None
     assert diag["arch_pvalue"] is not None
     assert diag["jarque_bera_pvalue"] is not None
+    assert not [warning for warning in caught if issubclass(warning.category, FutureWarning)]
+
+    expected_arch_pvalue = het_arch(ar_residuals, nlags=5, result_object=False)[1]
+    assert diag["arch_pvalue"] == pytest.approx(expected_arch_pvalue)
 
 
 def test_future_exogenous_observations_are_scoring_only_not_model_inputs() -> None:

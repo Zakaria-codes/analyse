@@ -496,7 +496,7 @@ def _pure_classical_decompose(y: np.ndarray, period: int = 12, model: str = "add
         trend_s = s.rolling(period, center=True).mean()
     # Extrapolation propre des bords (équivalent extrapolate_trend="freq")
     valid_idx = np.where(trend_s.notna().to_numpy())[0]
-    trend = trend_s.to_numpy(dtype=float)
+    trend = trend_s.to_numpy(dtype=float, copy=True)
     if len(valid_idx) >= 2:
         k_edge = min(period, len(valid_idx))
         # Bord gauche
@@ -649,7 +649,7 @@ def compute_decomposition(
                 trend, seasonal, resid = _pure_stl_decompose(s_work.to_numpy(dtype=float), period=period)
         elif m in ("additive", "multiplicative"):
             if _sm_seasonal_decompose is not None:
-                dec = _sm_seasonal_decompose(s_work, model=m, period=period, extrapolate_trend="freq")
+                dec = _sm_seasonal_decompose(s_work, model=m, period=period, extrapolate_trend="period")
                 trend = np.asarray(dec.trend, dtype=float)
                 seasonal = np.asarray(dec.seasonal, dtype=float)
                 resid = np.asarray(dec.resid, dtype=float)

@@ -7,8 +7,11 @@ import pandas as pd
 import pytest
 
 from src.hypothesis_testing import (
-    compare_multiple_groups,
+    check_homogeneity_levene,
+    check_normality_shapiro,
     compare_two_groups,
+    compare_multiple_groups,
+    compute_effect_sizes_two_sample,
     run_chi_square_independence,
 )
 
@@ -79,3 +82,72 @@ def test_chi_square_independence() -> None:
     assert res["success"] is True
     assert res["reject_h0"] is True
     assert res["cramers_v"] > 0.7
+
+
+def test_hypothesis_helpers_and_invalid_comparison_paths() -> None:
+    assert check_normality_shapiro([1.0, 2.0])["is_normal"] is False
+    assert check_normality_shapiro([3.0, 3.0, 3.0])["note"].startswith("Série constante")
+    large = check_normality_shapiro(np.arange(5001, dtype=float))
+    assert large["n"] == 5001
+    assert "Sous-échantillon reproductible" in large["note"]
+
+    assert check_homogeneity_levene([1.0], [2.0])["equal_variances"] is False
+    assert check_homogeneity_levene([2.0] * 4, [3.0] * 4)["equal_variances"] is True
+    assert compute_effect_sizes_two_sample(np.array([1.0]), np.array([2.0]))["magnitude_fr"] == "Non calculable"
+    assert compute_effect_sizes_two_sample(
+        np.array([1.0, 1.0]), np.array([1.0, 1.0])
+    )["cohens_d"] is None
+
+    mismatched = compare_two_groups(
+        pd.Series([1.0, 2.0, 3.0], index=[1, 2, 3]),
+        pd.Series([2.0, 3.0, 4.0], index=[4, 5, 6]),
+        paired=True,
+    )
+    assert mismatched["success"] is False
+
+    nonconstant = np.array([1.0, 2.0, 4.0, 7.0])
+    zero_difference = compare_two_groups(
+        nonconstant,
+        nonconstant,
+        paired=True,
+        test_override="wilcoxon",
+    )
+    assert zero_difference == {
+        "success": False,
+        "message": "Toutes les différences appariées sont nulles : test de Wilcoxon sans objet.",
+    }
+
+    unknown = compare_two_groups(
+        np.array([1.0, 2.0, 5.0, 9.0]),
+        np.array([2.0, 4.0, 6.0, 8.0]),
+        test_override="not-a-test",
+    )
+    assert unknown == {"success": False, "message": "Test inconnu : not-a-test"}
+
+
+def test_multiple_group_and_chi_square_failure_and_warning_paths() -> None:
+    assert compare_multiple_groups({"A": [1, 2], "B": [2, 3], "C": [3, 4]})["success"] is False
+    identical = compare_multiple_groups(
+        {"A": [1, 1, 1], "B": [1, 1, 1], "C": [1, 1, 1]}
+    )
+    assert identical["success"] is False
+    unknown = compare_multiple_groups(
+        {"A": [1, 2, 3], "B": [4, 5, 6], "C": [7, 8, 9]},
+        test_override="not-a-test",
+    )
+    assert unknown == {"success": False, "message": "Test multi-groupes non reconnu : not-a-test"}
+
+    assert run_chi_square_independence(pd.DataFrame(), "a", "b")["success"] is False
+    assert run_chi_square_independence(
+        pd.DataFrame({"a": ["x"] * 9, "b": ["y"] * 9}), "a", "b"
+    )["success"] is False
+    assert run_chi_square_independence(
+        pd.DataFrame({"a": ["x"] * 12, "b": ["y", "z"] * 6}), "a", "b"
+    )["success"] is False
+
+    sparse = pd.DataFrame(
+        {"a": ["x"] * 16 + ["x", "y"], "b": ["u"] * 16 + ["v", "u"]}
+    )
+    result = run_chi_square_independence(sparse, "a", "b")
+    assert result["success"] is True
+    assert result["warnings"]
