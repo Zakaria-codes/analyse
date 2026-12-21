@@ -129,3 +129,16 @@ def test_structural_shock_detection_never_bridges_calendar_gaps() -> None:
 def test_stationarity_alpha_must_be_a_probability() -> None:
     with pytest.raises(ValueError, match="alpha"):
         compute_stationarity_tests(pd.Series(np.arange(30, dtype=float)), alpha=1.0)
+
+
+def test_stationarity_diagnostics_preserve_missing_annual_periods() -> None:
+    rng = np.random.default_rng(29)
+    years = pd.date_range("2000-01-01", periods=20, freq="YS")
+    values = pd.Series(
+        rng.normal(10.0, 1.0, 20),
+        index=years,
+    ).drop(index=years[9:11])
+    result = compute_stationarity_tests(values)
+    assert result["success"] is False
+    assert result["gap_info"]["had_gaps"] is True
+    assert result["gap_info"]["block_len"] == 9
