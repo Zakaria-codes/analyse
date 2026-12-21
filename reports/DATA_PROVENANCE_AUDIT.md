@@ -139,7 +139,7 @@ Les entrées irrégulières sont refusées explicitement au lieu de produire des
 
 ### Limite méthodologique à conserver
 
-Le backtesting actuel doit être décrit comme un diagnostic de stabilité **pré-test**, non comme une validation indépendante du tuning. Pour obtenir une estimation indépendante, il faudra une validation temporelle imbriquée : chaque origine de backtest devra refaire le réglage uniquement sur son propre passé, sans utiliser la fenêtre Validation globale. Cette refonte n'est pas appliquée ici afin de ne pas modifier silencieusement le protocole de sélection et ses résultats.
+Ce constat décrit l'état antérieur à la correction documentée en section 14. Le pipeline courant retune maintenant les hyperparamètres dans chaque origine avec une validation interne chronologique. Les folds trop courts sont ignorés plutôt que réutiliser des réglages appris sur une Validation future.
 
 **Limite d'exécution :** les tests ajoutés n'ont pas été exécutés dans un environnement Python/CI au moment de cette mise à jour.
 
@@ -193,7 +193,7 @@ L'inspection de `src/forecasting/features.py`, `src/forecasting/models.py`, `src
 - Décrire les exogènes historiques comme observées à la date cible et les exogènes futures comme projetées ; ne pas revendiquer une causalité stricte de toutes les colonnes.
 - Évaluer séparément la qualité des projections exogènes par backtesting temporel.
 - Envisager une calibration des modèles sur des exogènes historiques elles-mêmes prédites à chaque origine (pseudo-out-of-sample), afin de réduire le décalage train–forecast.
-- Ajouter des diagnostics ADF/KPSS et résiduels par fenêtre d'entraînement, sans transformer automatiquement leurs résultats en choix de modèle.
+- Intégrer éventuellement les diagnostics ADF/KPSS existants dans un protocole par fenêtre d'entraînement, ainsi que des diagnostics résiduels, sans transformer automatiquement leurs résultats en choix de modèle.
 - Distinguer dans l'interface « choc atypique détecté » de « rupture structurelle confirmée ».
 
 Aucun changement algorithmique n'a été appliqué dans cette étape : les corrections portent sur la précision méthodologique et la transparence des affirmations. Les tests n'ont pas été exécutés.
@@ -229,7 +229,7 @@ Le score de sélection mélangeait 50 % de MASE Validation et 50 % de MASE rolli
 
 ### Limites restantes
 
-Le backtesting n'est pas encore un nested rolling-origin CV : les hyperparamètres restent fixes à ceux du tuning global pendant les folds. Il doit être présenté comme descriptif et non indépendant. La prochaine amélioration algorithmique consiste à retuner les hyperparamètres uniquement sur le passé disponible à chaque origine, puis à comparer les folds avec ce protocole imbriqué. Les métriques Test ne doivent jamais servir à choisir le modèle.
+Ce paragraphe décrit l'état antérieur à la correction de la section 14 : le pipeline courant retune maintenant les hyperparamètres dans chaque fold lorsque l'effectif le permet. Les folds terminés sont imbriqués ; les folds ignorés faute d'historique sont explicitement comptabilisés. Les métriques Test ne servent jamais à choisir le modèle.
 
 
 ## 13. Diagnostics temporels — tests de stationnarité et chocs sur séries discontinues
