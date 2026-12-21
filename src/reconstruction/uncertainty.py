@@ -220,8 +220,13 @@ def generate_reconciled_trajectories(
         or not np.all((months_numeric >= 1) & (months_numeric <= 12) & (months_numeric == np.floor(months_numeric)))
     ):
         raise ValueError("years doit être entier et months doit être un entier entre 1 et 12.")
-    if int(n_trajectories) < 1:
-        raise ValueError("n_trajectories doit être strictement positif.")
+    try:
+        trajectory_count = int(n_trajectories)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("n_trajectories doit être un entier strictement positif.") from exc
+    if trajectory_count < 1 or trajectory_count != n_trajectories:
+        raise ValueError("n_trajectories doit être un entier strictement positif.")
+    n_trajectories = trajectory_count
     if constraint_type not in {"sum", "calendar_weighted_mean"}:
         raise ValueError("constraint_type doit être 'sum' ou 'calendar_weighted_mean'.")
     yrs = years_numeric.astype(int)
@@ -232,8 +237,8 @@ def generate_reconciled_trajectories(
     res = res[np.isfinite(res)]
     T = len(base)
 
-    if len(res) < 4 or T == 0:
-        return np.tile(base, (n_trajectories, 1))
+    if T == 0:
+        return np.empty((n_trajectories, 0), dtype=float)
 
     rng = np.random.default_rng(seed)
     trajs = np.zeros((n_trajectories, T), dtype=float)
@@ -242,11 +247,16 @@ def generate_reconciled_trajectories(
     n_blk = int(np.ceil(T / bs))
 
     for k in range(n_trajectories):
-        starts = rng.integers(0, max_s, size=n_blk)
-        noise = np.concatenate([res[s : s + bs] for s in starts])[:T]
-        # Limiter la perturbation aux bornes plausibles [-0.5, +0.5]
-        noise = np.clip(noise, -0.5, 0.5)
-        sim = np.maximum(0.0, base * (1.0 - noise))
+        if len(res) < 4:
+            # Sans assez de résidus, conserver la trajectoire centrale mais appliquer
+            # tout de même les contraintes annuelles vérifiables ci-dessous.
+            sim = base.copy()
+        else:
+            starts = rng.integers(0, max_s, size=n_blk)
+            noise = np.concatenate([res[s : s + bs] for s in starts])[:T]
+            # Limiter la perturbation aux bornes plausibles [-0.5, +0.5]
+            noise = np.clip(noise, -0.5, 0.5)
+            sim = np.maximum(0.0, base * (1.0 - noise))
 
         if annual_targets:
             for yr, tgt in annual_targets.items():
