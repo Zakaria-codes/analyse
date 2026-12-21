@@ -310,3 +310,17 @@ def test_reconstruction_metrics_reject_unknown_constraint_type() -> None:
             constraint_type="unknown",
         )
 
+def test_method_selection_validation_n_excludes_unscored_rows() -> None:
+    rows = _validation_rows()
+    rows.loc[rows["method"] == "pchip", "n_eval"] = 20
+    invalid = rows.iloc[[1]].copy()
+    invalid["n_eval"] = 100
+    invalid["smape_pct"] = np.nan
+    rows = pd.concat([rows, invalid], ignore_index=True)
+
+    decision = select_best_methods_from_validation(rows)[
+        ("passenger_demand", "gap_masking")
+    ]
+    assert decision.selected_method == "pchip"
+    assert decision.validation_n == 20
+
