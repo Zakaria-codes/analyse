@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from src.forecasting.data_preparation import PreparedForecastSeries
-from src.forecasting.evaluation import compute_forecast_metrics, select_best_model
+from src.forecasting.evaluation import compute_forecast_metrics, compute_residual_diagnostics, select_best_model
 from src.forecasting.models import MODEL_LABELS_FR, fit_and_forecast
 from src.forecasting.uncertainty import (
     compute_interval_coverage,
@@ -572,6 +572,8 @@ def run_full_forecasting_pipeline(
             retune_each_origin=True,
         )
 
+        residual_diagnostics = compute_residual_diagnostics(bt["residuals"])
+
         # MI-043 : Couverture pré-test sur la fenêtre Validation calibrée STRICTEMENT sur Train uniquement
         # (zéro chevauchement avec y_val dans les résidus utilisés pour estimer sigma_val_check)
         tr_fit = fit_and_forecast(
@@ -683,6 +685,7 @@ def run_full_forecasting_pipeline(
             "val_metrics": val_met,
             "test_metrics": te_met,
             "backtest": bt,
+            "residual_diagnostics": residual_diagnostics,
             "val_df": val_df,
             "test_df": test_df,
             "future_df": future_df,
@@ -701,6 +704,11 @@ def run_full_forecasting_pipeline(
                 "Val Couv. IC 80 %": val_picp_80,
                 "Backtest MASE": bt["mean_mase"],
                 "Backtest std MASE": bt["std_mase"],
+                "Résidus backtest (n)": residual_diagnostics["n"],
+                "Ljung-Box p (résidus)": residual_diagnostics["ljung_box_pvalue"],
+                "ARCH LM p (résidus)": residual_diagnostics["arch_pvalue"],
+                "Jarque-Bera p (résidus)": residual_diagnostics["jarque_bera_pvalue"],
+                "Biais résidus backtest": residual_diagnostics["mean_bias"],
                 "Test MAE": te_met["mae"],
                 "Test RMSE": te_met["rmse"],
                 "Test MAPE (%)": te_met["mape"],
