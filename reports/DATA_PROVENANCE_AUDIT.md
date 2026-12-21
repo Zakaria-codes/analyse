@@ -464,3 +464,13 @@ La validation des métriques annuelles se basait auparavant sur le seul nombre d
 
 Les calculs de réconciliation annuelle, de profil saisonnier, de cibles de désagrégation et d'arrondi de Hamilton exigent maintenant exactement une observation pour chacun des mois 1 à 12. Un test synthétique vérifie qu'une année contenant un mois dupliqué ne produit ni erreur de réconciliation ni profil saisonnier présenté comme complet. Test ajouté, exécution à confirmer.
 
+## 30. Continuité calendaire dans Denton–Cholette et les diagnostics de rupture
+
+La fonction d'application Denton–Cholette exige désormais un bloc mensuel strictement consécutif, sans doublon, avec cohérence entre `Date`, `Annee` et `Mois`. Les contraintes annuelles et l'arrondi de Hamilton ne sont appliqués qu'aux années contenant exactement les douze mois distincts. Deux tests vérifient le refus des blocs lacunaires ou dupliqués sans mutation des données.
+
+Le diagnostic des sauts Décembre → Janvier dans la comparaison Original/Candidat calcule maintenant les variations uniquement entre deux mois calendaires consécutifs et deux valeurs positives finies. Un test injecte une lacune qui aurait auparavant créé un faux changement mensuel.
+
+La sensibilité des trajectoires reconstruites par rapport à l'IPC carburants applique la même règle aux corrélations différenciées ; les transitions traversant des lacunes sont exclues. Les cibles annuelles des trajectoires exigent également douze mois distincts.
+
+**Statut :** corrections et tests publiés ; exécution à confirmer par CI ou dans l'environnement local.
+
