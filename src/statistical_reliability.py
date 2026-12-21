@@ -250,7 +250,6 @@ def moving_block_bootstrap_ci(
                 for dt in uniq_dates
             ]
             rng = np.random.default_rng(seed)
-            date_bucket_sizes = [len(bucket) for bucket in date_buckets]
             boot_stats = np.empty(n_boot, dtype=float)
             bootstrap_sample_sizes = np.empty(n_boot, dtype=int)
             for i in range(n_boot):
