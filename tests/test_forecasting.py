@@ -359,12 +359,16 @@ def test_rolling_origin_backtest_retunes_inside_each_fold() -> None:
     values = 100.0 + 0.5 * np.arange(72, dtype=float) + 8.0 * np.sin(
         2.0 * np.pi * np.arange(72, dtype=float) / 12.0
     )
+    exog = pd.DataFrame({
+        "date": dates,
+        "exog_driver": 50.0 + 0.25 * np.arange(72, dtype=float),
+    })
     result_a = run_rolling_origin_backtest(
-        "moving_average", dates, values, exog_df=None, frequency="MS",
+        "moving_average", dates, values, exog_df=exog, frequency="MS",
         n_splits=4, horizon=6, hyperparams={"window": 3}, retune_each_origin=True,
     )
     result_b = run_rolling_origin_backtest(
-        "moving_average", dates, values, exog_df=None, frequency="MS",
+        "moving_average", dates, values, exog_df=exog, frequency="MS",
         n_splits=4, horizon=6, hyperparams={"window": 12}, retune_each_origin=True,
     )
     assert result_a["nested_tuning"] is True
@@ -372,6 +376,8 @@ def test_rolling_origin_backtest_retunes_inside_each_fold() -> None:
     assert result_a["n_folds_skipped"] >= 0
     assert result_a["folds_df"]["Tuning imbriqué"].all()
     assert len(result_a["residuals"]) == len(result_a["predictions_df"])
+    assert not result_a["exogenous_forecast_df"].empty
+    assert result_a["exogenous_forecast_df"]["sMAPE (%)"].notna().all()
     # Les paramètres globaux fournis ne changent pas les prédictions : chaque fold les retune.
     pd.testing.assert_frame_equal(
         result_a["predictions_df"], result_b["predictions_df"]
