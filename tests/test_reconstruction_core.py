@@ -107,7 +107,8 @@ def test_annual_method_selection_prefers_neutral_denton_when_near_best() -> None
     decision = select_best_methods_from_validation(rows)[("passenger_demand", "annual_disaggregation")]
     assert decision.baseline_method == "proportional_disaggregation"
     assert decision.selected_method == "denton_cholette_neutral"
-    assert decision.adopt_change is True
+    # The baseline itself failed reconciliation, so no adoption claim is justified.
+    assert decision.adopt_change is False
 
 
 def test_reconstruction_metrics_handle_empty_masks_and_zero_actuals() -> None:
