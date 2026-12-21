@@ -563,7 +563,8 @@ def test_rgph_2014_and_2024_provincial_anchors_match_hcp(raw_df: pd.DataFrame) -
         census = raw_df.loc[
             (raw_df["Segment"] == "Contexte_Demographique")
             & (raw_df["Date"] == census_date)
-            & (raw_df["Statut_Donnee"] == "Reelle_Officielle"),
+            & (raw_df["Statut_Donnee"] == "Reelle_Officielle")
+            & raw_df["Zone"].isin(expected_by_zone),
             ["Zone", "Population_Totale"],
         ]
         actual = dict(zip(census["Zone"], census["Population_Totale"].astype(int)))
