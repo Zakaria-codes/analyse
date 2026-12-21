@@ -299,3 +299,14 @@ Le garde-fou temporel du backtesting ne suffisait pas : `fit_and_forecast` est a
 - dates valides, uniques, croissantes et sans période calendaire manquante.
 
 Des tests de régression couvrent horizon nul, longueurs incohérentes, lacune mensuelle et valeur infinie. Cela empêche qu'un appel direct hors du pipeline principal produise une prévision à partir d'une série temporelle irrégulière.
+
+
+## 17. Sensibilité des intervalles annuels 2030 à la dépendance des erreurs
+
+Le moteur ne présente plus uniquement l'hypothèse centrale $\rho=0,70$ pour les flux mensuels et débits journaliers. Il génère, avec les mêmes nombres aléatoires (common random numbers), trois simulations de 500 trajectoires chacune sous $\rho=0,00$, $0,70$ et $0,90$.
+
+- Les bornes annuelles IC80/IC95 affichées restent basées sur le scénario central $\rho=0,70$.
+- Les colonnes supplémentaires exposent les bornes IC95 pour $\rho=0,00$ et $\rho=0,90$.
+- La colonne « Élargissement IC95 rho 0→0,9 (%) » quantifie la sensibilité de la largeur d'intervalle à l'hypothèse de corrélation.
+
+Cette analyse ne transforme pas les intervalles heuristiques en intervalles calibrés : elle rend visible une source importante d'incertitude structurelle et permet de voir si l'agrégation annuelle dépend fortement de la corrélation supposée.
