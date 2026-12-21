@@ -122,7 +122,15 @@ def test_change_log_traceability_requires_unique_documented_metadata_links() -> 
                 "Indicator": "Voyageurs_Mois",
                 "Reconstruction_Method": "Denton-Cholette",
                 "Change_Reason": "Réconciliation annuelle",
-            }
+            },
+            {
+                "Date": "2024-01",
+                "Segment": "Tramway_Casa",
+                "Zone": "Casablanca",
+                "Indicator": "Valeur_Officielle",
+                "Reconstruction_Method": "",
+                "Change_Reason": "",
+            },
         ]
     )
     change_log = pd.DataFrame(
