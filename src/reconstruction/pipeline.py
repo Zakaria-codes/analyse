@@ -289,6 +289,9 @@ def build_candidate_dataset(
         val_method_key: str | None = None,
         val_gap_key: int | None = None,
     ) -> None:
+        # A model benchmark cannot be described as direct validation when the production gap is longer.
+        if val_gap_key is not None and gap_len > val_gap_key:
+            val_status = f"Validation extrapolée (lacune {gap_len} mois > banc {val_gap_key} mois)"
         for idx in indices:
             if cand.at[idx, "Statut_Donnee"] in OFFICIAL_STATUSES:
                 continue
