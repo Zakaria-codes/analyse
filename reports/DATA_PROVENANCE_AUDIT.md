@@ -142,3 +142,30 @@ Les entrées irrégulières sont refusées explicitement au lieu de produire des
 Le backtesting actuel doit être décrit comme un diagnostic de stabilité **pré-test**, non comme une validation indépendante du tuning. Pour obtenir une estimation indépendante, il faudra une validation temporelle imbriquée : chaque origine de backtest devra refaire le réglage uniquement sur son propre passé, sans utiliser la fenêtre Validation globale. Cette refonte n'est pas appliquée ici afin de ne pas modifier silencieusement le protocole de sélection et ses résultats.
 
 **Limite d'exécution :** les tests ajoutés n'ont pas été exécutés dans un environnement Python/CI au moment de cette mise à jour.
+
+
+## 10. Audit de l'incertitude prédictive — calibration et couverture
+
+L'inspection de `src/forecasting/uncertainty.py`, `src/forecasting/backtesting.py`, `src/forecasting/evaluation.py` et des tableaux de `reports/MODEL_EVALUATION.md` conduit aux constats suivants :
+
+1. **Les intervalles 80 % / 95 % sont heuristiques.** Le moteur estime une échelle `sigma_1` en combinant RMS/MAD des résidus de backtesting, résidus multi-pas de Validation normalisés par `h ** gamma`, et résidus in-sample. Il applique ensuite les quantiles normaux fixes 1,28155 et 1,95996 et une croissance `h ** gamma`. Ce procédé ne constitue pas une calibration conformelle et ne garantit pas les couvertures nominales annoncées.
+2. **Le tuning et la calibration partagent des observations.** Les hyperparamètres sont choisis en minimisant l'erreur sur Validation ; les mêmes résidus Validation servent ensuite à estimer l'échelle des intervalles Test et futurs. Cela reste pré-Test, mais peut rendre l'échelle optimiste. Le backtesting utilise également les hyperparamètres réglés sur la Validation.
+3. **La couverture PICP est un taux descriptif sur un petit Test.** Les rapports affichent souvent 12 observations Test : une seule observation change le PICP de 8,3 points. La série Busway n'a que 4 observations Test : une observation change le taux de 25 points. Un résultat de 100 % sur un tel échantillon ne prouve donc pas une couverture réelle de 95 %.
+4. **Les dépendances temporelles et les ruptures ne sont pas modélisées par une garantie probabiliste.** L'exposant `gamma` est choisi par famille de modèles (0,42–0,50) et la forme gaussienne est supposée ; les résidus ne sont pas soumis à un diagnostic de normalité, de dépendance ni de stabilité avant l'emploi des multiplicateurs normaux. L'incertitude de reconstruction n'est pas propagée dans les intervalles mensuels.
+
+### Corrections de robustesse appliquées
+
+Dans `src/forecasting/uncertainty.py` :
+- Les descriptions ne qualifient plus ces intervalles de « calibrés » ; elles les identifient explicitement comme heuristiques à couverture nominale non garantie.
+- `compute_prediction_intervals` refuse un sigma négatif/non fini, un vecteur de prévision non 1D ou des prévisions non finies.
+- `compute_interval_coverage` et `compute_interval_width_pct` vérifient les dimensions, longueurs et l'ordre des bornes.
+- `estimate_residual_scale` vérifie que `gamma` est strictement positif et fini.
+- La chaîne `calibration_basis` précise désormais que la couverture nominale n'est pas garantie.
+
+Des tests de régression ont été ajoutés pour ces validations d'entrée et l'étiquetage explicite.
+
+### Amélioration scientifique recommandée
+
+Mettre en place une calibration temporelle hors échantillon réellement séparée du tuning, idéalement par origines rolling-origin et résidus par horizon. Évaluer ensuite PICP **et** largeur moyenne (sharpness), avec intervalles d'incertitude autour du PICP et résultats agrégés sur plusieurs origines/séries. Les tests finaux doivent rester intacts jusqu'à l'évaluation finale. Tant que cette étape n'est pas réalisée, présenter les intervalles comme des bandes heuristiques indicatives, pas comme des garanties probabilistes à 80 % ou 95 %.
+
+**Limite d'exécution :** les tests ajoutés n'ont pas été exécutés localement ni par GitHub Actions au moment de cette mise à jour.
