@@ -58,7 +58,9 @@ def select_best_methods_from_validation(results_df: pd.DataFrame) -> dict[tuple[
             rmse_vals = mg["rmse"].to_numpy(dtype=float)
             valid_r = np.isfinite(rmse_vals) & (w > 0)
             mean_rmse = float(np.average(rmse_vals[valid_r], weights=w[valid_r])) if np.any(valid_r) else np.nan
-            ann_err = mg["annual_reconcil_err_pct"].dropna().mean() if mg["annual_reconcil_err_pct"].notna().any() else 0.0
+            ann_values = pd.to_numeric(mg["annual_reconcil_err_pct"], errors="coerce").to_numpy(dtype=float)
+            ann_values = ann_values[np.isfinite(ann_values)]
+            ann_err = float(np.mean(ann_values)) if len(ann_values) else np.nan
             jan_r = mg["jan_step_ratio"].dropna().mean() if mg["jan_step_ratio"].notna().any() else np.nan
             growth_d = mg["growth_distortion_pp"].dropna().mean() if mg["growth_distortion_pp"].notna().any() else np.nan
             summary_rows.append(
@@ -72,7 +74,16 @@ def select_best_methods_from_validation(results_df: pd.DataFrame) -> dict[tuple[
                     "growth_dist": float(growth_d) if np.isfinite(growth_d) else np.nan,
                 }
             )
-        sdf = pd.DataFrame(summary_rows).dropna(subset=["smape"]).sort_values("smape", ascending=True).reset_index(drop=True)
+        sdf = pd.DataFrame(summary_rows).dropna(subset=["smape"]).copy()
+
+        # Une désagrégation annuelle n'est admissible que si sa contrainte de bilan
+        # est effectivement mesurée et respectée (< 0,05 %). Une valeur manquante
+        # ne doit jamais être interprétée comme une réconciliation parfaite.
+        if exp_type == "annual_disaggregation":
+            admissible = np.isfinite(sdf["ann_err"]) & (sdf["ann_err"] < 0.05)
+            sdf = sdf.loc[admissible].copy()
+
+        sdf = sdf.sort_values("smape", ascending=True).reset_index(drop=True)
         if sdf.empty:
             continue
 
