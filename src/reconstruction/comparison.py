@@ -23,7 +23,11 @@ import pandas as pd
 
 from src.reconstruction.indicator_registry import RECONSTRUCTION_SPECS
 from src.reconstruction.method_selection import select_best_methods_from_validation
-from src.reconstruction.provenance import verify_official_rows_preserved, verify_original_dataset_immutability
+from src.reconstruction.provenance import (
+    ORIGINAL_CSV_SHA256,
+    verify_official_rows_preserved,
+    verify_original_dataset_immutability,
+)
 from src.reconstruction.reconciliation import verify_physical_constraints
 
 
