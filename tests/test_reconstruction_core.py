@@ -337,3 +337,18 @@ def test_reconstruction_annual_metrics_require_each_calendar_month_once() -> Non
     assert metrics["annual_reconcil_err_pct"] is None
     assert metrics["seasonal_distortion_pp"] is None
 
+def test_reconstruction_annual_error_reports_worst_complete_year() -> None:
+    years = np.repeat([2020, 2021], 12)
+    months = np.tile(np.arange(1, 13), 2)
+    actual = np.ones(24)
+    predicted = np.concatenate([np.ones(12), np.full(12, 2.0)])
+
+    metrics = compute_reconstruction_metrics(
+        actual,
+        predicted,
+        years=years,
+        months=months,
+    )
+
+    assert metrics["annual_reconcil_err_pct"] == 100.0
+
