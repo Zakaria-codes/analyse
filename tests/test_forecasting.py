@@ -23,7 +23,9 @@ from src.forecasting.models import fit_and_forecast
 from src.forecasting.uncertainty import (
     compute_forecast_reliability_sensitivity,
     compute_interval_coverage,
+    compute_interval_width_pct,
     compute_prediction_intervals,
+    estimate_residual_scale,
 )
 
 DATA_PATH = Path(__file__).resolve().parents[1] / "mobilite_casa_settat_final.csv"
@@ -276,4 +278,42 @@ def test_rolling_origin_backtest_rejects_irregular_or_invalid_inputs() -> None:
     with pytest.raises(ValueError, match="doivent être finies"):
         run_rolling_origin_backtest(
             "naive", regular_dates, invalid_values, exog_df=None, frequency="MS"
+        )
+
+
+def test_prediction_interval_inputs_and_heuristic_label() -> None:
+    """Les intervalles rejettent des entrées incohérentes et n'affirment pas une couverture garantie."""
+    with pytest.raises(ValueError, match="sigma_1"):
+        compute_prediction_intervals(np.array([10.0, 11.0]), sigma_1=-1.0)
+
+    with pytest.raises(ValueError, match="sigma_1"):
+        compute_prediction_intervals(np.array([10.0]), sigma_1=np.nan)
+
+    with pytest.raises(ValueError, match="vecteur 1D"):
+        compute_prediction_intervals(np.array([[10.0, 11.0]]), sigma_1=1.0)
+
+    with pytest.raises(ValueError, match="toutes finies"):
+        compute_prediction_intervals(np.array([10.0, np.inf]), sigma_1=1.0)
+
+    pis = compute_prediction_intervals(np.array([10.0, 11.0]), sigma_1=1.0)
+    assert "couverture nominale non garantie" in pis["calibration_basis"]
+
+
+def test_interval_coverage_and_width_reject_mismatched_or_reversed_bounds() -> None:
+    with pytest.raises(ValueError, match="même longueur"):
+        compute_interval_coverage(np.array([1.0, 2.0]), np.array([0.0]), np.array([3.0]))
+
+    with pytest.raises(ValueError, match="inférieure ou égale"):
+        compute_interval_coverage(np.array([1.0]), np.array([2.0]), np.array([0.0]))
+
+    with pytest.raises(ValueError, match="même longueur"):
+        compute_interval_width_pct(np.array([10.0, 11.0]), np.array([9.0]), np.array([12.0]))
+
+
+def test_residual_scale_rejects_invalid_horizon_exponent() -> None:
+    with pytest.raises(ValueError, match="gamma"):
+        estimate_residual_scale(
+            np.array([1.0, -1.0, 0.5, 0.2]),
+            validation_residuals=np.array([1.0, 2.0, 3.0]),
+            gamma=0.0,
         )
