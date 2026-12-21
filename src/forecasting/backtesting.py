@@ -19,6 +19,7 @@ import pandas as pd
 from src.forecasting.data_preparation import PreparedForecastSeries
 from src.forecasting.evaluation import compute_forecast_metrics, compute_residual_diagnostics, select_best_model
 from src.forecasting.models import MODEL_LABELS_FR, fit_and_forecast
+from src.forecasting.features import forecast_exogenous_causally
 from src.forecasting.uncertainty import (
     compute_interval_coverage,
     compute_interval_width_pct,
@@ -114,6 +115,49 @@ def tune_model_on_validation(
     return best_hp, best_metrics, best_pred
 
 
+def _score_exogenous_forecast(
+    exog_df: pd.DataFrame | None,
+    train_dates: pd.Series,
+    test_dates: pd.Series,
+    fold_label: str,
+) -> list[dict[str, Any]]:
+    """Évalue les exogènes projetées sans utiliser leurs valeurs futures dans la prévision."""
+    if exog_df is None or exog_df.empty or "date" not in exog_df.columns:
+        return []
+    work = exog_df.copy()
+    work["date"] = pd.to_datetime(work["date"], errors="coerce")
+    work = work.dropna(subset=["date"]).sort_values("date")
+    train = work[work["date"].isin(pd.to_datetime(train_dates))].copy()
+    actual = work[work["date"].isin(pd.to_datetime(test_dates))].copy()
+    future_dates = pd.DatetimeIndex(pd.to_datetime(test_dates))
+    if train.empty or actual.empty:
+        return []
+    predicted, _ = forecast_exogenous_causally(train, future_dates)
+    actual = actual.set_index("date")
+    rows: list[dict[str, Any]] = []
+    for col in [name for name in predicted.columns if name != "date" and name in actual.columns]:
+        y_true = pd.to_numeric(actual[col].reindex(future_dates), errors="coerce").to_numpy(dtype=float)
+        y_pred = pd.to_numeric(predicted[col], errors="coerce").to_numpy(dtype=float)
+        mask = np.isfinite(y_true) & np.isfinite(y_pred)
+        if not mask.any():
+            continue
+        yt, yp = y_true[mask], y_pred[mask]
+        denom = np.abs(yt) + np.abs(yp)
+        valid = denom > 1e-9
+        smape = (
+            float(np.mean(2.0 * np.abs(yt[valid] - yp[valid]) / denom[valid]) * 100.0)
+            if valid.any() else None
+        )
+        rows.append({
+            "Fold": fold_label,
+            "Variable exogène": col,
+            "n": int(len(yt)),
+            "MAE": float(np.mean(np.abs(yt - yp))),
+            "sMAPE (%)": smape,
+        })
+    return rows
+
+
 def run_rolling_origin_backtest(
     model_key: str,
     dates: pd.Series,
@@ -168,6 +212,7 @@ def run_rolling_origin_backtest(
         return {
             "folds_df": pd.DataFrame(),
             "predictions_df": pd.DataFrame(),
+            "exogenous_forecast_df": pd.DataFrame(columns=["Fold", "Variable exogène", "n", "MAE", "sMAPE (%)"]),
             "mean_mase": None,
             "std_mase": None,
             "mean_mae": None,
@@ -201,6 +246,7 @@ def run_rolling_origin_backtest(
     fold_rows: list[dict[str, Any]] = []
     pred_frames: list[pd.DataFrame] = []
     all_resids: list[np.ndarray] = []
+    exogenous_rows: list[dict[str, Any]] = []
     skipped_folds = 0
 
     for fold_idx, orig in enumerate(origins, start=1):
@@ -243,10 +289,17 @@ def run_rolling_origin_backtest(
         )
         met = compute_forecast_metrics(y_te, res.point_forecast, y_tr, season=season)
         all_resids.append(y_te - res.point_forecast)
+        fold_label = f"Origine {fold_idx}"
+        exog_fold_rows = _score_exogenous_forecast(exog_df, d_tr, d_te, fold_label)
+        exogenous_rows.extend(exog_fold_rows)
+        exog_smape_values = [
+            row["sMAPE (%)"] for row in exog_fold_rows if row["sMAPE (%)"] is not None
+        ]
+        exog_mean_smape = float(np.mean(exog_smape_values)) if exog_smape_values else None
 
         fold_rows.append(
             {
-                "Fold": f"Origine {fold_idx}",
+                "Fold": fold_label,
                 "Fin Train": pd.Timestamp(d_tr.iloc[-1]).strftime("%Y-%m"),
                 "Fenêtre Test": f"{pd.Timestamp(d_te.iloc[0]).strftime('%Y-%m')} → {pd.Timestamp(d_te.iloc[-1]).strftime('%Y-%m')}",
                 "MAE": met["mae"],
@@ -254,6 +307,7 @@ def run_rolling_origin_backtest(
                 "sMAPE (%)": met["smape"],
                 "MASE": met["mase"],
                 "Tuning imbriqué": nested_tuned,
+                "Exog sMAPE moyen (%)": round(exog_mean_smape, 2) if exog_mean_smape is not None else None,
             }
         )
         pred_frames.append(
@@ -271,10 +325,13 @@ def run_rolling_origin_backtest(
         fold_rows,
         columns=[
             "Fold", "Fin Train", "Fenêtre Test", "MAE", "RMSE",
-            "sMAPE (%)", "MASE", "Tuning imbriqué",
+            "sMAPE (%)", "MASE", "Tuning imbriqué", "Exog sMAPE moyen (%)",
         ],
     )
     preds_df = pd.concat(pred_frames, ignore_index=True) if pred_frames else pd.DataFrame()
+    exog_df_metrics = pd.DataFrame(
+        exogenous_rows, columns=["Fold", "Variable exogène", "n", "MAE", "sMAPE (%)"]
+    )
     resids_all = np.concatenate(all_resids) if all_resids else np.array([], dtype=float)
     mase_vals = folds_df["MASE"].dropna()
     mae_vals = folds_df["MAE"].dropna()
@@ -282,6 +339,7 @@ def run_rolling_origin_backtest(
     return {
         "folds_df": folds_df,
         "predictions_df": preds_df,
+        "exogenous_forecast_df": exog_df_metrics,
         "mean_mase": round(float(mase_vals.mean()), 3) if not mase_vals.empty else None,
         "std_mase": round(float(mase_vals.std(ddof=1)), 3) if len(mase_vals) >= 2 else 0.0,
         "mean_mae": round(float(mae_vals.mean()), 3) if not mae_vals.empty else None,
