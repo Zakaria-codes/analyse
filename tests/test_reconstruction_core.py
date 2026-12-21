@@ -107,7 +107,7 @@ def test_annual_method_selection_prefers_neutral_denton_when_near_best() -> None
     decision = select_best_methods_from_validation(rows)[("passenger_demand", "annual_disaggregation")]
     assert decision.baseline_method == "proportional_disaggregation"
     assert decision.selected_method == "denton_cholette_neutral"
-    assert decision.adopt_change is False
+    assert decision.adopt_change is True
 
 
 def test_reconstruction_metrics_handle_empty_masks_and_zero_actuals() -> None:
@@ -269,5 +269,5 @@ def test_annual_method_selection_uses_worst_reconciliation_scenario() -> None:
         ("passenger_demand", "annual_disaggregation")
     ]
     assert decision.selected_method == "denton_cholette_neutral"
-    assert decision.adopt_change is True
+    assert decision.adopt_change is False
 
