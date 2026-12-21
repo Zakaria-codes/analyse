@@ -58,10 +58,41 @@ def compute_reconstruction_metrics(
     """
     yt_full = np.asarray(y_true, dtype=float)
     yp_full = np.asarray(y_pred, dtype=float)
+    if yt_full.ndim != 1 or yp_full.ndim != 1:
+        raise ValueError("y_true et y_pred doivent être des vecteurs 1D.")
+    if len(yt_full) != len(yp_full):
+        raise ValueError("y_true et y_pred doivent avoir la même longueur.")
+    if constraint_type not in {"sum", "calendar_weighted_mean", "mean"}:
+        raise ValueError("constraint_type doit être 'sum', 'calendar_weighted_mean' ou 'mean'.")
+
     if eval_mask is None:
         mask = np.isfinite(yt_full) & np.isfinite(yp_full)
     else:
-        mask = np.asarray(eval_mask, dtype=bool) & np.isfinite(yt_full) & np.isfinite(yp_full)
+        eval_mask_array = np.asarray(eval_mask, dtype=bool)
+        if eval_mask_array.ndim != 1 or len(eval_mask_array) != len(yt_full):
+            raise ValueError("eval_mask doit être un vecteur 1D de même longueur que y_true.")
+        mask = eval_mask_array & np.isfinite(yt_full) & np.isfinite(yp_full)
+
+    if (years is None) != (months is None):
+        raise ValueError("years et months doivent être fournis ensemble.")
+    if years is not None and months is not None:
+        years_array = np.asarray(years)
+        months_array = np.asarray(months)
+        if years_array.ndim != 1 or months_array.ndim != 1:
+            raise ValueError("years et months doivent être des vecteurs 1D.")
+        if len(years_array) != len(yt_full) or len(months_array) != len(yt_full):
+            raise ValueError("years et months doivent avoir la même longueur que y_true.")
+        try:
+            years_numeric = years_array.astype(float)
+            months_numeric = months_array.astype(float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("years et months doivent contenir des valeurs numériques.") from exc
+        if not np.all(np.isfinite(years_numeric)) or not np.all(np.isfinite(months_numeric)):
+            raise ValueError("years et months doivent contenir des valeurs finies.")
+        if not np.all(years_numeric == np.floor(years_numeric)):
+            raise ValueError("years doit contenir des années entières.")
+        if not np.all((months_numeric >= 1) & (months_numeric <= 12) & (months_numeric == np.floor(months_numeric))):
+            raise ValueError("months doit contenir des entiers compris entre 1 et 12.")
 
     yt = yt_full[mask]
     yp = yp_full[mask]
