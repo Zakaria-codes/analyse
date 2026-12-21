@@ -556,7 +556,7 @@ def build_annual_2030_projection(
                 "IC 95 % haut (rho=0,00)": round(rho0_bounds[1], 2) if np.isfinite(rho0_bounds[1]) else np.nan,
                 "IC 95 % bas (rho=0,90)": round(rho90_bounds[0], 2) if np.isfinite(rho90_bounds[0]) else np.nan,
                 "IC 95 % haut (rho=0,90)": round(rho90_bounds[1], 2) if np.isfinite(rho90_bounds[1]) else np.nan,
-                "Élargissement IC95 rho 0→0,9 (%)": round(rho_width_sensitivity, 1) if np.isfinite(rho_width_sensitivity) else np.nan,
+                "Variation largeur IC95 rho 0→0,9 (%)": round(rho_width_sensitivity, 1) if np.isfinite(rho_width_sensitivity) else np.nan,
                 "Base intervalles": interval_basis,
             }
         )
