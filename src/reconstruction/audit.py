@@ -243,21 +243,40 @@ def run_baseline_audit(
     # 5. Vérification TCSP_Casa_Combine vs Tramway + Busway (2024–2025)
     tcsp_checks: list[dict[str, Any]] = []
     for yr in (2024, 2025):
-        t = df[(df["Segment"] == "Tramway_Casa") & (df["Annee"] == yr)].set_index("Mois")["Voyageurs_Mois"]
-        b = df[(df["Segment"] == "Busway_Casa") & (df["Annee"] == yr)].set_index("Mois")["Voyageurs_Mois"]
-        c = df[(df["Segment"] == "TCSP_Casa_Combine") & (df["Annee"] == yr)].set_index("Mois")["Voyageurs_Mois"]
-        sum_t = float(t.sum()) if t.notna().any() else np.nan
-        sum_b = float(b.sum()) if b.notna().any() else np.nan
-        sum_c = float(c.sum()) if c.notna().any() else np.nan
-        max_m_diff = float((c - (t.fillna(0) + b.fillna(0))).abs().max()) if c.notna().any() else np.nan
+        def _monthly_values(segment: str) -> pd.Series:
+            values = df.loc[
+                (df["Segment"] == segment) & (df["Annee"] == yr),
+                ["Mois", "Voyageurs_Mois"],
+            ].copy()
+            values["Mois"] = pd.to_numeric(values["Mois"], errors="coerce")
+            values["Voyageurs_Mois"] = pd.to_numeric(values["Voyageurs_Mois"], errors="coerce")
+            return values.dropna(subset=["Mois"]).set_index("Mois")["Voyageurs_Mois"].reindex(range(1, 13))
+
+        t = _monthly_values("Tramway_Casa")
+        b = _monthly_values("Busway_Casa")
+        c = _monthly_values("TCSP_Casa_Combine")
+
+        # Un total annuel n'est comparable que si les 12 mois sont réellement observés.
+        sum_t = float(t.sum()) if t.notna().all() else np.nan
+        sum_b = float(b.sum()) if b.notna().all() else np.nan
+        sum_c = float(c.sum()) if c.notna().all() else np.nan
+        comparable = t.notna() & b.notna() & c.notna()
+        n_comparable = int(comparable.sum())
+        max_m_diff = (
+            float((c[comparable] - (t[comparable] + b[comparable])).abs().max())
+            if n_comparable else np.nan
+        )
+        sum_tb = sum_t + sum_b if np.isfinite(sum_t) and np.isfinite(sum_b) else np.nan
+        annual_diff = sum_c - sum_tb if np.isfinite(sum_c) and np.isfinite(sum_tb) else np.nan
         tcsp_checks.append(
             {
                 "Année": yr,
-                "Tramway": f"{sum_t:,.0f}" if np.isfinite(sum_t) else "NaN",
-                "Busway": f"{sum_b:,.0f}" if np.isfinite(sum_b) else "NaN",
-                "Tram+Busway": f"{(sum_t + sum_b):,.0f}" if np.isfinite(sum_t + sum_b) else "NaN",
-                "TCSP_Combine": f"{sum_c:,.0f}" if np.isfinite(sum_c) else "NaN (manquant)",
-                "Écart annuel": f"{(sum_c - (sum_t + sum_b)):+,.0f}" if np.isfinite(sum_c) else "N/A",
+                "Tramway": f"{sum_t:,.0f}" if np.isfinite(sum_t) else "Incomplet",
+                "Busway": f"{sum_b:,.0f}" if np.isfinite(sum_b) else "Incomplet",
+                "Tram+Busway": f"{sum_tb:,.0f}" if np.isfinite(sum_tb) else "Non calculable",
+                "TCSP_Combine": f"{sum_c:,.0f}" if np.isfinite(sum_c) else "Incomplet",
+                "Écart annuel": f"{annual_diff:+,.0f}" if np.isfinite(annual_diff) else "N/A",
+                "Mois comparables": n_comparable,
                 "Écart mensuel max": f"{max_m_diff:,.1f}" if np.isfinite(max_m_diff) else "N/A",
             }
         )
