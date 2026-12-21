@@ -271,3 +271,41 @@ def test_annual_method_selection_uses_worst_reconciliation_scenario() -> None:
     assert decision.selected_method == "denton_cholette_neutral"
     assert decision.adopt_change is False
 
+def test_reconstruction_metrics_reject_mismatched_prediction_lengths() -> None:
+    with pytest.raises(ValueError, match="même longueur"):
+        compute_reconstruction_metrics(np.array([1.0, 2.0]), np.array([1.0]))
+
+
+def test_reconstruction_metrics_reject_invalid_mask_and_calendar_vectors() -> None:
+    with pytest.raises(ValueError, match="eval_mask"):
+        compute_reconstruction_metrics(
+            np.array([1.0, 2.0]),
+            np.array([1.0, 2.0]),
+            eval_mask=np.array([True]),
+        )
+
+    with pytest.raises(ValueError, match="years et months"):
+        compute_reconstruction_metrics(
+            np.array([1.0, 2.0]),
+            np.array([1.0, 2.0]),
+            years=np.array([2020, 2020]),
+            months=np.array([1]),
+        )
+
+    with pytest.raises(ValueError, match="months"):
+        compute_reconstruction_metrics(
+            np.array([1.0, 2.0]),
+            np.array([1.0, 2.0]),
+            years=np.array([2020, 2020]),
+            months=np.array([1, 13]),
+        )
+
+
+def test_reconstruction_metrics_reject_unknown_constraint_type() -> None:
+    with pytest.raises(ValueError, match="constraint_type"):
+        compute_reconstruction_metrics(
+            np.array([1.0]),
+            np.array([1.0]),
+            constraint_type="unknown",
+        )
+
