@@ -95,7 +95,13 @@ def select_best_methods_from_validation(results_df: pd.DataFrame) -> dict[tuple[
         else:
             base_name = "linear_interpolation"
 
-        base_row = sdf[sdf["method"] == base_name].iloc[0] if base_name in sdf["method"].values else sdf.iloc[-1]
+        if base_name in sdf["method"].values:
+            base_row = sdf[sdf["method"] == base_name].iloc[0]
+        else:
+            # Si la baseline échoue aux contraintes, comparer à la moins bonne méthode
+            # encore admissible et ne pas inventer un nom de baseline absente.
+            base_row = sdf.iloc[-1]
+            base_name = str(base_row["method"])
         best_row = sdf.iloc[0]
 
         # Pour la désagrégation annuelle : préférer Denton-Cholette neutre s'il est au moins équivalent (< 1.5 %)
