@@ -798,6 +798,8 @@ def compute_stationarity_tests(series: pd.Series, alpha: float = 0.05) -> dict[s
     Exécute les tests ADF (H0: racine unitaire / non stationnaire) et KPSS (H0: stationnaire)
     en niveau et en différence première sur le plus long bloc calendaire contigu (MI-077).
     """
+    if not np.isfinite(alpha) or not 0.0 < alpha < 1.0:
+        raise ValueError("alpha doit être strictement compris entre 0 et 1.")
     clean, gap_info = _extract_longest_contiguous_block(series)
     n = int(len(clean))
     if n < 12 or np.isclose(clean.std(), 0.0):
@@ -854,13 +856,140 @@ def compute_stationarity_tests(series: pd.Series, alpha: float = 0.05) -> dict[s
     diff_clean = clean.diff().dropna()
     diff_res = _run_pair(diff_clean.to_numpy(dtype=float))
 
+    tests_available = any(
+        level_res.get(k) is not None or diff_res.get(k) is not None
+        for k in ("adf_p", "kpss_p")
+    )
+    if not tests_available:
+        return {
+            "success": False,
+            "alpha": alpha,
+            "gap_info": gap_info,
+            "level": level_res,
+            "first_diff": diff_res,
+            "message": "Les tests ADF/KPSS n'ont fourni aucun résultat exploitable sur ce bloc.",
+        }
     return {
         "success": True,
         "alpha": alpha,
+        "gap_info": gap_info,
         "level": level_res,
         "first_diff": diff_res,
     }
 
+
+
+def detect_structural_breaks(
+    series_df: pd.DataFrame,
+    z_threshold: float = 2.5,
+    window: int = 6,
+) -> pd.DataFrame:
+    """
+    Signale les variations atypiques par Z-score robuste, sans franchir les lacunes calendaires.
+    Ce détecteur de chocs n'est pas un test formel de rupture structurelle.
+    """
+    columns = [
+        "Date", "Valeur", "Variation (%)", "Écart vs MM préc. (%)",
+        "Score Z (variation)", "Type de rupture", "Événement vérifié",
+    ]
+    if (
+        series_df.empty
+        or not {"date", "value"}.issubset(series_df.columns)
+        or not np.isfinite(z_threshold)
+        or z_threshold <= 0
+        or window < 2
+    ):
+        return pd.DataFrame(columns=columns)
+
+    df = series_df[["date", "value"] + (["event"] if "event" in series_df.columns else [])].copy()
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
+    df["value"] = pd.to_numeric(df["value"], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    df = df.dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
+    if df.empty or df["date"].duplicated().any():
+        return pd.DataFrame(columns=columns)
+    if "event" not in df.columns:
+        df["event"] = ""
+
+    # Déterminer la maille calendaire pour ne jamais calculer une différence au travers d'un trou.
+    day_steps = df["date"].diff().dt.days.dropna()
+    median_step = float(day_steps.median()) if not day_steps.empty else 30.0
+    if 25 <= median_step <= 35:
+        periods = df["date"].dt.to_period("M")
+    elif 300 <= median_step <= 400:
+        periods = df["date"].dt.to_period("Y")
+    else:
+        return pd.DataFrame(columns=columns)
+
+    valid = df["value"].notna().to_numpy()
+    period_values = periods.astype("int64").to_numpy()
+    runs: list[pd.DataFrame] = []
+    run_start: int | None = None
+    for idx in range(len(df)):
+        contiguous = (
+            idx > 0
+            and valid[idx]
+            and valid[idx - 1]
+            and period_values[idx] - period_values[idx - 1] == 1
+        )
+        if valid[idx] and (run_start is None or contiguous):
+            if run_start is None:
+                run_start = idx
+        else:
+            if run_start is not None:
+                if idx - run_start >= 2:
+                    runs.append(df.iloc[run_start:idx].copy())
+                run_start = idx if valid[idx] else None
+    if run_start is not None and len(df) - run_start >= 2:
+        runs.append(df.iloc[run_start:].copy())
+    if not runs:
+        return pd.DataFrame(columns=columns)
+
+    # Construire les variations uniquement à l'intérieur de chaque séquence continue.
+    pieces: list[pd.DataFrame] = []
+    for run in runs:
+        run = run.copy()
+        run["diff_1"] = run["value"].diff()
+        run["pct_change"] = run["value"].pct_change(fill_method=None) * 100.0
+        run["prev_ma"] = run["value"].shift(1).rolling(
+            window, min_periods=max(2, window // 2)
+        ).mean()
+        run["shift_vs_prev_ma_pct"] = np.where(
+            run["prev_ma"] > 0,
+            (run["value"] - run["prev_ma"]) / run["prev_ma"] * 100.0,
+            np.nan,
+        )
+        pieces.append(run.dropna(subset=["diff_1"]))
+
+    changes = pd.concat(pieces, ignore_index=True)
+    if len(changes) < 6:
+        return pd.DataFrame(columns=columns)
+    diffs = changes["diff_1"].to_numpy(dtype=float)
+    med = float(np.median(diffs))
+    mad = float(np.median(np.abs(diffs - med)))
+    scale = 1.4826 * mad if mad > 1e-12 else float(np.std(diffs, ddof=1))
+    if not np.isfinite(scale) or scale <= 1e-12:
+        return pd.DataFrame(columns=columns)
+
+    changes["z_change"] = (changes["diff_1"] - med) / scale
+    breaks = changes.loc[changes["z_change"].abs() >= z_threshold].copy()
+    if breaks.empty:
+        return pd.DataFrame(columns=columns)
+
+    breaks["Type de rupture"] = np.where(
+        breaks["z_change"] > 0, "Hausse brutale", "Chute brutale"
+    )
+    out = pd.DataFrame(
+        {
+            "Date": breaks["date"].dt.strftime("%Y-%m"),
+            "Valeur": breaks["value"].round(2),
+            "Variation (%)": breaks["pct_change"].round(1),
+            "Écart vs MM préc. (%)": breaks["shift_vs_prev_ma_pct"].round(1),
+            "Score Z (variation)": breaks["z_change"].round(2),
+            "Type de rupture": breaks["Type de rupture"],
+            "Événement vérifié": breaks["event"].fillna("").replace("", "—"),
+        }
+    )
+    return out[columns].sort_values("Date").reset_index(drop=True)
 
 def detect_structural_breaks(
     series_df: pd.DataFrame,
