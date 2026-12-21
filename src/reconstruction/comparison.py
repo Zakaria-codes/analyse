@@ -43,17 +43,25 @@ def _md_table(rows: list[dict[str, Any]], cols: list[str]) -> str:
 
 def _step_jump_metrics(df: pd.DataFrame, seg: str, zone: str, col: str) -> tuple[float | None, float | None, float | None]:
     sub = df[(df["Segment"] == seg) & (df["Zone"] == zone)].sort_values("Date").copy()
-    sub["_v"] = pd.to_numeric(sub[col], errors="coerce")
-    sub = sub[sub["_v"].notna() & (sub["_v"] > 0)]
     if len(sub) < 14:
         return None, None, None
-    sub["pct"] = sub["_v"].pct_change().abs() * 100.0
-    jan = sub[sub["Mois"] == 1]["pct"].dropna()
-    oth = sub[sub["Mois"] != 1]["pct"].dropna()
-    if jan.empty or oth.empty:
+    dates = pd.to_datetime(sub["Date"], errors="coerce")
+    values = pd.to_numeric(sub[col], errors="coerce").to_numpy(dtype=float)
+    if dates.isna().any():
         return None, None, None
-    jm = float(jan.mean())
-    om = float(oth.mean())
+    serial = dates.dt.year.to_numpy(dtype=int) * 12 + dates.dt.month.to_numpy(dtype=int)
+    consecutive = np.diff(serial) == 1
+    previous = values[:-1]
+    current = values[1:]
+    valid = consecutive & np.isfinite(previous) & np.isfinite(current) & (previous > 0) & (current > 0)
+    pct = np.abs((current[valid] - previous[valid]) / previous[valid]) * 100.0
+    next_months = dates.dt.month.to_numpy(dtype=int)[1:][valid]
+    jan = pct[next_months == 1]
+    oth = pct[next_months != 1]
+    if len(jan) == 0 or len(oth) == 0:
+        return None, None, None
+    jm = float(np.mean(jan))
+    om = float(np.mean(oth))
     return round(jm, 2), round(om, 2), round(jm / max(1e-6, om), 2)
 
 
