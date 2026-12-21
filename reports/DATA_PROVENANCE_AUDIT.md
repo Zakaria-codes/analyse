@@ -344,7 +344,7 @@ Les valeurs exogènes futures réelles ne sont utilisées qu'après coup pour ca
 **État du 21 décembre 2026 — branche `audit/data-provenance-clarity`.**
 
 - Les corrections de code, tests de régression et mises à jour documentaires décrits dans ce rapport sont publiés sur le fork `houda-ajeouali/analyse2`.
-- La branche est en avance de 145 commits et en retard de 0 commit sur `feature/pedestrian-accessibility` au contrôle final (head de la branche source : `37dd01e149ba72decd911b9e48aef15b9e09feea`). Aucun merge ni pull request n'a été effectué ; la branche source n'a pas été modifiée.
+- La branche d'audit est en avance et sans commit en retard sur `feature/pedestrian-accessibility` au contrôle final (head de la branche source : `37dd01e149ba72decd911b9e48aef15b9e09feea`). Aucun merge ni pull request n'a été effectué ; la branche source n'a pas été modifiée.
 - Le workflow `.github/workflows/ci.yml` cible bien les branches `audit/**`, mais l'API GitHub ne retourne aucun workflow run ni status check pour le dernier commit. L'environnement de cette session ne peut pas cloner GitHub (résolution réseau indisponible).
 - **Conséquence : aucun test ajouté dans cette session ne peut être déclaré exécuté ou passé.** Les tests sont présents dans le dépôt, mais leur exécution complète sur Python 3.11/3.12 reste la condition finale avant de considérer l'audit comme validé en exécution.
 
