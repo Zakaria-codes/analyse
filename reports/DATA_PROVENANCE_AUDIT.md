@@ -60,7 +60,7 @@ Le taux de 6,87 % mesure la part des lignes portant les statuts internes `Reelle
 
 Les analyses statistiques doivent continuer à séparer les données directes, calculées, mixtes, interpolées et estimées. Les intervalles de confiance statistiques ne corrigent pas l'incertitude liée à la reconstruction ou à l'absence de source primaire.
 
-## 4. Améliorations prioritaires de la traçabilité
+## 5. Améliorations prioritaires de la traçabilité
 
 Pour chaque source tabulaire, compléter progressivement le registre avec :
 
@@ -75,7 +75,7 @@ Pour chaque source tabulaire, compléter progressivement le registre avec :
 
 Ne pas transformer automatiquement les références en statut « vérifié » sans document primaire inspectable. Si une source n'est plus accessible, conserver la référence et marquer explicitement la limite.
 
-## 5. État de l'audit
+## 6. État de l'audit
 
 - **Confirmé dans les fichiers documentaires :** les 18 sources tabulaires sont référencées et déclarées sans artefact primaire dans le dépôt.
 - **Non vérifié dans cet audit :** l'exactitude de chaque valeur du CSV, l'existence éventuelle de documents dans des espaces externes et la reproduction indépendante des transformations.
