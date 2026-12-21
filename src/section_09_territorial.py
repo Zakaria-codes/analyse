@@ -19,6 +19,7 @@ import streamlit as st
 from streamlit_folium import st_folium
 
 from src.geo_loader import (
+    compute_geo_assets_fingerprint,
     get_layer_availability,
     load_all_layers,
     load_geo_sources,
@@ -42,6 +43,7 @@ from src.geo_visualization import (
     build_infrastructure_distribution_chart,
     build_territory_ranking_chart,
 )
+from ui.chart_theme import stretch_width_kwargs
 
 MONTH_LABELS_FR = {
     0: "Tous les mois",
@@ -140,15 +142,42 @@ def _default_indicator_for_mode(viz_mode: str) -> str:
     return "population"
 
 
+def _dataframe_population_fingerprint(df: pd.DataFrame) -> str:
+    """AUD-046 : empreinte légère du contenu population/dates/zones pour invalider le cache spatial même à nombre de lignes constant."""
+    import hashlib
+
+    h = hashlib.sha256()
+    if "content_fingerprint" in df.attrs:
+        h.update(str(df.attrs["content_fingerprint"]).encode("utf-8"))
+    if not df.empty and "Population_Totale" in df.columns:
+        demo = df[df["Segment"] == "Contexte_Demographique"] if "Segment" in df.columns else df
+        vals = pd.to_numeric(demo["Population_Totale"], errors="coerce").fillna(-1.0).to_numpy(dtype=float)
+        h.update(vals.tobytes())
+    h.update(str(len(df)).encode("utf-8"))
+    return h.hexdigest()[:20]
+
+
 @st.cache_data(show_spinner=False, max_entries=16)
-def _cached_spatial_tab_summary(spatial_year: int, spatial_month: int | None, _df_len: int) -> tuple[pd.DataFrame, dict, pd.DataFrame, dict]:
-    """Met en cache les calculs spatiaux UTM 29N et les 3 rayons tampons (400/500/800 m) par (année, mois) (MI-063)."""
+def _cached_spatial_tab_summary(
+    spatial_year: int,
+    spatial_month: int | None,
+    geo_fingerprint: str,
+    data_fingerprint: str,
+    _full_df: pd.DataFrame | None = None,
+) -> tuple[pd.DataFrame, dict, pd.DataFrame, dict]:
+    """
+    Met en cache les calculs spatiaux UTM 29N et les 3 rayons tampons (400/500/800 m)
+    avec invalidation automatique par empreinte de contenu des couches GeoJSON et des données (AUD-046).
+    """
+    _ = (geo_fingerprint, data_fingerprint)
     layers = load_all_layers()
     provinces_gdf = layers.get("provinces")
     mapping_df = load_territory_mapping()
-    from ui.data_context import load_mobility_dataset
-
-    full_df = load_mobility_dataset()
+    if _full_df is not None:
+        full_df = _full_df
+    else:
+        from ui.data_context import load_mobility_dataset
+        full_df = load_mobility_dataset()
     pop_gdf, _, pop_meta = compute_province_indicator_table(
         full_df,
         provinces_gdf,
@@ -459,8 +488,8 @@ def render_section_09_territorial(
                         key="geo_use_clustering",
                     )
 
-                # Bouton de réinitialisation de la vue (MI-073 : pas de use_container_width déprécié)
-                if st.button("Réinitialiser la vue", key="geo_reset_view", width="stretch"):
+                # Bouton de réinitialisation de la vue (AUD-005 : compatible Streamlit 1.36+ et 1.50+)
+                if st.button("Réinitialiser la vue", key="geo_reset_view", **stretch_width_kwargs()):
                     st.session_state["geo_center"] = list(DEFAULT_CENTER)
                     st.session_state["geo_zoom"] = DEFAULT_ZOOM
                     st.session_state["geo_force_reset"] = True
@@ -593,10 +622,12 @@ def render_section_09_territorial(
                         st.session_state["geo_zoom"] = int(round(z_out))
 
                 st.caption(
-                    "Sources cartographiques : © OpenStreetMap contributors (ODbL) via Overpass API · "
-                    "Dates d'ouverture vérifiées : Casa Transports / RATP Dev, ONCF, ADM. "
-                    "Les tracés représentent la géométrie actuelle du réseau OSM filtrée par date officielle d'ouverture "
-                    "(aucune ligne affichée avant sa mise en service)."
+                    "Sources cartographiques : © OpenStreetMap contributors (ODbL, extrait Geofabrik 2026) · "
+                    "Dates d'ouverture vérifiées (AUD-043) : Tramway T1–T4 (2012–2024), Busway BW1–BW2 (mars 2024), Autoroute A3/A31 (2001 / nov. 2025). "
+                    "Les couches ferroviaires ONCF, routes N/R et nœuds autoroutiers constituent un instantané statique OSM 2026 "
+                    "(dates d'ouverture individuelles non documentées ; les gares ONCF ne sont pas certifiées comme corridor TNR). "
+                    "Dégradation hors ligne (AUD-064) : si les tuiles cartographiques externes (CartoDB / OSM) sont bloquées par le réseau, "
+                    "les classements territoriaux et analyses spatiales GeoPandas ci-dessous restent 100 % accessibles localement."
                 )
 
             # Encadré synthèse du territoire sélectionné dans la colonne de droite
@@ -706,7 +737,9 @@ def render_section_09_territorial(
             analytics_df, spatial_sum, buf_df, pop_meta = _cached_spatial_tab_summary(
                 spatial_year,
                 spatial_month,
-                len(full_df),
+                compute_geo_assets_fingerprint(),
+                _dataframe_population_fingerprint(full_df),
+                _full_df=full_df,
             )
 
             sc1, sc2, sc3, sc4 = st.columns(4)

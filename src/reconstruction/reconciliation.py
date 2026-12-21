@@ -200,6 +200,63 @@ def reconcile_securite_routiere_geography(df: pd.DataFrame) -> list[dict[str, An
     return logs
 
 
+def audit_vehicle_registration_reconciliation(df: pd.DataFrame) -> dict[str, Any]:
+    """
+    AUD-014 : mesure exactement les résidus mensuels et annuels entre la somme des provinces
+    et le total régional `Casablanca-Settat` pour `Immatriculations_Nouvelles` (`Parc_Automobile`, 2014–2023),
+    sans modifier les données brutes immuables.
+    """
+    if (
+        "Segment" not in df.columns
+        or "Zone" not in df.columns
+        or "Immatriculations_Nouvelles" not in df.columns
+        or "Date" not in df.columns
+    ):
+        return {"available": False, "n_months_checked": 0}
+
+    sub = df[df["Segment"] == "Parc_Automobile"].copy()
+    if sub.empty:
+        return {"available": False, "n_months_checked": 0}
+
+    sub["_val"] = pd.to_numeric(sub["Immatriculations_Nouvelles"], errors="coerce")
+    sub = sub[sub["_val"].notna()]
+    if "Annee" in sub.columns:
+        sub = sub[pd.to_numeric(sub["Annee"], errors="coerce").between(2014, 2023)]
+
+    # Exclure le benchmark national et le total régional parent pour sommer les enfants provinciaux
+    sub = sub[~sub["Zone"].astype(str).str.contains("Maroc|Morocco", case=False, na=False)]
+    parent = sub[sub["Zone"] == "Casablanca-Settat"].groupby("Date")["_val"].sum()
+    children = sub[sub["Zone"] != "Casablanca-Settat"].groupby("Date")["_val"].sum()
+    joined = pd.DataFrame({"parent": parent, "children_sum": children}).dropna()
+    if joined.empty:
+        return {"available": False, "n_months_checked": 0}
+
+    joined["diff_child_minus_parent"] = joined["children_sum"] - joined["parent"]
+    discrepant = joined[joined["diff_child_minus_parent"].abs() > 1e-6]
+
+    # Résidus annuels
+    dt_idx = pd.to_datetime(joined.index.astype(str).str.slice(0, 7) + "-01", errors="coerce")
+    joined_yr = joined.copy()
+    joined_yr["_yr"] = dt_idx.year
+    ann = joined_yr.groupby("_yr")[["parent", "children_sum", "diff_child_minus_parent"]].sum()
+    ann_residuals = {
+        int(yr): round(float(row["diff_child_minus_parent"]), 2)
+        for yr, row in ann.iterrows()
+        if pd.notna(yr)
+    }
+
+    return {
+        "available": True,
+        "period": "2014–2023",
+        "n_months_checked": int(len(joined)),
+        "n_months_discrepant": int(len(discrepant)),
+        "min_monthly_diff": round(float(joined["diff_child_minus_parent"].min()), 2),
+        "max_monthly_diff": round(float(joined["diff_child_minus_parent"].max()), 2),
+        "n_years_discrepant": int(sum(1 for v in ann_residuals.values() if abs(v) > 1e-6)),
+        "annual_residuals_child_minus_parent": ann_residuals,
+    }
+
+
 def verify_physical_constraints(df: pd.DataFrame) -> dict[str, Any]:
     """Audit complet de conformité physique et comptable d'un jeu de données (original ou candidat)."""
     violations: list[dict[str, Any]] = []
@@ -232,8 +289,13 @@ def verify_physical_constraints(df: pd.DataFrame) -> dict[str, Any]:
 
     # Pré-ouverture
     pre_opening_issues = 0
+    date_ym = (
+        df["Date"].dt.strftime("%Y-%m")
+        if pd.api.types.is_datetime64_any_dtype(df["Date"])
+        else df["Date"].astype(str).str.slice(0, 7)
+    )
     for seg, open_ym in DOCUMENTED_OPENING_DATES.items():
-        sub = df[(df["Segment"] == seg) & (df["Date"] < open_ym)]
+        sub = df[(df["Segment"] == seg) & (date_ym < open_ym)]
         if not sub.empty:
             pos = (pd.to_numeric(sub["Voyageurs_Mois"], errors="coerce").fillna(0) > 0) | (
                 pd.to_numeric(sub["Usagers_ou_Vehicules_Jour_Estime"], errors="coerce").fillna(0) > 0
@@ -263,6 +325,8 @@ def verify_physical_constraints(df: pd.DataFrame) -> dict[str, Any]:
         comps = sub[~sub["Zone"].isin(["Casablanca-Settat", "Grand Casablanca"])]["Nombre_Accidents"].sum()
         sr_geo_max_diff = max(sr_geo_max_diff, float(abs(reg - comps)))
 
+    parc_reg_audit = audit_vehicle_registration_reconciliation(df)
+
     return {
         "negative_violations": total_neg_violations,
         "fractional_integer_violations": total_frac_violations,
@@ -272,6 +336,7 @@ def verify_physical_constraints(df: pd.DataFrame) -> dict[str, Any]:
         "tcsp_2025_annual_error": round(tcsp_annual_err, 2) if np.isfinite(tcsp_annual_err) else None,
         "sr_non_integer_annual_sums": sr_non_int_annual,
         "sr_geo_max_annual_diff": round(sr_geo_max_diff, 2),
+        "parc_registration_audit": parc_reg_audit,
         "violations_detail": violations,
         "all_passed": (
             total_neg_violations == 0

@@ -32,6 +32,7 @@ class CalibratedUncertaintyModel:
     rel_upper_q: float     # ex. +0.081 (soit +8.1 %)
     empirical_coverage_pct: float
     calibration_method: str
+    indicator: str = ""
 
 
 def moving_block_bootstrap_quantiles(
@@ -70,23 +71,34 @@ def moving_block_bootstrap_quantiles(
 
 
 def calibrate_uncertainty_models(
-    empirical_residuals: dict[tuple[str, str, int], np.ndarray],
+    empirical_residuals: dict[tuple[Any, ...], np.ndarray],
     level: float = 0.80,
     min_residuals: int = 8,
     seed: int = 42,
-) -> dict[tuple[str, str, int], CalibratedUncertaintyModel]:
+) -> dict[tuple[Any, ...], CalibratedUncertaintyModel]:
     """
     Construit le catalogue des modèles d'incertitude calibrés à partir des résidus réels de la Phase 4.
+    Accepte les clés à 4 éléments `(family, indicator, method, gap_len)` (AUD-004) ainsi que les
+    clés historiques à 3 éléments `(family, method, gap_len)` pour compatibilité descendante.
     Refuse toute calibration en dessous de `min_residuals` observations.
     """
-    models: dict[tuple[str, str, int], CalibratedUncertaintyModel] = {}
-    for (family, method, gap_len), raw_res in empirical_residuals.items():
+    models: dict[tuple[Any, ...], CalibratedUncertaintyModel] = {}
+    for key_tuple, raw_res in empirical_residuals.items():
+        if len(key_tuple) == 4:
+            family, indicator, method, gap_len = key_tuple
+            out_key: tuple[Any, ...] = (str(family), str(indicator), str(method), int(gap_len))
+        elif len(key_tuple) == 3:
+            family, method, gap_len = key_tuple
+            indicator = ""
+            out_key = (str(family), str(method), int(gap_len))
+        else:
+            raise ValueError(f"Clé de résidus empiriques non supportée : {key_tuple!r}")
         res = np.asarray(raw_res, dtype=float)
         res = res[np.isfinite(res)]
         if len(res) < min_residuals:
             continue
 
-        if gap_len >= 12 and family != "demographic":
+        if int(gap_len) >= 12 and str(family) != "demographic":
             q_lo, q_hi = moving_block_bootstrap_quantiles(res, level=level, block_size=3, n_boot=400, seed=seed)
             cal_name = f"Moving-Block Bootstrap (b=3, n={len(res)})"
         else:
@@ -96,9 +108,6 @@ def calibrate_uncertainty_models(
             cal_name = f"Quantiles empiriques de validation (n={len(res)})"
 
         # Convention : res = (y_pred - y_true) / y_true => y_true = y_pred / (1 + res) ≈ y_pred * (1 - res)
-        # Donc la borne basse correspond à -q_hi et la borne haute à -q_lo
-        rel_lo = min(-abs(q_hi) if q_hi > 0 else -q_hi, -q_hi)
-        rel_hi = max(abs(q_lo) if q_lo < 0 else -q_lo, -q_lo)
         # S'assurer que rel_lo <= 0 <= rel_hi (intervalle cohérent autour de l'estimation centrale)
         rel_lo = min(0.0, -q_hi)
         rel_hi = max(0.0, -q_lo)
@@ -107,9 +116,10 @@ def calibrate_uncertainty_models(
         covered = (res >= -rel_hi) & (res <= -rel_lo)
         cov_pct = round(100.0 * float(np.mean(covered)), 1)
 
-        models[(family, method, int(gap_len))] = CalibratedUncertaintyModel(
-            family=family,
-            method=method,
+        models[out_key] = CalibratedUncertaintyModel(
+            family=str(family),
+            indicator=str(indicator),
+            method=str(method),
             gap_length=int(gap_len),
             n_residuals=int(len(res)),
             interval_level=level,

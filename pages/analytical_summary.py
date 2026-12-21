@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import pandas as pd
 import streamlit as st
 
 from src.forecasting.backtesting import run_full_forecasting_pipeline
 from src.forecasting.data_preparation import prepare_forecast_series
-from src.geo_loader import load_all_layers
+from src.geo_loader import GEO_DIR, load_all_layers
 from src.statistical_insights import generate_automated_statistical_insights, insights_to_dataframe
 from ui.chart_theme import (
+    compute_common_window_saturation,
     compute_transport_comparison,
     format_number,
     render_dataframe,
@@ -35,8 +37,20 @@ def _cached_stat_insights(df: pd.DataFrame, year_range: tuple[int, int]):
     return generate_automated_statistical_insights(df, reliability_mode="all_observations", year_range=year_range)
 
 
-@st.cache_data(show_spinner=False, max_entries=2)
-def _cached_gis_headline() -> dict[str, int]:
+def _geo_layers_content_fingerprint() -> str:
+    """AUD-046 : empreinte SHA-256 combinée des couches GeoJSON et du mapping pour invalider le cache SIG."""
+    h = hashlib.sha256()
+    if GEO_DIR.exists():
+        for p in sorted(GEO_DIR.glob("*")):
+            if p.is_file() and p.suffix.lower() in (".geojson", ".csv", ".json"):
+                h.update(p.name.encode("utf-8"))
+                h.update(p.read_bytes())
+    return h.hexdigest()[:24]
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _cached_gis_headline(geo_fingerprint: str) -> dict[str, int]:
+    _ = geo_fingerprint
     layers = load_all_layers()
     return {
         "n_provinces": int(len(layers.get("provinces", []))) if layers.get("provinces") is not None else 0,
@@ -99,7 +113,8 @@ def render_page() -> None:
     df_full, filtered_df = ctx
 
     comparison_df = compute_transport_comparison(filtered_df, include_benchmarks=False)
-    gis_stats = _cached_gis_headline()
+    gis_stats = _cached_gis_headline(_geo_layers_content_fingerprint())
+    common_sat_df, common_sat_meta = compute_common_window_saturation(filtered_df)
 
     # ── 1. Vue synthétique inter-piliers ─────────────────────────────────────
     comp_distinct = (
@@ -155,9 +170,30 @@ def render_page() -> None:
     recommendations: list[dict[str, str]] = []
     comp_clean = comparison_df[comparison_df["Mode de transport"] != "TCSP Combiné (Tramway + Busway)"] if not comparison_df.empty else comparison_df
 
-    # Règle 1 : Tension capacitaire / saturation élevée
+    # Règle 1 : Tension capacitaire / saturation élevée — AUD-017 : comparer sur fenêtre d'exposition commune
     vs = comp_clean.dropna(subset=["Saturation moyenne (%)"]) if not comp_clean.empty else pd.DataFrame()
-    if not vs.empty:
+    if common_sat_meta.get("has_common_window") and not common_sat_df.empty:
+        hi_c = common_sat_df.iloc[0]
+        sat_val = float(hi_c["Saturation fenêtre commune (%)"])
+        win_lbl = f"{common_sat_meta['window_start']} → {common_sat_meta['window_end']} ({common_sat_meta['n_common_months']} mois communs)"
+        recommendations.append(
+            {
+                "Priorité": "Élevée" if sat_val >= 80.0 else "Modérée",
+                "Axe": "Capacité & Saturation (fenêtre commune)",
+                "Constat chiffré": (
+                    f"Sur la fenêtre commune ({win_lbl}), {hi_c['Mode de transport']} atteint la saturation moyenne "
+                    f"la plus élevée ({sat_val:.2f} % vs moyenne historique {hi_c['Saturation historique complète (%)']:.2f} %)."
+                ),
+                "Indicateur & Période": f"Taux_Saturation_Pct (%) · {win_lbl}",
+                "Périmètre": str(hi_c["Mode de transport"]),
+                "Action proposée": "Suivre prioritairement la charge aux heures de pointe et documenter les définitions de capacité nominale par réseau.",
+                "Fiabilité & Limites": (
+                    "Classement établi sur mois partagés uniquement (AUD-017) ; le seuil de 80 % est une convention de gestion "
+                    "non issue d'une norme opérateur ; les définitions de capacité diffèrent entre TCSP urbain, rail TNR et autoroute."
+                ),
+            }
+        )
+    elif not vs.empty:
         hi = vs.loc[vs["Saturation moyenne (%)"].idxmax()]
         recommendations.append(
             {
@@ -167,7 +203,7 @@ def render_page() -> None:
                 "Indicateur & Période": f"Taux_Saturation_Pct (%) · {hi['Période active']} ({int(hi['Mois actifs'])} mois actifs)",
                 "Périmètre": str(hi["Mode de transport"]),
                 "Action proposée": "Suivre prioritairement la charge aux heures de pointe et documenter les fréquences/capacités par ligne.",
-                "Fiabilité & Limites": "Moyenne agrégée hors zéros pré-ouverture ; ne distingue pas la pointe horaire de l'heure creuse.",
+                "Fiabilité & Limites": "Moyenne agrégée hors zéros pré-ouverture (seuil 80 % = hypothèse conventionnelle) ; fenêtres d'exposition potentiellement inégales.",
             }
         )
 
@@ -200,32 +236,49 @@ def render_page() -> None:
             }
         )
 
-    # Règle 4 : Repères prédictifs fixes (base complète — MI-028 : clairement séparés des filtres actifs)
-    active_segments = set(filtered_df["Segment"].dropna().unique())
-    fc_headlines = _cached_forecast_headlines(df_full)
-    for fc in fc_headlines:
-        mase_txt = f"{fc['test_mase']:.3f}" if fc["test_mase"] is not None else "n/a"
-        in_filter = (
-            ("Contexte_Economique_IPC" in active_segments if "IPC" in str(fc["label"]) else "Tramway_Casa" in active_segments)
-            and len(filtered_df) == len(df_full)
-        )
-        scope_tag = "Périmètre actif" if in_filter else "Repère fixe (base complète — hors filtre courant)"
-        recommendations.append(
-            {
-                "Priorité": "Modérée",
-                "Axe": f"Anticipation prédictive ({fc['label']})",
-                "Constat chiffré": f"Modèle « {fc['model']} » : variation projetée {fc['chg_pct']:+.1f} % à 12 mois (Test MASE = {mase_txt}, sMAPE = {format_number(fc['test_smape'], 1)} %).",
-                "Indicateur & Période": f"{fc['unit']} · Historique {fc['period']}",
-                "Périmètre": f"{fc['label']} · {scope_tag}",
-                "Action proposée": "Utiliser la bande d'incertitude heuristique à 95 % comme fourchette indicative et ré-estimer à chaque publication officielle.",
-                "Fiabilité & Limites": f"Part officielle : {fc['official_pct']:.1f} %. Ne prédit pas les chocs exogènes ni les futures ouvertures de lignes.",
-            }
-        )
+    # Règle 4 : Repères prédictifs fixes — AUD-053 : exécution à la demande pour éviter un coût de 30 s à froid
+    run_ref_forecasts = st.checkbox(
+        "Inclure les 2 repères prédictifs fixes (base complète : IPC Transport Casablanca & Tramway — calcul à la demande, AUD-053)",
+        value=False,
+        key="p10_load_ref_forecasts",
+    )
+    if run_ref_forecasts:
+        active_segments = set(filtered_df["Segment"].dropna().unique())
+        fc_headlines = _cached_forecast_headlines(df_full)
+        for fc in fc_headlines:
+            mase_txt = f"{fc['test_mase']:.3f}" if fc["test_mase"] is not None else "n/a"
+            in_filter = (
+                ("Contexte_Economique_IPC" in active_segments if "IPC" in str(fc["label"]) else "Tramway_Casa" in active_segments)
+                and len(filtered_df) == len(df_full)
+            )
+            scope_tag = "Périmètre actif" if in_filter else "Repère fixe (base complète — hors filtre courant)"
+            recommendations.append(
+                {
+                    "Priorité": "Modérée",
+                    "Axe": f"Anticipation prédictive ({fc['label']})",
+                    "Constat chiffré": f"Modèle « {fc['model']} » : variation projetée {fc['chg_pct']:+.1f} % à 12 mois (Test MASE = {mase_txt}, sMAPE = {format_number(fc['test_smape'], 1)} %).",
+                    "Indicateur & Période": f"{fc['unit']} · Historique {fc['period']}",
+                    "Périmètre": f"{fc['label']} · {scope_tag}",
+                    "Action proposée": "Utiliser la bande d'incertitude heuristique à 95 % comme fourchette indicative et ré-estimer à chaque publication officielle.",
+                    "Fiabilité & Limites": f"Part officielle : {fc['official_pct']:.1f} %. Ne prédit pas les chocs exogènes ni les futures ouvertures de lignes.",
+                }
+            )
 
     rec_df = pd.DataFrame(recommendations)
     if not rec_df.empty:
         render_dataframe(styled_table(rec_df))
         export_csv_button(rec_df, "recommandations_mobilite_casa_settat.csv", "Exporter les recommandations (CSV)", key="p10_exp_rec")
+
+    if common_sat_meta.get("has_common_window") and not common_sat_df.empty:
+        with st.expander(
+            f"Comparatif de saturation sur fenêtre d'exposition commune ({common_sat_meta['window_start']} → {common_sat_meta['window_end']}, {common_sat_meta['n_common_months']} mois)",
+            expanded=False,
+        ):
+            render_dataframe(styled_table(common_sat_df))
+            st.caption(
+                "Note AUD-017 : comparer des moyennes historiques sur des durées différentes (ex. 22 mois pour Busway vs 84 mois pour TNR) "
+                "peut inverser le classement. La colonne « Saturation fenêtre commune (%) » compare strictement les mêmes mois actifs."
+            )
 
     # ── 3. Constats descriptifs sur les réseaux ──────────────────────────────
     section_header(

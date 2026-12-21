@@ -19,7 +19,6 @@ Organisé en 10 onglets analytiques rigoureux :
 
 from __future__ import annotations
 
-import inspect
 from typing import Any
 
 import numpy as np
@@ -106,26 +105,18 @@ from src.time_series_analysis import (
     detect_structural_breaks,
     prepare_regular_time_series,
 )
-from ui.chart_theme import apply_plotly_theme
+from ui.chart_theme import apply_plotly_theme, render_dataframe, render_plotly
 from ui.data_context import INTERNAL_HELPER_COLS
 
 PLOTLY_CONFIG = {"displaylogo": False, "responsive": True}
-_PLOT_HAS_WIDTH = "width" in inspect.signature(st.plotly_chart).parameters
-_DF_HAS_WIDTH = "width" in inspect.signature(st.dataframe).parameters
 
 
 def _render_plot(fig: go.Figure) -> None:
-    if _PLOT_HAS_WIDTH:
-        st.plotly_chart(fig, width="stretch", config=PLOTLY_CONFIG)
-    else:
-        st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
+    render_plotly(fig, config=PLOTLY_CONFIG)
 
 
 def _render_df(frame: pd.DataFrame, hide_index: bool = True) -> None:
-    if _DF_HAS_WIDTH:
-        st.dataframe(frame, width="stretch", hide_index=hide_index)
-    else:
-        st.dataframe(frame, use_container_width=True, hide_index=hide_index)
+    render_dataframe(frame, hide_index=hide_index)
 
 
 _INTERNAL_APP_HELPER_COLS = INTERNAL_HELPER_COLS
@@ -262,13 +253,22 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
 
         g1, g2, g3, g4 = st.columns([1.8, 1.4, 1.5, 1.3])
         with g1:
-            year_range = st.slider(
-                "Plage d'années",
-                min_value=min_y,
-                max_value=max_y,
-                value=(max(min_y, 2000), max_y),
-                key="stat_year_range",
-            )
+            # AUD-050 : éviter StreamlitInvalidMinMaxError lorsqu'une seule année est présente (min_y == max_y)
+            if min_y >= max_y:
+                year_range = (min_y, max_y)
+                st.text_input("Année disponible (unique)", value=str(min_y), disabled=True, key="stat_year_single")
+                st.caption("Une seule année disponible dans cet extrait : le curseur multi-annuel est désactivé.")
+            else:
+                default_start = max(min_y, min(2000, max_y))
+                if default_start >= max_y:
+                    default_start = min_y
+                year_range = st.slider(
+                    "Plage d'années",
+                    min_value=min_y,
+                    max_value=max_y,
+                    value=(default_start, max_y),
+                    key="stat_year_range",
+                )
         with g2:
             selected_segments = st.multiselect(
                 "Mode / Segment (natif)",
@@ -306,6 +306,32 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
     clean_df = profile_bundle["data"]
     summary = profile_bundle["summary"]
     reliability = profile_bundle["reliability"]
+    unit_conflict = bool(profile_bundle.get("unit_conflict", False))
+    homogeneous_subgroups = profile_bundle.get("homogeneous_subgroups", [])
+
+    def _unit_for_frequency(ind_spec, freq_code: str) -> str:
+        """AUD-029 : adapte l'unité affichée à la fréquence d'agrégation (mensuelle vs annuelle)."""
+        if freq_code != "YS":
+            return ind_spec.unit
+        if ind_spec.valid_aggregation == "sum":
+            u = ind_spec.unit
+            if "/mois" in u:
+                return u.replace("/mois", "/an")
+            if "mensuel" in u.lower():
+                return u.replace("mensuels", "annuels").replace("mensuelles", "annuelles")
+            return f"{u} / an"
+        if ind_spec.valid_aggregation == "last":
+            return f"{ind_spec.unit} (fin d'année)"
+        return ind_spec.unit
+
+    eff_zone_filter = selected_zones[0] if len(selected_zones) == 1 else None
+    eff_months_filter = selected_months or None
+    scope_desc = (
+        f"Années : **{year_range[0]}–{year_range[1]}** · Mode : **{RELIABILITY_MODES[reliability_mode]['short_label']}** · "
+        f"Segments : **{', '.join(selected_segments) if selected_segments else 'Tous natifs'}** · "
+        f"Zones : **{', '.join(selected_zones) if selected_zones else 'Toutes'}** · "
+        f"Mois : **{', '.join(MONTH_NAMES_FR[m] for m in selected_months) if selected_months else 'Tous (1–12)'}**"
+    )
 
 
     # ── Navigation hiérarchisée en 5 pôles thématiques (exécution paresseuse) ──
@@ -344,7 +370,36 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
             )
             _render_reliability_strip(reliability)
 
-            if summary["n_valid"] == 0:
+            if unit_conflict or bool(profile_bundle.get("geographic_overlap_detected", False)):
+                if unit_conflict:
+                    st.error(
+                        "**Conflit d'unités physiques détecté (AUD-003) :** la sélection mélange des flux en "
+                        "`voyageurs/jour` et en `véhicules/jour`. Aucune moyenne ni intervalle de confiance global "
+                        "n'est calculé sur cet agrégat hétérogène ; consultez les sous-groupes homogènes ci-dessous."
+                    )
+                else:
+                    st.error(
+                        "**Chevauchement hiérarchique parent/enfant détecté (AUD-019) :** la sélection explicite "
+                        "mélange des territoires emboîtés (ex. Région + Préfecture/Province). Aucun agrégat global "
+                        "n'est calculé ; comparez les territoires séparément ci-dessous."
+                    )
+                for note in summary.get("notes", []):
+                    st.warning(note)
+                if homogeneous_subgroups:
+                    sg_rows = [
+                        {
+                            "Sous-groupe homogène": sg["label"],
+                            "Unité": sg["unit"],
+                            "n": sg["n"],
+                            "Moyenne": _fmt_num(sg["summary"].get("mean")),
+                            "Médiane": _fmt_num(sg["summary"].get("median")),
+                            "Écart-type": _fmt_num(sg["summary"].get("std")),
+                            "IQR": _fmt_num(sg["summary"].get("iqr")),
+                        }
+                        for sg in homogeneous_subgroups
+                    ]
+                    _render_df(pd.DataFrame(sg_rows), hide_index=True)
+            elif summary["n_valid"] == 0:
                 st.warning("Aucune observation valide pour cet indicateur avec les filtres sélectionnés. Élargissez la plage d'années ou le mode de fiabilité.")
             else:
                 m1, m2, m3, m4, m5, m6 = st.columns(6)
@@ -377,7 +432,12 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
             st.subheader(f"Distributions et variabilité — {spec.label_fr}")
             _render_reliability_strip(reliability)
 
-            if clean_df.empty or summary["n_valid"] < 2:
+            if unit_conflict:
+                st.warning(
+                    "Distributions globales bloquées (AUD-003) : sélectionnez soit des segments de transport collectif "
+                    "(voyageurs/jour), soit des segments routiers (véhicules/jour) pour éviter de mélanger deux unités."
+                )
+            elif clean_df.empty or summary["n_valid"] < 2:
                 st.warning("Données insuffisantes (< 2 observations) pour afficher les distributions.")
             else:
                 d_col1, d_col2 = st.columns(2)
@@ -484,7 +544,13 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 indicator_keys=[kx, ky],
                 reliability_mode=reliability_mode,
                 segment_filter=eff_seg,
+                zone_filter=eff_zone_filter,
                 year_range=year_range,
+                months=eff_months_filter,
+            )
+            st.caption(
+                f"Périmètre effectif (AUD-023) — {scope_desc} · Segment paire : **{eff_seg or 'Tous natifs'}**"
+                + (" · Note : multi-zones (> 1) non appliqué à l'alignement par paire." if len(selected_zones) > 1 else "")
             )
             for w in meta_pair.get("warnings", []):
                 st.info(w)
@@ -507,9 +573,16 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
 
                 cc1, cc2, cc3, cc4 = st.columns(4)
                 cc1.metric(f"r brut ({corr_method.capitalize()})", _fmt_num(raw_r["r"], 3), help=f"n = {raw_r['n']}")
-                cc2.metric("r différencié (Δ1)", _fmt_num(det_r["r"], 3), help="Corrélation sur variations premières par territoire (MI-031)")
+                within_r = cmp.get("within_territory")
+                if within_r and within_r.get("r") is not None:
+                    cc2.metric("r intra-territoire / Δ1", f"{_fmt_num(within_r['r'], 3)} / {_fmt_num(det_r['r'], 3)}", help="Centré par territoire (effets fixes) / Variations premières Δ1 (AUD-024)")
+                else:
+                    cc2.metric("r différencié (Δ1)", _fmt_num(det_r["r"], 3), help="Corrélation sur variations premières par territoire (MI-031)")
                 cc3.metric(f"r partiel ({part_r.get('method', corr_method)})", _fmt_num(part_r.get("r"), 3), help="Corrélation après contrôle de la tendance temporelle")
                 cc4.metric("n aligné / Part off.", f"{raw_r['n']} / {meta_pair['official_pct_mean']:.0f} %")
+
+                for rw in raw_r.get("warnings", []):
+                    st.warning(rw)
 
                 if cmp["spurious_trend_risk"]:
                     st.error(
@@ -517,7 +590,13 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                         "Elle reflète probablement une tendance temporelle commune plutôt qu'une co-variation directe."
                     )
                 elif raw_r["r"] is not None:
-                    p_txt = f"p = {raw_r['p_value']:.4g}" if raw_r["p_value"] is not None else "p non calculable"
+                    p_txt = (
+                        f"p = {raw_r['p_value']:.4g}"
+                        if (raw_r["p_value"] is not None and raw_r.get("p_value_valid"))
+                        else f"p nominale iid = {raw_r['p_value']:.4g} (non valide — descriptif uniquement, AUD-024)"
+                        if raw_r["p_value"] is not None
+                        else "p non calculable"
+                    )
                     st.success(
                         f"**Interprétation :** Association **{raw_r['strength_fr'].lower()}** en niveau (r = {raw_r['r']:+.3f}, {p_txt}, n = {raw_r['n']}) "
                         f"et r = {_fmt_num(det_r['r'], 3)} en variations premières. Maille d'alignement : {meta_pair['alignment_grain']}."
@@ -560,7 +639,9 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     indicator_keys=mat_keys,
                     reliability_mode=reliability_mode,
                     segment_filter=eff_seg,
+                    zone_filter=eff_zone_filter,
                     year_range=year_range,
+                    months=eff_months_filter,
                 )
                 mat_res = compute_correlation_matrix(
                     mat_panel,
@@ -619,7 +700,11 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                         cl_method = st.radio("Algorithme", ["kmeans", "hierarchical"], format_func=lambda m: "K-Means" if m == "kmeans" else "Hiérarchique (Ward)", horizontal=True, key="stat_cl_m")
                     with cl2:
                         max_k = max(2, min(5, len(prov_df) - 1))
-                        n_cl = st.slider("Nombre de clusters (k)", min_value=2, max_value=max_k, value=min(3, max_k), key="stat_cl_k")
+                        if max_k <= 2:
+                            n_cl = 2
+                            st.caption("Nombre de clusters fixé à k = 2 (effectif provincial réduit).")
+                        else:
+                            n_cl = st.slider("Nombre de clusters (k)", min_value=2, max_value=max_k, value=min(3, max_k), key="stat_cl_k")
 
                     cl_res = run_territorial_clustering(prov_df, feat_cols, label_col="canonical_name", n_clusters=n_cl, method=cl_method)
                     if cl_res["success"]:
@@ -681,10 +766,14 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
             if prep["n_observed"] < 4:
                 st.warning("Moins de 4 périodes observées : analyse temporelle avancée non pertinente.")
             else:
+                freq_unit = _unit_for_frequency(spec, freq)
                 ts_met = compute_time_series_metrics(prep["series_df"], frequency=freq)
                 edf = ts_met["enriched_df"]
                 kpis = ts_met["kpis"]
                 breaks_df = detect_structural_breaks(prep["series_df"], z_threshold=z_break)
+
+                if kpis.get("perimeter_break_note"):
+                    st.warning(kpis["perimeter_break_note"])
 
                 t1, t2, t3, t4, t5 = st.columns(5)
                 t1.metric("CAGR annualisé", _fmt_num(kpis["cagr_pct"], 2, " %"))
@@ -696,9 +785,9 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 fig_ts = plot_time_series_with_ma(
                     edf,
                     label=spec.label_fr,
-                    unit=spec.unit,
+                    unit=freq_unit,
                     breaks_df=breaks_df,
-                    subtitle=f"R² tendance linéaire : {_fmt_num(kpis['trend_r2'], 3)} | Creux : {_fmt_num(kpis['trough_value'], 1)} ({kpis['trough_date'] or '—'})",
+                    subtitle=f"Unité : {freq_unit} | R² tendance linéaire : {_fmt_num(kpis['trend_r2'], 3)} | Creux : {_fmt_num(kpis['trough_value'], 1)} ({kpis['trough_date'] or '—'})",
                 )
                 _render_plot(fig_ts)
 
@@ -877,7 +966,11 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     mid_y = yrs[len(yrs) // 2]
                     hp1, hp2, hp3 = st.columns([1.4, 1.4, 1.2])
                     with hp1:
-                        split_y = st.slider("Année de coupure (Période 1 ≤ année < Période 2)", min_value=yrs[0], max_value=yrs[-2], value=min(mid_y, yrs[-2]), key="stat_ht_split")
+                        if yrs[0] >= yrs[-2]:
+                            split_y = yrs[0]
+                            st.caption(f"Année de coupure unique : {split_y}")
+                        else:
+                            split_y = st.slider("Année de coupure (Période 1 ≤ année < Période 2)", min_value=yrs[0], max_value=yrs[-2], value=min(mid_y, yrs[-2]), key="stat_ht_split")
                     with hp2:
                         override = st.selectbox("Sélection du test", ["auto", "student_t", "welch_t", "mann_whitney"], format_func=lambda x: {"auto": "Automatique (recommandé)", "student_t": "t de Student", "welch_t": "t de Welch", "mann_whitney": "Mann–Whitney U"}[x], key="stat_ht_ov1")
                     with hp3:
@@ -1011,8 +1104,11 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     indicator_keys=[reg_target] + reg_features,
                     reliability_mode=reliability_mode,
                     segment_filter=None if reg_seg == "(Tous natifs)" else reg_seg,
+                    zone_filter=eff_zone_filter,
                     year_range=year_range,
+                    months=eff_months_filter,
                 )
+                st.caption(f"Périmètre effectif régression (AUD-023) — {scope_desc} · Segment Y : **{reg_seg}**")
                 reg_res = run_explanatory_regression(
                     reg_panel,
                     target_col=reg_target,
@@ -1118,6 +1214,11 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
             st.caption(
                 "Chaque constat ci-dessous est généré dynamiquement à partir des métriques calculées sur le périmètre sélectionné, "
                 "avec mention systématique de la période, du périmètre et des limites de fiabilité."
+            )
+            st.caption(
+                f"Périmètre effectif des conclusions automatisées (AUD-023) : années **{year_range[0]}–{year_range[1]}**, "
+                f"mode **{RELIABILITY_MODES[reliability_mode]['short_label']}** (synthèse transversale multi-indicateurs ; "
+                "les filtres mono-segment/mono-mois du panneau supérieur ne s'appliquent pas aux constats globaux)."
             )
             insights = _cached_insights(df, reliability_mode=reliability_mode, year_range=year_range)
             if not insights:

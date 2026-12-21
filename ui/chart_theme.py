@@ -8,7 +8,6 @@ légendes lisibles, annotations de sources et hauteurs responsives.
 
 from __future__ import annotations
 
-import inspect
 import textwrap
 from typing import Any
 
@@ -17,13 +16,36 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from src.indicator_registry import DISJOINT_ADDITIVE_SEGMENTS
+from src.time_series_analysis import compute_day_weighted_rate
 from ui.data_context import TRANSPORT_SEGMENTS
 from ui.theme import COLORS, PALETTE_CATEGORICAL, TYPOGRAPHY
 
 px.defaults.color_discrete_sequence = PALETTE_CATEGORICAL
 
-_PLOT_HAS_WIDTH = "width" in inspect.signature(st.plotly_chart).parameters
-_DF_HAS_WIDTH = "width" in inspect.signature(st.dataframe).parameters
+
+def _supports_stretch_width() -> bool:
+    """
+    AUD-005 : `width="stretch"` n'est supporté sur dataframe/plotly_chart/button qu'à partir de
+    Streamlit 1.50+. Sur Streamlit 1.36–1.49, `st.dataframe(..., width="stretch")` lève TypeError
+    car `width` attend un int, et `st.button` n'accepte pas `width`.
+    """
+    try:
+        parts = [int(p) for p in str(getattr(st, "__version__", "0.0")).split(".")[:2]]
+        return tuple(parts) >= (1, 50)
+    except (ValueError, TypeError):
+        return False
+
+
+def stretch_width_kwargs() -> dict[str, Any]:
+    """Retourne les kwargs compatibles Streamlit 1.36+ pour étirer un widget sur la largeur du conteneur."""
+    if _supports_stretch_width():
+        return {"width": "stretch"}
+    return {"use_container_width": True}
+
+
+_PLOT_HAS_WIDTH = _supports_stretch_width()
+_DF_HAS_WIDTH = _supports_stretch_width()
 
 PLOTLY_CONFIG = {
     "displaylogo": False,
@@ -41,14 +63,16 @@ PLOTLY_CONFIG = {
 
 def render_plotly(fig: go.Figure, **kwargs: Any) -> None:
     kwargs.setdefault("config", PLOTLY_CONFIG)
-    if _PLOT_HAS_WIDTH:
+    kwargs.pop("use_container_width", None)
+    if _supports_stretch_width():
         st.plotly_chart(fig, width="stretch", **kwargs)
     else:
         st.plotly_chart(fig, use_container_width=True, **kwargs)
 
 
 def render_dataframe(dataframe: Any, hide_index: bool = True, **kwargs: Any) -> None:
-    if _DF_HAS_WIDTH:
+    kwargs.pop("use_container_width", None)
+    if _supports_stretch_width():
         st.dataframe(dataframe, width="stretch", hide_index=hide_index, **kwargs)
     else:
         st.dataframe(dataframe, use_container_width=True, hide_index=hide_index, **kwargs)
@@ -153,9 +177,9 @@ def apply_plotly_theme(
         full_title = raw_title
         title_lines = max(1, raw_title.count("<br>") + 1) if raw_title else 1
 
-    legend_bottom_margin = 56
+    legend_bottom_margin = 62
     if show_legend and not is_pie and n_traces > 1:
-        legend_bottom_margin = 98 if n_traces <= 6 else 132
+        legend_bottom_margin = 114 if n_traces <= 6 else 148
     if source_note:
         legend_bottom_margin += 24
 
@@ -185,7 +209,7 @@ def apply_plotly_theme(
         legend=dict(
             orientation="h",
             yanchor="top",
-            y=-0.28 if not is_bar else -0.32,
+            y=-0.34 if not is_bar else -0.36,
             xanchor="left",
             x=0.0,
             bgcolor="rgba(255,255,255,0)",
@@ -265,22 +289,54 @@ def compute_transport_comparison(
         active_mask = pd.Series(False, index=part.index)
         for c in op_cols:
             active_mask = active_mask | (pd.to_numeric(part[c], errors="coerce").fillna(0) > 0)
-        active_part = part[active_mask] if active_mask.any() else part
+
+        # AUD-016 : si la sélection ne contient que des mois pré-ouverture (aucune activité positive),
+        # ne PAS basculer sur `part` en prétendant des mois actifs : déclarer 0 mois actif.
+        if not active_mask.any():
+            y_min, y_max = int(part["Annee"].min()), int(part["Annee"].max())
+            period_str = f"Pré-ouverture ({y_min})" if y_min == y_max else f"Pré-ouverture ({y_min}–{y_max})"
+            rows.append(
+                {
+                    "Mode de transport": mode,
+                    "Période active": period_str,
+                    "Mois actifs": 0,
+                    "Zones": int(part["Zone"].dropna().nunique()) if "Zone" in part.columns else 1,
+                    "Flux jour moyen": None,
+                    "Voyageurs / mois moyen": None,
+                    "Indice Base 100 moyen": None,
+                    "Temps moyen (min)": None,
+                    "Saturation moyenne (%)": None,
+                    "Réseau moyen (km)": None,
+                    "Flotte moyenne": None,
+                    "Tarif moyen (MAD)": None,
+                }
+            )
+            continue
+
+        active_part = part[active_mask]
         n_active_months = int(active_part["Date"].dropna().nunique()) if "Date" in active_part.columns else int(len(active_part))
         n_zones = int(active_part["Zone"].dropna().nunique()) if "Zone" in active_part.columns else 1
+        segs_part = set(active_part["Segment"].dropna().astype(str).unique()) if "Segment" in active_part.columns else set()
+        is_additive_multi_zone = bool(segs_part) and segs_part.issubset(DISJOINT_ADDITIVE_SEGMENTS) and n_zones > 1
 
         # Pour les flux collectifs multi-zones (ex: Train Régional ONCF 3 provinces), sommer par date avant la moyenne mensuelle
         voy_pos = active_part[pd.to_numeric(active_part["Voyageurs_Mois"], errors="coerce") > 0]
         if not voy_pos.empty and n_zones > 1 and "Date" in voy_pos.columns:
             voy_monthly_mean = float(voy_pos.groupby("Date")["Voyageurs_Mois"].sum().mean())
         else:
-            voy_monthly_mean = positive_mean(part["Voyageurs_Mois"])
+            voy_monthly_mean = positive_mean(active_part["Voyageurs_Mois"])
 
-        flux_pos = active_part[pd.to_numeric(active_part["Usagers_ou_Vehicules_Jour_Estime"], errors="coerce") > 0]
-        if not flux_pos.empty and n_zones > 1 and "Date" in flux_pos.columns and not voy_pos.empty:
-            flux_daily_mean = float(flux_pos.groupby("Date")["Usagers_ou_Vehicules_Jour_Estime"].sum().mean())
-        else:
-            flux_daily_mean = positive_mean(part["Usagers_ou_Vehicules_Jour_Estime"])
+        # AUD-015 & AUD-001 : pondération calendaire exacte (28/29/30/31 j) après somme spatiale si multi-zone additif
+        flux_daily_mean = compute_day_weighted_rate(
+            active_part,
+            "Usagers_ou_Vehicules_Jour_Estime",
+            date_col="Date",
+            additive_multi_zone=is_additive_multi_zone or (n_zones > 1 and not voy_pos.empty),
+            positive_only=True,
+        )
+
+        def _opt_pos_mean(col_name: str, frame: pd.DataFrame = part) -> float | None:
+            return positive_mean(frame[col_name]) if col_name in frame.columns else None
 
         y_min, y_max = int(active_part["Annee"].min()), int(active_part["Annee"].max())
         period_str = f"{y_min}" if y_min == y_max else f"{y_min}–{y_max}"
@@ -292,12 +348,65 @@ def compute_transport_comparison(
                 "Zones": n_zones,
                 "Flux jour moyen": flux_daily_mean,
                 "Voyageurs / mois moyen": voy_monthly_mean,
-                "Indice Base 100 moyen": positive_mean(part["Indice_Frequentation_Base100"]),
-                "Temps moyen (min)": positive_mean(part["Temps_Trajet_Moyen_Min"]),
-                "Saturation moyenne (%)": positive_mean(part["Taux_Saturation_Pct"]),
-                "Réseau moyen (km)": positive_mean(part["Reseau_Km_Reel"]),
-                "Flotte moyenne": positive_mean(part["Nombre_Vehicules_Flotte"]),
-                "Tarif moyen (MAD)": positive_mean(part["Tarif_Moyen_MAD"]),
+                "Indice Base 100 moyen": _opt_pos_mean("Indice_Frequentation_Base100"),
+                "Temps moyen (min)": _opt_pos_mean("Temps_Trajet_Moyen_Min"),
+                "Saturation moyenne (%)": _opt_pos_mean("Taux_Saturation_Pct"),
+                "Réseau moyen (km)": _opt_pos_mean("Reseau_Km_Reel"),
+                "Flotte moyenne": _opt_pos_mean("Nombre_Vehicules_Flotte"),
+                "Tarif moyen (MAD)": _opt_pos_mean("Tarif_Moyen_MAD"),
             }
         )
     return pd.DataFrame(rows)
+
+
+def compute_common_window_saturation(filtered_df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """
+    AUD-017 : calcule le classement de saturation des réseaux régionaux sur la FENÊTRE D'EXPOSITION
+    COMMUNE (intersection exacte des mois actifs partagés par tous les réseaux disposant d'un taux de saturation),
+    afin d'éviter les inversions de priorité dues à des historiques de longueurs inégales.
+    """
+    if filtered_df.empty or "Taux_Saturation_Pct" not in filtered_df.columns:
+        return pd.DataFrame(), {"has_common_window": False}
+
+    src = filtered_df[
+        filtered_df["Segment"].isin(TRANSPORT_SEGMENTS)
+        & (~filtered_df["Est_Benchmark_National"])
+        & (filtered_df["Segment"] != "TCSP_Casa_Combine")
+    ].copy()
+    src["_sat"] = pd.to_numeric(src["Taux_Saturation_Pct"], errors="coerce")
+    src = src[src["_sat"] > 0].dropna(subset=["Date", "_sat"])
+    if src.empty:
+        return pd.DataFrame(), {"has_common_window": False}
+
+    modes = sorted(src["Mode"].dropna().unique().tolist())
+    if len(modes) < 2:
+        return pd.DataFrame(), {"has_common_window": False}
+
+    date_sets = [set(src.loc[src["Mode"] == m, "Date"].dropna().tolist()) for m in modes]
+    common_dates = sorted(set.intersection(*date_sets)) if date_sets else []
+    if len(common_dates) < 3:
+        return pd.DataFrame(), {"has_common_window": False, "n_common_months": len(common_dates)}
+
+    sub_common = src[src["Date"].isin(common_dates)].copy()
+    rows = []
+    for m in modes:
+        m_all = src[src["Mode"] == m]
+        m_com = sub_common[sub_common["Mode"] == m]
+        rows.append(
+            {
+                "Mode de transport": m,
+                "Saturation fenêtre commune (%)": round(float(m_com["_sat"].mean()), 3),
+                "Mois communs": int(m_com["Date"].nunique()),
+                "Saturation historique complète (%)": round(float(m_all["_sat"].mean()), 3),
+                "Mois historiques actifs": int(m_all["Date"].nunique()),
+                "Période historique": f"{m_all['Date'].min().strftime('%Y-%m')} → {m_all['Date'].max().strftime('%Y-%m')}",
+            }
+        )
+    out_df = pd.DataFrame(rows).sort_values("Saturation fenêtre commune (%)", ascending=False).reset_index(drop=True)
+    meta = {
+        "has_common_window": True,
+        "window_start": pd.Timestamp(common_dates[0]).strftime("%Y-%m"),
+        "window_end": pd.Timestamp(common_dates[-1]).strftime("%Y-%m"),
+        "n_common_months": int(len(common_dates)),
+    }
+    return out_df, meta

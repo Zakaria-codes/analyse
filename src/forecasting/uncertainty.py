@@ -182,21 +182,27 @@ def compute_forecast_reliability_sensitivity(
             reliability_mode=m_code,
         )
 
-    # MI-075 : aligner les dates d'origine avant tout contraste pour ne jamais comparer 2014 vs 2023 !
+    # AUD-041 : utiliser le même seuil d'éligibilité adapté à la fréquence (12 en MS, 6 en YS)
+    min_needed = 12 if frequency == "MS" else 6
+
+    # MI-075 & AUD-041 : aligner les dates d'origine avant tout contraste (et recaler en fin d'année déc. pour YS)
     eligible_end_dates = [
         pd.Timestamp(p.series_df["date"].max())
         for p in preps.values()
-        if p.is_eligible and p.n_observed >= 12 and not p.series_df.empty
+        if p.is_eligible and p.n_observed >= min_needed and not p.series_df.empty
     ]
     common_origin = min(eligible_end_dates) if len(eligible_end_dates) >= 2 else None
 
-    # Si une origine commune existe (ex: 2013-12 pour Bus_Casa), reconstruire chaque mode jusqu'à cette origine
-    # afin qu'un mode à lacunes (ex: official_and_mixed ayant 2005-2013 et 2019-2022) s'aligne sur la même origine !
     if common_origin is not None and "Date" in df.columns:
+        raw_cutoff = (
+            pd.Timestamp(year=common_origin.year, month=12, day=31)
+            if frequency == "YS"
+            else common_origin
+        )
         df_dates = pd.to_datetime(df["Date"].astype(str).str.strip(), format="%Y-%m", errors="coerce")
         if df_dates.isna().any():
             df_dates = df_dates.fillna(pd.to_datetime(df["Date"], errors="coerce"))
-        df_cut = df.loc[df_dates <= common_origin].copy()
+        df_cut = df.loc[df_dates <= raw_cutoff].copy()
         for m_code, _ in modes:
             p_cut = prepare_forecast_series(
                 df_cut,
@@ -206,15 +212,15 @@ def compute_forecast_reliability_sensitivity(
                 frequency=frequency,
                 reliability_mode=m_code,
             )
-            if p_cut.is_eligible and p_cut.n_observed >= 12:
+            if p_cut.is_eligible and p_cut.n_observed >= min_needed:
                 preps[m_code] = p_cut
 
     # Déterminer un modèle commun éligible sur tous les modes alignés
     common_model = model_key
     for p in preps.values():
-        if p.is_eligible and p.n_observed >= 12:
+        if p.is_eligible and p.n_observed >= min_needed:
             if common_model not in p.eligible_models:
-                common_model = "exponential_smoothing"
+                common_model = "exponential_smoothing" if "exponential_smoothing" in p.eligible_models else "naive"
                 break
 
     rows: list[dict[str, Any]] = []
@@ -223,7 +229,7 @@ def compute_forecast_reliability_sensitivity(
 
     for m_code, m_label in modes:
         prep = preps[m_code]
-        if not prep.is_eligible or prep.n_observed < 12:
+        if not prep.is_eligible or prep.n_observed < min_needed:
             rows.append(
                 {
                     "Mode de fiabilité": m_label,
@@ -241,7 +247,7 @@ def compute_forecast_reliability_sensitivity(
         sdf = prep.series_df.sort_values("date").reset_index(drop=True)
         if common_origin is not None:
             sdf_aligned = sdf[sdf["date"] <= common_origin].reset_index(drop=True)
-            if len(sdf_aligned) >= 12:
+            if len(sdf_aligned) >= min_needed:
                 sdf = sdf_aligned
 
         origin_dt = pd.Timestamp(sdf["date"].max())

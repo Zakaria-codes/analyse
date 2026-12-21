@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import plotly.express as px
 import streamlit as st
 
@@ -35,47 +36,61 @@ def render_page() -> None:
         page_footer()
         return
 
-    # MI-029 : utiliser strictement le segment natif Contexte_Economique_IPC (jamais de fallback vers colonnes broadcastées)
+    # MI-029 & AUD-013 : utiliser strictement le segment natif Contexte_Economique_IPC et dédupliquer
+    # les covariables annuelles répétées (PIB, chômage, activité) au grain région-année unique (6, 9, 8 ans).
     kpi_items = []
-    if not eco_df.empty and eco_df["IPC_Transport_Base2017"].notna().any():
+    if not eco_df.empty and "IPC_Transport_Base2017" in eco_df.columns and eco_df["IPC_Transport_Base2017"].notna().any():
         kpi_items.append(
             {
                 "label": "IPC Transport moyen",
                 "value": format_number(positive_mean(eco_df["IPC_Transport_Base2017"]), 1),
                 "unit": "Base 2017",
-                "period": f"n = {int(eco_df['IPC_Transport_Base2017'].notna().sum())} obs. natives",
-                "reliability": "HCP Officiel (natif)",
+                "period": f"n = {int(eco_df['IPC_Transport_Base2017'].notna().sum())} obs. mensuelles natives",
+                "reliability": "Étiqueté officiel HCP (sans archive locale)",
                 "tone": "teal",
             }
         )
-    if not eco_df.empty and eco_df["IPC_Carburants_Base2017"].notna().any():
+    if not eco_df.empty and "IPC_Carburants_Base2017" in eco_df.columns and eco_df["IPC_Carburants_Base2017"].notna().any():
         kpi_items.append(
             {
                 "label": "IPC Carburants moyen",
                 "value": format_number(positive_mean(eco_df["IPC_Carburants_Base2017"]), 1),
                 "unit": "Base 2017",
-                "period": f"n = {int(eco_df['IPC_Carburants_Base2017'].notna().sum())} obs. natives",
-                "reliability": "HCP Officiel (natif)",
+                "period": f"n = {int(eco_df['IPC_Carburants_Base2017'].notna().sum())} obs. mensuelles natives",
+                "reliability": "Étiqueté officiel HCP (sans archive locale)",
                 "tone": "amber",
             }
         )
-    if not eco_df.empty and eco_df["Taux_Chomage_Pct"].notna().any():
+
+    def _annual_unique_series(df_in: pd.DataFrame, col_name: str) -> pd.Series:
+        if df_in.empty or col_name not in df_in.columns or "Annee" not in df_in.columns:
+            return pd.Series(dtype=float)
+        sub = df_in[["Annee", col_name]].dropna(subset=["Annee", col_name]).copy()
+        if sub.empty:
+            return pd.Series(dtype=float)
+        return sub.groupby("Annee")[col_name].first().sort_index()
+
+    chom_ann = _annual_unique_series(eco_df, "Taux_Chomage_Pct")
+    if not chom_ann.empty:
         kpi_items.append(
             {
                 "label": "Taux de chômage moyen",
-                "value": format_number(positive_mean(eco_df["Taux_Chomage_Pct"]), 1),
+                "value": format_number(float(chom_ann.mean()), 1),
                 "unit": "%",
-                "reliability": "HCP Régional (natif)",
+                "period": f"n = {len(chom_ann)} années régionales uniques ({int(chom_ann.index.min())}–{int(chom_ann.index.max())})",
+                "reliability": "Palier annuel dédupliqué (AUD-013)",
                 "tone": "default",
             }
         )
-    if not eco_df.empty and eco_df["PIB_Regional_MDH"].notna().any():
+    gdp_ann = _annual_unique_series(eco_df, "PIB_Regional_MDH")
+    if not gdp_ann.empty:
         kpi_items.append(
             {
                 "label": "Part du PIB régional",
-                "value": format_number(positive_mean(eco_df["PIB_Regional_MDH"]), 1),
+                "value": format_number(float(gdp_ann.mean()), 1),
                 "unit": "% PIB national",
-                "reliability": "Colonne PIB_Regional_MDH (natif)",
+                "period": f"n = {len(gdp_ann)} années régionales uniques ({int(gdp_ann.index.min())}–{int(gdp_ann.index.max())})",
+                "reliability": "Col. PIB_Regional_MDH (unité % non MDH)",
                 "tone": "success",
             }
         )
@@ -131,6 +146,16 @@ def render_page() -> None:
                 )
                 fig.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
                 render_plotly(apply_plotly_theme(fig, 400))
+
+            act_ann = _annual_unique_series(eco_df, "Taux_Activite_Pct")
+            if not chom_ann.empty or not gdp_ann.empty or not act_ann.empty:
+                st.caption(
+                    "Note AUD-013 : `PIB_Regional_MDH` (part en % du PIB national, "
+                    f"n = {len(gdp_ann)} années), `Taux_Chomage_Pct` (n = {len(chom_ann)} années) et "
+                    f"`Taux_Activite_Pct` (n = {len(act_ann)} années) sont des indicateurs régionaux annuels "
+                    "répétés mensuellement sur Casablanca et Settat ; ils sont dédupliqués au grain région-année "
+                    "pour éviter tout gonflement artificiel d'effectif."
+                )
             with ec2:
                 fig = px.line(
                     eco_df.sort_values("Date"),
@@ -142,6 +167,16 @@ def render_page() -> None:
                 )
                 fig.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
                 render_plotly(apply_plotly_theme(fig, 400))
+
+            act_ann = _annual_unique_series(eco_df, "Taux_Activite_Pct")
+            if not chom_ann.empty or not gdp_ann.empty or not act_ann.empty:
+                st.caption(
+                    "Note AUD-013 : `PIB_Regional_MDH` (part en % du PIB national, "
+                    f"n = {len(gdp_ann)} années), `Taux_Chomage_Pct` (n = {len(chom_ann)} années) et "
+                    f"`Taux_Activite_Pct` (n = {len(act_ann)} années) sont des indicateurs régionaux annuels "
+                    "répétés mensuellement sur Casablanca et Settat ; ils sont dédupliqués au grain région-année "
+                    "pour éviter tout gonflement artificiel d'effectif."
+                )
 
     combined = filtered_df[filtered_df["Segment"].isin({"Contexte_Demographique", "Contexte_Economique_IPC"})]
     reliability_banner(combined if not combined.empty else filtered_df)

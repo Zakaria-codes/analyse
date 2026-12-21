@@ -66,4 +66,40 @@ filtered_df = render_sidebar_global_filters(
 st.session_state["_mi_full_df"] = df_full
 st.session_state["_mi_filtered_df"] = filtered_df
 
+# AUD-048 : rendre visibles à l'utilisateur toutes quarantaines, coercitions textuelles et valeurs non finies
+val_report = df_full.attrs.get("validation_report", {})
+if isinstance(val_report, dict):
+    has_ingestion_issues = any(
+        int(val_report.get(k, 0) or 0) > 0
+        for k in (
+            "quarantined_invalid_date",
+            "quarantined_null_key",
+            "coerced_invalid_numeric_cells",
+            "non_finite_numeric_cells",
+            "overflow_numeric_cells",
+            "non_canonical_day_dates",
+        )
+    )
+    missing_opt = val_report.get("missing_optional_columns", []) or []
+    if has_ingestion_issues or missing_opt:
+        summary_parts = []
+        if val_report.get("quarantined_invalid_date", 0):
+            summary_parts.append(f"dates invalides écartées : {val_report['quarantined_invalid_date']}")
+        if val_report.get("quarantined_null_key", 0):
+            summary_parts.append(f"clés nulles écartées : {val_report['quarantined_null_key']}")
+        if val_report.get("coerced_invalid_numeric_cells", 0):
+            summary_parts.append(f"valeurs non numériques neutralisées : {val_report['coerced_invalid_numeric_cells']}")
+        if val_report.get("non_finite_numeric_cells", 0):
+            summary_parts.append(f"infinités neutralisées : {val_report['non_finite_numeric_cells']}")
+        if val_report.get("overflow_numeric_cells", 0):
+            summary_parts.append(f"débordements (>1e15) neutralisés : {val_report['overflow_numeric_cells']}")
+        if missing_opt:
+            summary_parts.append(f"colonnes optionnelles absentes : {len(missing_opt)}")
+        detail_lines = " ".join(val_report.get("warnings", []))
+        st.warning(
+            "Contrôle d'intégrité à l'ingestion — "
+            + " · ".join(summary_parts)
+            + (f". {detail_lines}" if detail_lines else "")
+        )
+
 active_page.run()

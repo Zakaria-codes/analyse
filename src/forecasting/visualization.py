@@ -198,12 +198,12 @@ def plot_model_comparison_mase(comparison_df: pd.DataFrame, best_model_key: str)
         x=1.0,
         line_dash="dash",
         line_color=COLORS["coral"],
-        annotation_text="Référence naïve (MASE = 1,0)",
+        annotation_text="Échelle intra-entraînement (MASE = 1,0)",
         annotation_position="bottom right",
         annotation=dict(bgcolor="rgba(255,255,255,0.92)", borderpad=3, font=dict(size=11, color=COLORS["coral"])),
     )
-    fig.update_layout(barmode="group", title="Comparaison des modèles (MASE : plus faible = meilleur)")
-    fig.update_xaxes(title_text="MASE (< 1,0 surpasse le modèle naïf)")
+    fig.update_layout(barmode="group", title="Comparaison des modèles (MASE : échelle intra-entraînement — plus faible = meilleur)")
+    fig.update_xaxes(title_text="MASE (dénominateur = erreur naïve en entraînement ; voir Ratio MAE Test vs Naïf)")
     return apply_plotly_theme(fig, height=max(360, 42 * len(df_plot) + 120))
 
 

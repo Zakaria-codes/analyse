@@ -167,7 +167,6 @@ def run_statistical_sensitivity(
         oc = _aligned_pair_correlations(original_df, ix, sx, zx, iy, sy, zy)
         cc = _aligned_pair_correlations(candidate_df, ix, sx, zx, iy, sy, zy)
         dr = round(cc["pearson_r"] - oc["pearson_r"], 4) if (oc["pearson_r"] is not None and cc["pearson_r"] is not None) else None
-        ddr = round(cc["diff_pearson_r"] - oc["diff_pearson_r"], 4) if (oc["diff_pearson_r"] is not None and cc["diff_pearson_r"] is not None) else None
         status = "Conclusion stable" if (dr is not None and abs(dr) < 0.05) else "Sensible aux hypothèses"
         corr_rows.append(
             {
@@ -193,7 +192,9 @@ def run_statistical_sensitivity(
     ):
         sub = candidate_df[(candidate_df["Segment"] == seg) & (candidate_df["Zone"] == zone)].sort_values("Date")
         sub = sub[sub[col].notna() & (sub[col] > 0) & sub["Annee"].between(2017, 2024)].copy()
-        res_arr = emp_res.get((fam, meth, 12))
+        res_arr = emp_res.get((fam, col, meth, 12))
+        if res_arr is None:
+            res_arr = emp_res.get((fam, meth, 12))
         if len(sub) >= 24 and res_arr is not None and len(res_arr) >= 8:
             yrs = sub["Annee"].to_numpy(dtype=int)
             mos = sub["Mois"].to_numpy(dtype=int)

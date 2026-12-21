@@ -1,0 +1,30 @@
+{
+  "layer_version": "1.2.0-derived",
+  "generated_at_utc": "2026-12-21T17:31:20Z",
+  "source_csv": {
+    "path": "mobilite_casa_settat_final.csv",
+    "rows": 6724,
+    "columns": 48,
+    "canonical_lf_sha256": "77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c",
+    "read_only_preserved": true
+  },
+  "derived_csv": {
+    "path": "data/derived/mobilite_casa_settat_analytique.csv",
+    "rows": 6724,
+    "columns": 48,
+    "canonical_lf_sha256": "9086ee49d95b49f8faaccf596e1819ba0216e500498361f2383241aae412392d",
+    "reversible": true
+  },
+  "summary": {
+    "layer_version": "1.2.0-derived",
+    "urbanization_pairs_checked": 540,
+    "urbanization_cells_recalculated": 515,
+    "urbanization_official_cells_untouched": 0,
+    "urbanization_incompatible_denominator_rows": 0,
+    "urbanization_max_delta_after_pp": 0.010907
+  },
+  "artifacts": {
+    "change_log": "data/derived/derived_change_log.csv",
+    "provenance": "data/derived/derived_provenance.csv"
+  }
+}

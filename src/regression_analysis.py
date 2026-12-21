@@ -41,15 +41,74 @@ def _rmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
 
 
-def _fit_ridge_cv_numpy(X_tr: np.ndarray, y_tr: np.ndarray) -> tuple[np.ndarray, float, float]:
+def _build_chronological_cv_folds(
+    n: int,
+    p: int,
+    train_dates: np.ndarray | None = None,
+) -> list[tuple[np.ndarray, np.ndarray, str | None, str | None]]:
     """
-    RidgeCV strictement chronologique à fenêtre croissante (MI-034) :
-    aucun bloc futur n'informe jamais la validation ni le centrage d'un bloc antérieur.
+    AUD-025 : construit des plis de validation croisée à fenêtre croissante STRICTEMENT sur dates
+    calendaires uniques triées lorsque `train_dates` est fourni (jamais de découpage d'un même mois
+    entre territoires frères). Retourne une liste de `(train_mask, val_mask, tr_max_date, va_min_date)`.
+    """
+    folds: list[tuple[np.ndarray, np.ndarray, str | None, str | None]] = []
+    if train_dates is not None and len(train_dates) == n:
+        dt_arr = pd.to_datetime(train_dates).to_numpy()
+        uniq_dates = np.sort(np.unique(dt_arr))
+        n_d = len(uniq_dates)
+        if n_d < 3:
+            return folds
+        k_folds = min(5, max(2, n_d // 4))
+        date_bounds = np.linspace(0, n_d, k_folds + 2, dtype=int)
+        for f in range(1, k_folds + 1):
+            d_tr_end = int(date_bounds[f])
+            d_va_end = int(date_bounds[f + 1])
+            if d_tr_end < 2 or d_va_end <= d_tr_end:
+                continue
+            tr_cut = uniq_dates[d_tr_end - 1]
+            va_cut = uniq_dates[d_va_end - 1]
+            tr_mask = dt_arr <= tr_cut
+            va_mask = (dt_arr > tr_cut) & (dt_arr <= va_cut)
+            if int(tr_mask.sum()) < p + 2 or int(va_mask.sum()) == 0:
+                continue
+            folds.append(
+                (
+                    tr_mask,
+                    va_mask,
+                    pd.Timestamp(tr_cut).strftime("%Y-%m-%d"),
+                    pd.Timestamp(uniq_dates[d_tr_end]).strftime("%Y-%m-%d"),
+                )
+            )
+        return folds
+
+    k_folds = min(5, max(2, n // 6))
+    fold_bounds = np.linspace(0, n, k_folds + 2, dtype=int)
+    for f in range(1, k_folds + 1):
+        tr_end = int(fold_bounds[f])
+        va_end = int(fold_bounds[f + 1])
+        if tr_end < p + 2 or va_end <= tr_end:
+            continue
+        tr_mask = np.zeros(n, dtype=bool)
+        va_mask = np.zeros(n, dtype=bool)
+        tr_mask[:tr_end] = True
+        va_mask[tr_end:va_end] = True
+        folds.append((tr_mask, va_mask, None, None))
+    return folds
+
+
+def _fit_ridge_cv_numpy(
+    X_tr: np.ndarray,
+    y_tr: np.ndarray,
+    train_dates: np.ndarray | None = None,
+    return_folds: bool = False,
+) -> tuple[Any, ...]:
+    """
+    RidgeCV strictement chronologique à fenêtre croissante sur dates uniques (MI-034, AUD-025) :
+    aucune date n'est partagée entre pli train et pli validation et toute standardisation est locale au pli.
     """
     alphas = np.logspace(-3, 3, 25)
     n, p = X_tr.shape
-    k_folds = min(5, max(2, n // 6))
-    fold_bounds = np.linspace(0, n, k_folds + 2, dtype=int)
+    folds = _build_chronological_cv_folds(n, p, train_dates=train_dates)
 
     best_alpha = float(alphas[0])
     best_mse = float("inf")
@@ -57,22 +116,18 @@ def _fit_ridge_cv_numpy(X_tr: np.ndarray, y_tr: np.ndarray) -> tuple[np.ndarray,
 
     for a in alphas:
         mses = []
-        for f in range(1, k_folds + 1):
-            tr_end = int(fold_bounds[f])
-            va_end = int(fold_bounds[f + 1])
-            if tr_end < p + 2 or va_end <= tr_end:
-                continue
-            X_f = X_tr[:tr_end]
-            y_f_raw = y_tr[:tr_end]
+        for tr_mask, va_mask, _, _ in folds:
+            X_f = X_tr[tr_mask]
+            y_f_raw = y_tr[tr_mask]
             mu_x_f = np.mean(X_f, axis=0)
             sd_x_f = np.std(X_f, axis=0, ddof=0)
             sd_x_f = np.where(sd_x_f > 1e-12, sd_x_f, 1.0)
             X_f_sc = (X_f - mu_x_f) / sd_x_f
-            X_v_sc = (X_tr[tr_end:va_end] - mu_x_f) / sd_x_f
+            X_v_sc = (X_tr[va_mask] - mu_x_f) / sd_x_f
             mu_y_f = float(np.mean(y_f_raw))
             beta = np.linalg.solve(X_f_sc.T @ X_f_sc + a * eye_p, X_f_sc.T @ (y_f_raw - mu_y_f))
             pred = mu_y_f + X_v_sc @ beta
-            mses.append(float(np.mean((y_tr[tr_end:va_end] - pred) ** 2)))
+            mses.append(float(np.mean((y_tr[va_mask] - pred) ** 2)))
         score = float(np.mean(mses)) if mses else float("inf")
         if score < best_mse:
             best_mse = score
@@ -81,6 +136,9 @@ def _fit_ridge_cv_numpy(X_tr: np.ndarray, y_tr: np.ndarray) -> tuple[np.ndarray,
     y_mean = float(np.mean(y_tr))
     yc = y_tr - y_mean
     beta_final = np.linalg.solve(X_tr.T @ X_tr + best_alpha * eye_p, X_tr.T @ yc)
+    fold_dates = [(t_max, v_min) for _, _, t_max, v_min in folds]
+    if return_folds:
+        return beta_final, y_mean, best_alpha, fold_dates
     return beta_final, y_mean, best_alpha
 
 
@@ -114,45 +172,50 @@ def _lasso_coord_descent(X: np.ndarray, yc: np.ndarray, alpha: float, max_iter: 
     return beta
 
 
-def _fit_lasso_cv_numpy(X_tr: np.ndarray, y_tr: np.ndarray) -> tuple[np.ndarray, float, float]:
-    """LassoCV strictement chronologique à fenêtre croissante avec centrage local par pli (MI-034)."""
+def _fit_lasso_cv_numpy(
+    X_tr: np.ndarray,
+    y_tr: np.ndarray,
+    train_dates: np.ndarray | None = None,
+    return_folds: bool = False,
+) -> tuple[Any, ...]:
+    """LassoCV strictement chronologique à fenêtre croissante sur dates uniques avec centrage local par pli (MI-034, AUD-025)."""
     n, p = X_tr.shape
     y_mean = float(np.mean(y_tr))
     yc = y_tr - y_mean
     alpha_max = float(np.max(np.abs(X_tr.T @ yc)) / max(1, n))
     if alpha_max <= 1e-12:
+        if return_folds:
+            return np.zeros(p), y_mean, 0.01, []
         return np.zeros(p), y_mean, 0.01
 
     alphas = np.geomspace(alpha_max * 1e-3, alpha_max, 20)
-    k_folds = min(5, max(2, n // 6))
-    fold_bounds = np.linspace(0, n, k_folds + 2, dtype=int)
+    folds = _build_chronological_cv_folds(n, p, train_dates=train_dates)
 
     best_alpha = float(alphas[0])
     best_mse = float("inf")
     for a in alphas:
         mses = []
-        for f in range(1, k_folds + 1):
-            tr_end = int(fold_bounds[f])
-            va_end = int(fold_bounds[f + 1])
-            if tr_end < p + 2 or va_end <= tr_end:
-                continue
-            X_f = X_tr[:tr_end]
-            y_f_raw = y_tr[:tr_end]
+        for tr_mask, va_mask, _, _ in folds:
+            X_f = X_tr[tr_mask]
+            y_f_raw = y_tr[tr_mask]
             mu_x_f = np.mean(X_f, axis=0)
             sd_x_f = np.std(X_f, axis=0, ddof=0)
             sd_x_f = np.where(sd_x_f > 1e-12, sd_x_f, 1.0)
             X_f_sc = (X_f - mu_x_f) / sd_x_f
-            X_v_sc = (X_tr[tr_end:va_end] - mu_x_f) / sd_x_f
+            X_v_sc = (X_tr[va_mask] - mu_x_f) / sd_x_f
             mu_y_f = float(np.mean(y_f_raw))
             beta = _lasso_coord_descent(X_f_sc, y_f_raw - mu_y_f, alpha=float(a))
             pred = mu_y_f + X_v_sc @ beta
-            mses.append(float(np.mean((y_tr[tr_end:va_end] - pred) ** 2)))
+            mses.append(float(np.mean((y_tr[va_mask] - pred) ** 2)))
         score = float(np.mean(mses)) if mses else float("inf")
         if score < best_mse:
             best_mse = score
             best_alpha = float(a)
 
     beta_final = _lasso_coord_descent(X_tr, yc, alpha=best_alpha)
+    fold_dates = [(t_max, v_min) for _, _, t_max, v_min in folds]
+    if return_folds:
+        return beta_final, y_mean, best_alpha, fold_dates
     return beta_final, y_mean, best_alpha
 
 
@@ -196,12 +259,19 @@ def run_explanatory_regression(
             "message": f"Échantillon aligné insuffisant (n = {n_total} < 12 requis).",
         }
 
-    # MI-035 : Split chronologique strict sur DATES UNIQUES (ne jamais couper un même mois entre Train et Test)
-    if date_col in work.columns and work[date_col].nunique() >= 4:
-        uniq_dates = np.sort(work[date_col].unique())
+    # MI-035 & AUD-025 : Split chronologique strict sur DATES UNIQUES (ne jamais couper un même mois entre Train et Test)
+    outer_cutoff_date: str | None = None
+    if date_col in work.columns:
+        uniq_dates = np.sort(work[date_col].dropna().unique())
         n_dates = len(uniq_dates)
+        if n_dates < 4:
+            return {
+                "success": False,
+                "message": f"Nombre de dates calendaires uniques insuffisant ({n_dates} < 4) pour un découpage chronologique sans fuite contemporaine (AUD-025).",
+            }
         cut_d_idx = max(2, min(n_dates - 1, int(np.floor(n_dates * np.clip(train_ratio, 0.6, 0.9)))))
         cutoff_date = uniq_dates[cut_d_idx - 1]
+        outer_cutoff_date = pd.Timestamp(cutoff_date).strftime("%Y-%m-%d")
         train_mask = (work[date_col] <= cutoff_date).to_numpy()
         split_idx = int(train_mask.sum())
     else:
@@ -271,6 +341,7 @@ def run_explanatory_regression(
     intercept_val = 0.0
     bp_p = None
     cooks_d = np.full(len(y_train), np.nan)
+    inner_cv_folds: list[tuple[str | None, str | None]] = []
     model_warnings: list[str] = []
     if dropped_const:
         model_warnings.append(f"Variable(s) constante(s) retirée(s) automatiquement : {', '.join(dropped_const)}.")
@@ -333,10 +404,15 @@ def run_explanatory_regression(
                 }
             )
     elif m_type in ("ridge", "lasso"):
+        tr_dates_arr = work[date_col].iloc[:split_idx].to_numpy() if date_col in work.columns else None
         if m_type == "ridge":
-            beta_sc, b0, chosen_a = _fit_ridge_cv_numpy(X_train_sc, y_train)
+            beta_sc, b0, chosen_a, inner_cv_folds = _fit_ridge_cv_numpy(
+                X_train_sc, y_train, train_dates=tr_dates_arr, return_folds=True
+            )
         else:
-            beta_sc, b0, chosen_a = _fit_lasso_cv_numpy(X_train_sc, y_train)
+            beta_sc, b0, chosen_a, inner_cv_folds = _fit_lasso_cv_numpy(
+                X_train_sc, y_train, train_dates=tr_dates_arr, return_folds=True
+            )
         y_pred_train = b0 + X_train_sc @ beta_sc
         y_pred_test = b0 + X_test_sc @ beta_sc
         intercept_val = float(b0 - np.sum(beta_sc * tr_mean / tr_scale))
@@ -474,6 +550,8 @@ def run_explanatory_regression(
             "ljung_box_p": lb_p,
             "n_influential_cook": n_influential,
             "overfitting_risk": overfit_flag,
+            "outer_cutoff_date": outer_cutoff_date,
+            "inner_cv_date_splits": inner_cv_folds,
         },
         "coefficients": coef_df,
         "predictions_df": predictions_df,

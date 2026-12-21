@@ -38,7 +38,6 @@ from src.reconstruction.provenance import (
     ARCHIVED_ORIGINAL_CSV_SHA256,
     CONSOLIDATED_CSV_SHA256,
     METADATA_COLUMNS,
-    compute_file_sha256,
     verify_official_rows_preserved,
     verify_original_dataset_immutability,
 )

@@ -14,18 +14,18 @@ Plateforme complète d'**intelligence territoriale**, de **Business Intelligence
 
 Première région économique et démographique du Maroc (9 préfectures et provinces, 31–32 % du PIB national), **Casablanca–Settat** connaît une transformation profonde de ses mobilités : déploiement du Tramway (T1–T4) et du Busway (BW1–BW2), corridor ferroviaire TNR Casa–Berrechid–Settat, pression autoroutière A3–A31, croissance du parc automobile et enjeux de sécurité routière.
 
-**Mobility Insights** consolide **6 724 observations mensuelles** couvrant **16 segments** et **48 variables** issues de **18 sources officielles** afin de fournir :
+**Mobility Insights** consolide **6 724 observations mensuelles** couvrant **16 segments** et **48 variables** référencées sous **18 libellés sources** (voir [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) : **18 cellules RGPH 2024** recoupées en vérification externe, **462 lignes** étiquetées directes/calculées dont les archives PDF primaires restent à verser au dépôt, **49 zéros pré-service** et **6 262 lignes** mixtes, interpolées ou estimées) afin de fournir :
 
-1. Un **pilotage stratégique multimodal** sans double comptage ni mélange d'unités.
-2. Une **cartographie SIG interactive vérifiée** (12 couches OpenStreetMap, 220 stations/gares, 1 924,7 km de réseaux, analyses spatiales métriques UTM 29N).
-3. Un **moteur statistique rigoureux** en 5 pôles (10 modules : distributions, corrélations FDR & détrendées, STL/ADF/KPSS, tests d'hypothèses, régressions chronologiques, ACP/clustering provincial, fiabilité Block Bootstrap).
-4. Un **moteur de prévision chronologique** comparant 10 modèles (baselines, SES, Holt-Winters, ARIMA CSS, SARIMA AR/MA saisonnier CSS, Régression Ridge exogène + AR(1), Random Forest CART, GBDT régularisé L2) avec validation Train/Validation/Test intact, backtesting à origine glissante, intervalles 80/95 % et projections conditionnelles 2030.
+1. Un **pilotage stratégique multimodal** sans double comptage ni mélange d'unités (`voyageurs/jour` vs `véhicules/jour` strictement séparés), appuyé sur une **couche analytique dérivée réversible** (`data/derived/`, v1.2.0) préservant le CSV brut strictement en lecture seule (`mobilite_casa_settat_final.csv`).
+2. Une **cartographie SIG interactive vérifiée** (12 couches OpenStreetMap, 220 stations/gares, 1 924,7 km de réseaux, analyses spatiales métriques UTM 29N unifiées, distinction explicite entre ouvertures vérifiées et géométries OSM actuelles non datées).
+3. Un **moteur statistique rigoureux** en 5 pôles (10 modules : distributions, corrélations intra-territoire & FDR, STL/ADF/KPSS avec statuts explicites, tests d'hypothèses qualifiés, régressions chronologiques à découpage interne/externe par dates calendaires uniques, ACP/clustering provincial avec audit d'exclusions et stabilité LOO, Block Bootstrap sensible aux lacunes).
+4. Un **moteur de prévision chronologique** comparant 10 modèles (baselines, SES, Holt-Winters, ARIMA CSS, SARIMA AR/MA saisonnier CSS, Régression Ridge exogène + AR(1), Random Forest CART, GBDT régularisé L2 déterministe `gbdt_l2_numpy`) avec éligibilité sur préfixe d'entraînement uniquement, réglage imbriqué sans fuite, `sigma_pretest` gelé, porte de qualification opérationnelle et distinction stricte entre **scénarios rétrospectifs conditionnels** et prévisions temps réel.
 
 ---
 
-## Aperçu visuel de l'application (captures réelles `1440 × 900`)
+## Aperçu visuel de l'application (captures réelles `1440 × 900`, révision post-audit)
 
-| Tableau de bord stratégique (Page 01) | Cartographie territoriale SIG (Page 02) | Prévisions & ML (Page 09) |
+| Tableau de bord stratégique (Page 01) | Cartographie territoriale SIG (Page 02) | Prévisions & ML (Page 09 — Tramway mensuel) |
 | --- | --- | --- |
 | ![Tableau de bord](assets/images/page01_dashboard_v110.png) | ![Cartographie SIG](assets/images/page_02_gis_map.png) | ![Prévisions](assets/images/page_09_forecasting.png) |
 
@@ -101,9 +101,9 @@ python -m streamlit run app.py
 ### Tests automatisés & reproductibilité scientifique
 
 ```bash
-python -m pytest tests/ -v
+python -m pytest tests/ -v --cov=src --cov=ui --cov=pages
 ```
-Résultat vérifié : **101 passed, 0 failed, 0 skipped** (détails dans [FINAL_INDEPENDENT_VERIFICATION.md](FINAL_INDEPENDENT_VERIFICATION.md), [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) et `tests/`).
+Résultat vérifié : **155 passed, 0 failed, 0 skipped** (**71 %** de couverture combinée `src/`, `ui/`, `pages/`, incluant les 15 contrôles indépendants d'audit et les 14 tests `AppTest` multi-pages ; 0 erreur sur les règles critiques `ruff` ; compatibilité navigateur vérifiée sur `Streamlit 1.68.0` et plancher `Streamlit 1.36.0` — détails dans [RAPPORT_CORRECTIONS.md](RAPPORT_CORRECTIONS.md), [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv) et `tests/`).
 
 ### Déploiement sur Streamlit Community Cloud (sans Docker)
 
@@ -115,16 +115,19 @@ Guide complet (environnement virtuel, Streamlit Community Cloud & dépannage) : 
 
 ## Résultats clés & limites scientifiques
 
-- **Fiabilité transparente** : **93,13 %** (`6 262 / 6 724`) des observations mensuelles sont mixtes (`48,36 %`), interpolées (`42,47 %`) ou estimées (`2,29 %`), contre **6,87 %** (`462 / 6 724`) d'observations directes ou calculées sur réel (`IPC HCP`, `Postes permanents`, `Bus_Casa` partiel, `Sécurité routière` partielle). Cette limite est affichée explicitement sur chaque module.
-- **Consolidation scientifique sélective v1.1.0** ([docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md), [reports/FINAL_DATASET_VALIDATION.md](reports/FINAL_DATASET_VALIDATION.md)) : un banc de **106 expériences empiriques** sur les 5 séries officielles (`Kalman RTS`, `Denton–Cholette`, `Chow–Lin`, `PCHIP`, `Linéaire`) a permis de consolider un **jeu de données unique de production** (`mobilite_casa_settat_final.csv`, SHA-256 `af24a1f1...`) avec authenticité **strictement inchangée à 6,87 %** (`462/462` observations officielles bit-à-bit identiques à l'archive v1.0.0), **0 comptage décimal interdit** (vs `1 490`), **0 écart TCSP 2025** (vs `520`), **0 modification non validée de saturation** (`209` rejetées), **15 929 cellules tracées** et **3 615 intervalles d'incertitude calibrés**.
-- **Évaluation prédictive honnête v1.1.0** ([reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md), [reports/FORECASTING_RELIABILITY_COMPARISON.md](reports/FORECASTING_RELIABILITY_COMPARISON.md)) : sur `IPC Transport Casablanca (100 % officiel)`, `Test MASE = 0,901` (`sMAPE = 3,7 %`) ; grâce à l'alignement fin d'année du backtesting, la calibration pré-test hybride et la parcimonie sur séries reconstruites, `Tramway` passe de `MASE 2,798 → 1,488` (`IC 95 % : 100 %`), `A3–A31` relève `IC 95 %` de `8,3 % → 91,7 %` et `Bus_Casa` atteint `MASE = 0,235` (`IC 95 % : 100 %`).
-- **Limites SIG** : les couches OpenStreetMap représentent le réseau actuel (non les tracés historiques année par année) et les tampons 400–800 m mesurent des distances euclidiennes à vol d'oiseau.
+- **Fiabilité & traçabilité des sources (`AUD-006`, `AUD-032`)** : **93,13 %** (`6 262 / 6 724`) des observations mensuelles sont mixtes (`48,36 %`), interpolées (`42,47 %`) ou estimées (`2,29 %`), contre **6,87 %** (`462 / 6 724`) étiquetées directes (`420`, incluant `49` zéros structurels pré-service) ou calculées sur réel (`42`). Dans [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) (jointure verbatim **18/18**, `6 724/6 724` lignes), seules **18 cellules RGPH 2024** sont appuyées par une vérification primaire externe ; les 17 autres libellés sources restent provisoires faute de documents primaires PDF/XLS archivés dans le dépôt.
+- **CSV brut immuable + couche analytique dérivée v1.2.0 (`AUD-002`, `AUD-008`, `AUD-009`)** : le jeu de données brut `mobilite_casa_settat_final.csv` reste **strictement intact en lecture seule** (SHA-256 LF `77b59f0d...`, CRLF `af24a1f1...`). La couche analytique dérivée (`data/derived/`) réconcilie les **515 taux d'urbanisation** interpolés incohérents (écart max post-recalcul `0,0109 pp`, 0 ligne officielle modifiée) et attache les variations exactes sur mois calendaires (`Variation_Mensuelle_Recalculee_Pct`, `Variation_Annuelle_Recalculee_Pct`). La page 12 propose au choix l'export brut fidèle v1.1.0 ou l'export analytique dérivé v1.2.0 ainsi que les journaux complets (`7 870` cellules v1.0→v1.1, `515` cellules v1.2, `112` tests de validation).
+- **Évaluation prédictive honnête (`AUD-034`–`AUD-042`)** : sur le banc complet des **13 cibles** avec réglage imbriqué, `sigma_pretest` gelé et éligibilité sur préfixe d'entraînement uniquement :
+  - **Mensuel sans ML (`MS_stat`)** : `13/13` éligibles, **5/13** battent simultanément le Naïf et le Naïf saisonnier sur le jeu de test intact, et **2/13** franchissent la porte de qualification opérationnelle (**IPC Transport Casablanca** : `Ratio MAE vs Naïf = 0,994`, `MASE = 0,901`, `IC 95 % = 75,0 % [9/12]` ; **IPC Carburants Casablanca** : `SARIMAX`, `Ratio MAE vs Naïf = 0,920`, `IC 95 % = 91,7 % [11/12]`).
+  - **Mensuel avec ML (`MS_all`)** : `5/13` battent les deux références, **1/13** qualifiée (`IPC Transport` ; sur `IPC Carburants`, le GBDT retenu en validation fait jeu égal avec la persistance sur test à `1,000`).
+  - **Annuel (`YS`)** : `12/13` éligibles (`Busway_Casa` exclu, `n = 1`), `2/12` battent la persistance, **0/12** qualifiée opérationnellement. Les séries reconstruites restent présentées comme **scénarios rétrospectifs conditionnels** (non assimilables à une validation temps réel sans millésimes *as-of*).
+- **Limites SIG (`AUD-043`, `AUD-044`, `AUD-064`)** : les couches OpenStreetMap représentent le réseau actuel (millésime 2026) et distinguent les ouvertures vérifiées (`Tramway T1–T4`, `Busway BW1–BW2`) des géométries OSM statiques non datées ; les tampons 400–800 m mesurent des distances euclidiennes à vol d'oiseau sur projection métrique UTM 29N unifiée (`EPSG:32629`) ; en réseau hors ligne, les tableaux locaux restent accessibles même si les tuiles cartographiques externes sont bloquées.
 
 ---
 
-## Sources officielles (18 références)
+## Références sources enregistrées (18 libellés CSV + 1 extrait SIG OSM)
 
-HCP (RGPH 1960–2024, IPC Base 2017 2017–2026), Casa Transports / RATP Dev Casablanca, ONCF / AMMC, Autoroutes du Maroc (ADM), NARSA / METL / DRET, MEE / DGR (Recensement circulation & Postes permanents), MTL, Gendarmerie Royale, Wilaya / Ministère de l'Intérieur, M'dina Bus / Casabus Alsa / RATC / ECI Al Baida, OpenStreetMap / Geofabrik (ODbL).
+Voir [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) pour le statut exact de vérification par libellé (distinction vérifié externe / provisoire sans document primaire archivé / modèle estimé) : HCP (RGPH 1960–2024, IPC Base 2017), Casa Transports / RATP Dev Casablanca, ONCF / AMMC, Autoroutes du Maroc (ADM), NARSA / METL / DRET, MEE / DGR (Recensement circulation & Postes permanents), MTL, Gendarmerie Royale, Wilaya / Ministère de l'Intérieur, M'dina Bus / Casabus Alsa / RATC / ECI Al Baida, OpenStreetMap / Geofabrik (ODbL).
 
 ---
 
@@ -144,7 +147,8 @@ HCP (RGPH 1960–2024, IPC Base 2017 2017–2026), Casa Transports / RATP Dev Ca
 | [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) | Rapport académique complet en français (25 sections) |
 | [docs/PRESENTATION_OUTLINE.md](docs/PRESENTATION_OUTLINE.md) | Plan de soutenance et scénario de démonstration en direct |
 | [reports/FINAL_DATASET_VALIDATION.md](reports/FINAL_DATASET_VALIDATION.md) | Validation finale du dataset consolidé v1.1.0 (acceptées / rejetées) |
-| [reports/FINAL_RELEASE_AUDIT.md](reports/FINAL_RELEASE_AUDIT.md) | Audit final de publication v1.1.0 (24 critères d'acceptation) |
+| [RAPPORT_CORRECTIONS.md](RAPPORT_CORRECTIONS.md) & [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv) | Rapport complet et suivi vérifié des 66 constats d'audit (`AUD-001` à `AUD-066`) |
+| [reports/FINAL_RELEASE_AUDIT.md](reports/FINAL_RELEASE_AUDIT.md) | Instantané historique de publication v1.1.0 (remplacé par `RAPPORT_CORRECTIONS.md`) |
 | [reports/RECONSTRUCTION_BASELINE_AUDIT.md](reports/RECONSTRUCTION_BASELINE_AUDIT.md) | Audit forensique de référence de l'archive v1.0.0 |
 | [reports/RECONSTRUCTION_VALIDATION.md](reports/RECONSTRUCTION_VALIDATION.md) | Résultats des 106 expériences empiriques sur séries officielles |
 | [reports/DATASET_COMPARISON.md](reports/DATASET_COMPARISON.md) | Comparaison scientifique archive v1.0.0 vs consolidation |

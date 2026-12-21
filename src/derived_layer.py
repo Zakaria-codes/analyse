@@ -1,0 +1,276 @@
+"""
+Couche analytique dérivée, reproductible et réversible — Mobility Insights Casablanca–Settat.
+
+Principes directeurs (AUD-002, AUD-009, AUD-031) :
+  - Le fichier brut de production `mobilite_casa_settat_final.csv` reste STRICTEMENT en lecture seule
+    (empreinte SHA-256 intacte, aucune écriture sur la source).
+  - La couche dérivée corrige les incohérences arithmétiques internes démontrées sur les seules
+    observations reconstruites (`Interpolee` / `Mixte_Reelle_Estimee` / `Estimee_Modele`), sans
+    jamais altérer aucune des 462 lignes officielles (`Reelle_Officielle` / `Calculee_Donnees_Reelles`).
+  - Conserve les colonnes sources originales (`*_Source`) et produit un journal exhaustif
+    avant/après, un manifeste SHA-256 et une table de provenance par cellule sous `data/derived/`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+OFFICIAL_STATUSES = frozenset({"Reelle_Officielle", "Calculee_Donnees_Reelles"})
+
+DERIVED_HELPER_COLS = frozenset(
+    {
+        "Taux_Urbanisation_Pct_Source",
+        "Taux_Urbanisation_Derived_Flag",
+        "Variation_Mensuelle_Recalculee_Pct",
+        "Variation_Annuelle_Recalculee_Pct",
+        "Base_Variation_Recalculee",
+    }
+)
+
+# Bases primaires explicites par segment pour le recalcul reproductible des variations MoM / YoY (AUD-009)
+SEGMENT_PRIMARY_GROWTH_COL: dict[str, str] = {
+    "Contexte_Demographique": "Population_Totale",
+    "Tramway_Casa": "Voyageurs_Mois",
+    "Busway_Casa": "Voyageurs_Mois",
+    "TCSP_Casa_Combine": "Voyageurs_Mois",
+    "Bus_Casa": "Voyageurs_Mois",
+    "TNR_Casa_Settat": "Voyageurs_Mois",
+    "Train_National_ONCF": "Voyageurs_Mois",
+    "Train_Regional_ONCF": "Voyageurs_Mois",
+    "Autoroute_A3_A31": "Usagers_ou_Vehicules_Jour_Estime",
+    "Autoroutes_National_ADM": "Usagers_ou_Vehicules_Jour_Estime",
+    "Trafic_Routier_Postes_Permanents": "Usagers_ou_Vehicules_Jour_Estime",
+    "Securite_Routiere": "Nombre_Accidents",
+    "Parc_Automobile": "Immatriculations_Nouvelles",
+    "Contexte_Economique_IPC": "IPC_Transport_Base2017",
+    "Reseau_Routier_Terrestre": "Reseau_Km_Reel",
+    "Taxi_Casa": "Nombre_Taxis",
+}
+
+
+def compute_consistent_growth_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Calcule des colonnes de variation MoM et YoY strictement reproductibles sur décalages
+    calendaires exacts (1 mois et 12 mois) au sein de chaque couple `(Segment, Zone)`,
+    sans jamais écraser les colonnes sources ni diviser par 0 ou franchir de lacunes (AUD-009).
+    """
+    out = df.copy()
+    out["Variation_Mensuelle_Recalculee_Pct"] = np.nan
+    out["Variation_Annuelle_Recalculee_Pct"] = np.nan
+    out["Base_Variation_Recalculee"] = ""
+
+    if out.empty or not {"Segment", "Zone", "Annee", "Mois"}.issubset(out.columns):
+        return out
+
+    yrs = pd.to_numeric(out["Annee"], errors="coerce")
+    mos = pd.to_numeric(out["Mois"], errors="coerce")
+    serial_all = yrs * 12 + mos
+
+    for (seg, _zone), grp in out.groupby(["Segment", "Zone"], sort=False):
+        base_col = SEGMENT_PRIMARY_GROWTH_COL.get(str(seg))
+        if not base_col or base_col not in out.columns:
+            continue
+        sub_idx = grp.assign(_ser=serial_all.loc[grp.index]).sort_values("_ser").index
+        ser = serial_all.loc[sub_idx].to_numpy(dtype=float)
+        vals = pd.to_numeric(out.loc[sub_idx, base_col], errors="coerce").to_numpy(dtype=float)
+
+        val_by_month = {
+            int(s): float(v)
+            for s, v in zip(ser, vals)
+            if np.isfinite(s) and np.isfinite(v)
+        }
+        mom = np.full(len(sub_idx), np.nan, dtype=float)
+        yoy = np.full(len(sub_idx), np.nan, dtype=float)
+        for i, (s, v) in enumerate(zip(ser, vals)):
+            if not (np.isfinite(s) and np.isfinite(v)):
+                continue
+            s_int = int(s)
+            prev_m = val_by_month.get(s_int - 1)
+            if prev_m is not None and prev_m > 1e-9:
+                mom[i] = round(100.0 * (v - prev_m) / prev_m, 2)
+            prev_y = val_by_month.get(s_int - 12)
+            if prev_y is not None and prev_y > 1e-9:
+                yoy[i] = round(100.0 * (v - prev_y) / prev_y, 2)
+
+        out.loc[sub_idx, "Variation_Mensuelle_Recalculee_Pct"] = mom
+        out.loc[sub_idx, "Variation_Annuelle_Recalculee_Pct"] = yoy
+        out.loc[sub_idx, "Base_Variation_Recalculee"] = base_col
+
+    return out
+
+
+def apply_derived_analytical_layer(
+    df: pd.DataFrame,
+    include_growth_helpers: bool = True,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """
+    Applique la couche analytique dérivée en mémoire sans modifier le CSV brut :
+      1. AUD-002 : recalcule `Taux_Urbanisation_Pct = round(100 * Population_Urbaine / Population_Totale, 2)`
+         uniquement sur les lignes non officielles où les deux populations sont présentes, positives et
+         cohérentes (`Population_Urbaine <= Population_Totale`), en conservant la valeur brute dans
+         `Taux_Urbanisation_Pct_Source`.
+      2. AUD-009 : ajoute les variations MoM/YoY recalculées sur bases explicites et mois calendaires exacts.
+
+    Retourne `(derived_df, report)` avec les compteurs exacts et le journal des cellules modifiées.
+    """
+    out = df.copy()
+    changes: list[dict[str, Any]] = []
+    report: dict[str, Any] = {
+        "layer_version": "1.2.0-derived",
+        "urbanization_pairs_checked": 0,
+        "urbanization_cells_recalculated": 0,
+        "urbanization_official_cells_untouched": 0,
+        "urbanization_incompatible_denominator_rows": 0,
+        "urbanization_max_delta_after_pp": 0.0,
+        "changes": changes,
+    }
+
+    if {"Population_Urbaine", "Population_Totale", "Taux_Urbanisation_Pct"}.issubset(out.columns):
+        out["Taux_Urbanisation_Pct_Source"] = pd.to_numeric(out["Taux_Urbanisation_Pct"], errors="coerce")
+        out["Taux_Urbanisation_Derived_Flag"] = False
+
+        pop_u = pd.to_numeric(out["Population_Urbaine"], errors="coerce")
+        pop_t = pd.to_numeric(out["Population_Totale"], errors="coerce")
+        rate_src = out["Taux_Urbanisation_Pct_Source"]
+        status_s = out["Statut_Donnee"].fillna("").astype(str).str.strip() if "Statut_Donnee" in out.columns else pd.Series("", index=out.index)
+
+        complete_mask = pop_u.notna() & pop_t.notna() & rate_src.notna() & (pop_t > 0)
+        report["urbanization_pairs_checked"] = int(complete_mask.sum())
+
+        incompat_mask = complete_mask & ((pop_u < 0) | (pop_u > pop_t))
+        report["urbanization_incompatible_denominator_rows"] = int(incompat_mask.sum())
+
+        recalc_raw = np.where(complete_mask & (~incompat_mask), 100.0 * pop_u / pop_t, np.nan)
+        recalc_rounded = np.round(recalc_raw, 2)
+        delta_before = np.abs(recalc_raw - rate_src.to_numpy(dtype=float))
+
+        is_off = status_s.isin(OFFICIAL_STATUSES).to_numpy(dtype=bool)
+        needs_fix = complete_mask.to_numpy(dtype=bool) & (~incompat_mask.to_numpy(dtype=bool)) & (delta_before > 0.011)
+        off_skip = needs_fix & is_off
+        apply_fix = needs_fix & (~is_off)
+
+        report["urbanization_official_cells_untouched"] = int(off_skip.sum())
+        report["urbanization_cells_recalculated"] = int(apply_fix.sum())
+
+        if apply_fix.any():
+            new_vals = rate_src.to_numpy(dtype=float).copy()
+            new_vals[apply_fix] = recalc_rounded[apply_fix]
+            out["Taux_Urbanisation_Pct"] = new_vals
+            out.loc[out.index[apply_fix], "Taux_Urbanisation_Derived_Flag"] = True
+
+            for pos in np.where(apply_fix)[0]:
+                idx = out.index[pos]
+                d_val = out.at[idx, "Date"]
+                d_str = d_val.strftime("%Y-%m") if hasattr(d_val, "strftime") else str(d_val)[:7]
+                changes.append(
+                    {
+                        "Date": d_str,
+                        "Segment": str(out.at[idx, "Segment"]) if "Segment" in out.columns else "",
+                        "Zone": str(out.at[idx, "Zone"]) if "Zone" in out.columns else "",
+                        "Indicator": "Taux_Urbanisation_Pct",
+                        "Original_Status": str(status_s.at[idx]),
+                        "Source_Value": round(float(rate_src.iloc[pos]), 4),
+                        "Derived_Value": round(float(recalc_rounded[pos]), 4),
+                        "Delta_pp": round(float(recalc_rounded[pos] - rate_src.iloc[pos]), 4),
+                        "Population_Urbaine": float(pop_u.iloc[pos]),
+                        "Population_Totale": float(pop_t.iloc[pos]),
+                        "Method": "Recalcul arithmétique dérivé : 100 × Population_Urbaine / Population_Totale (arrondi 0,01 pp)",
+                        "Reason": "AUD-002 : réconciliation du taux d'urbanisation avec Population_Totale interpolée linéairement (v1.1.0), sans modification du CSV brut.",
+                    }
+                )
+
+        # Contrôle post-recalcul
+        post_rate = pd.to_numeric(out["Taux_Urbanisation_Pct"], errors="coerce")
+        valid_post = complete_mask & (~incompat_mask) & post_rate.notna()
+        if valid_post.any():
+            post_delta = np.abs(100.0 * pop_u[valid_post] / pop_t[valid_post] - post_rate[valid_post])
+            report["urbanization_max_delta_after_pp"] = round(float(post_delta.max()), 6)
+
+    if include_growth_helpers:
+        out = compute_consistent_growth_columns(out)
+
+    out.attrs["derived_layer_report"] = {k: v for k, v in report.items() if k != "changes"}
+    return out, report
+
+
+def _sha256_lf(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest().lower()
+
+
+def export_derived_analytical_artifacts(
+    raw_csv_path: str | Path = "mobilite_casa_settat_final.csv",
+    output_dir: str | Path = "data/derived",
+) -> dict[str, Any]:
+    """
+    Génère la version dérivée analytique distincte, réversible et documentée dans `data/derived/` :
+      - `mobilite_casa_settat_analytique.csv` (schéma exact 48 colonnes)
+      - `derived_change_log.csv` (journal exhaustif avant/après des cellules recalculées)
+      - `derived_provenance.csv` (provenance au niveau cellule dérivée)
+      - `derived_manifest.json` (empreintes SHA-256 source + dérivée et contrôles).
+    Ne modifie JAMAIS `raw_csv_path`.
+    """
+    raw_path = Path(raw_csv_path)
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_df = pd.read_csv(raw_path, encoding="utf-8-sig", low_memory=False)
+    orig_cols = list(raw_df.columns)
+    derived_df, report = apply_derived_analytical_layer(raw_df, include_growth_helpers=False)
+
+    csv_out = out_dir / "mobilite_casa_settat_analytique.csv"
+    derived_df[orig_cols].to_csv(csv_out, index=False, encoding="utf-8")
+
+    chg_df = pd.DataFrame(report["changes"])
+    chg_out = out_dir / "derived_change_log.csv"
+    chg_df.to_csv(chg_out, index=False, encoding="utf-8")
+
+    prov_rows = [
+        {
+            "Date": r["Date"],
+            "Segment": r["Segment"],
+            "Zone": r["Zone"],
+            "Indicator": r["Indicator"],
+            "Source_Status": r["Original_Status"],
+            "Derived_Cell_Status": "Calculee_Couche_Derivee_Sur_Interpolee",
+            "Formula": "100 * Population_Urbaine / Population_Totale",
+            "Source_Value": r["Source_Value"],
+            "Derived_Value": r["Derived_Value"],
+        }
+        for r in report["changes"]
+    ]
+    prov_out = out_dir / "derived_provenance.csv"
+    pd.DataFrame(prov_rows).to_csv(prov_out, index=False, encoding="utf-8")
+
+    manifest = {
+        "layer_version": report["layer_version"],
+        "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "source_csv": {
+            "path": str(raw_path).replace("\\", "/"),
+            "rows": int(len(raw_df)),
+            "columns": int(len(orig_cols)),
+            "canonical_lf_sha256": _sha256_lf(raw_path),
+            "read_only_preserved": True,
+        },
+        "derived_csv": {
+            "path": str(csv_out).replace("\\", "/"),
+            "rows": int(len(derived_df)),
+            "columns": int(len(orig_cols)),
+            "canonical_lf_sha256": _sha256_lf(csv_out),
+            "reversible": True,
+        },
+        "summary": {k: v for k, v in report.items() if k != "changes"},
+        "artifacts": {
+            "change_log": str(chg_out).replace("\\", "/"),
+            "provenance": str(prov_out).replace("\\", "/"),
+        },
+    }
+    man_out = out_dir / "derived_manifest.json"
+    man_out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return manifest

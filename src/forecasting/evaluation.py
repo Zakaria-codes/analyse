@@ -164,17 +164,16 @@ def select_best_model(
                 )
                 return best_key, rationale
 
-    beats_naive = ""
+    mase_note = ""
     if "Val MASE" in top_row and pd.notna(top_row["Val MASE"]):
         val_mase = float(top_row["Val MASE"])
-        beats_naive = (
-            f" (MASE validation = {val_mase:.3f} < 1,0 : surpasse la référence naïve)"
-            if val_mase < 1.0
-            else f" (MASE validation = {val_mase:.3f} ≥ 1,0 : prévisibilité limitée sur cette série)"
+        mase_note = (
+            f" (MASE validation = {val_mase:.3f}, rapporté à l'erreur naïve intra-entraînement ; "
+            "comparer aux baselines hors échantillon via « Ratio MAE vs Naïf (Test) »)"
         )
     rationale = (
         f"« {top_row['Modèle']} » sélectionné automatiquement sur la validation chronologique et la stabilité "
-        f"en backtesting ({score_col} = {top_row[score_col]:.3f}){beats_naive}. "
+        f"en backtesting ({score_col} = {top_row[score_col]:.3f}){mase_note}. "
         "Le jeu de test final est resté strictement intact jusqu'à l'évaluation finale."
     )
     return best_key, rationale

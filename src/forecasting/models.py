@@ -4,8 +4,9 @@ Catalogue de modèles de prévision — Mobility Insights Casablanca–Settat.
 Implémente de manière portable, reproductible et scientifiquement rigoureuse :
   - Références (Baselines) : Naive, Seasonal Naive, Moving Average
   - Statistiques : Exponential Smoothing (SES), Holt-Winters amorti, ARIMA, SARIMA, SARIMAX
-  - Machine Learning : Random Forest Regressor, XGBoost / GBDT régularisé L2
-  - Optionnel : Prophet (activé automatiquement uniquement si installé et autorisé).
+  - Machine Learning : Random Forest Regressor, GBDT régularisé L2 (implémentation NumPy/SciPy déterministe par défaut ;
+    XGBoost natif opt-in uniquement via `MI_USE_NATIVE_XGBOOST=1` pour garantir la reproductibilité inter-machines, AUD-063)
+  - Note : Prophet n'est pas routé dans ce pipeline de prévision (pas de branche d'exécution active).
 
 Utilise les bibliothèques natives si disponibles et autorisées, avec implémentations NumPy/SciPy
 mathématiquement exactes en repli transparent pour garantir une exécution fiable sous Windows
@@ -14,6 +15,7 @@ Application Control comme sous Linux / Streamlit Cloud.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -27,7 +29,8 @@ from src.forecasting.features import (
     forecast_exogenous_causally,
 )
 
-# Vérification silencieuse des moteurs optionnels
+# AUD-063 : reproductibilité inter-machines — par défaut on utilise le moteur GBDT L2 NumPy déterministe ;
+# XGBoost natif est activé uniquement de façon explicite via la variable d'environnement MI_USE_NATIVE_XGBOOST=1.
 try:
     import xgboost as _xgb_mod  # type: ignore
     HAS_NATIVE_XGBOOST = True
@@ -35,12 +38,10 @@ except Exception:
     _xgb_mod = None
     HAS_NATIVE_XGBOOST = False
 
-try:
-    from prophet import Prophet as _Prophet  # type: ignore
-    HAS_PROPHET = True
-except Exception:
-    _Prophet = None
-    HAS_PROPHET = False
+USE_NATIVE_XGBOOST_DEFAULT = os.environ.get("MI_USE_NATIVE_XGBOOST", "0").strip() == "1"
+
+# Prophet n'a pas de branche de prévision active dans ce pipeline (conservé à False pour clarté documentaire, AUD-063)
+HAS_PROPHET = False
 
 
 @dataclass
@@ -601,7 +602,7 @@ def _fit_predict_ml_recursive(
     hp = dict(params or {})
     backend = "numpy/scipy"
 
-    if model_kind == "xgboost" and HAS_NATIVE_XGBOOST:
+    if model_kind == "xgboost" and HAS_NATIVE_XGBOOST and (bool(hp.get("use_native_xgboost", USE_NATIVE_XGBOOST_DEFAULT))):
         reg = _xgb_mod.XGBRegressor(
             n_estimators=int(hp.get("n_estimators", 50)),
             learning_rate=float(hp.get("learning_rate", 0.08)),

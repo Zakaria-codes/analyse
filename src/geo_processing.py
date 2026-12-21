@@ -21,6 +21,19 @@ import pandas as pd
 from shapely.ops import unary_union
 
 from src.geo_loader import METRIC_CRS, WGS84_CRS, load_territory_mapping
+from src.time_series_analysis import compute_day_weighted_rate
+
+
+def _compute_metric_area_km2(gdf: gpd.GeoDataFrame) -> pd.Series:
+    """
+    AUD-044 : calcule systématiquement les surfaces projetées pleine précision en UTM 29N (EPSG:32629)
+    afin que les tableaux choroplèthes (densité de population) et l'analyse spatiale utilisent exactement
+    la même définition géométrique de surface.
+    """
+    if gdf is None or gdf.empty or "geometry" not in gdf.columns:
+        return pd.Series(dtype=float)
+    proj = gdf.to_crs(METRIC_CRS) if gdf.crs is not None else gdf
+    return proj.geometry.area / 1_000_000.0
 
 
 @dataclass(frozen=True)
@@ -246,7 +259,7 @@ def filter_csv_for_geo(
     return out
 
 
-# Dates officielles vérifiées de mise en service (YYYY-MM) pour filtrage mensuel strict (MI-021)
+# Dates officielles vérifiées de mise en service (YYYY-MM) pour filtrage mensuel strict (MI-021, AUD-043)
 VERIFIED_OPENING_YM: dict[str, tuple[int, int]] = {
     "T1": (2012, 12),
     "T2": (2019, 1),
@@ -254,6 +267,7 @@ VERIFIED_OPENING_YM: dict[str, tuple[int, int]] = {
     "T4": (2024, 9),
     "BW1": (2024, 3),
     "BW2": (2024, 3),
+    "A3": (2001, 1),
     "A31": (2025, 11),
 }
 
@@ -262,46 +276,82 @@ def filter_infrastructure_by_year(
     gdf: gpd.GeoDataFrame,
     selected_year: int | None,
     selected_month: int | None = None,
+    include_undated_static: bool = True,
 ) -> gpd.GeoDataFrame:
     """
-    Masque toute ligne / infrastructure avant sa date officielle vérifiée d'ouverture (MI-021).
-    Compare à la granularité (année, mois) lorsque `selected_month` est précisé :
-    ex. en janvier 2024, Busway (mars 2024) et T3/T4 (septembre 2024) sont masqués.
+    Masque toute infrastructure disposant d'une date d'ouverture vérifiée (Tramway T1–T4, Busway BW1–BW2,
+    Autoroutes A3/A31) avant sa mise en service (MI-021, AUD-043).
+    Distingue explicitement les entités datées vérifiées des couches statiques OSM 2026 sans date
+    d'ouverture individuelle prouvée (gares/voies ONCF, routes N/R, nœuds autoroutiers).
     """
-    if gdf is None or gdf.empty or selected_year is None:
+    if gdf is None or gdf.empty:
         return gdf
+
+    out = gdf.copy()
+    verified_mask = pd.Series(False, index=out.index, dtype=bool)
+    oy = pd.Series(np.nan, index=out.index, dtype=float)
+    om = pd.Series(1, index=out.index, dtype=int)
+
+    # 1. Identifier les entités aux dates d'ouverture vérifiées (T1–T4, BW1–BW2, A3, A31)
+    for col_cand in ("line_code", "lines", "ref", "name_fr", "name"):
+        if col_cand in out.columns:
+            vals = out[col_cand].fillna("").astype(str).str.upper()
+            # Ordre décroissant pour qu'une station multi-lignes (ex. T1 + T3) garde sa date la plus précoce (T1)
+            for code, (vy, vm) in sorted(VERIFIED_OPENING_YM.items(), key=lambda kv: kv[1], reverse=True):
+                hit = vals.str.contains(rf"\b{code}\b", regex=True)
+                oy = oy.where(~hit, float(vy))
+                om = om.where(~hit, vm)
+                verified_mask = verified_mask | hit
+
+    for net_col in ("network", "mode", "segment"):
+        if net_col in out.columns:
+            is_bw = out[net_col].fillna("").astype(str).str.contains("busway", case=False)
+            oy = oy.where(~is_bw, 2024.0)
+            om = om.where(~is_bw, 3)
+            verified_mask = verified_mask | is_bw
+
+    # Si le fichier contient explicitement une colonne `opening_date_verified`, la respecter
+    if "opening_date_verified" in out.columns:
+        explicit_v = out["opening_date_verified"].fillna(False).astype(bool)
+        if explicit_v.any() and "opening_year" in out.columns:
+            raw_oy = pd.to_numeric(out["opening_year"], errors="coerce")
+            oy = oy.where(verified_mask, raw_oy.where(explicit_v))
+            verified_mask = verified_mask | explicit_v
+    elif "opening_year" in out.columns:
+        # Pour d'éventuelles couches datées personnalisées (hors valeurs sentinelles statiques OSM 1960 / 2001 non A3)
+        raw_oy = pd.to_numeric(out["opening_year"], errors="coerce")
+        mode_s = out["mode"].fillna("").astype(str) if "mode" in out.columns else pd.Series("", index=out.index)
+        is_undated_static_osm = (
+            mode_s.isin({"Ferroviaire", "Route structurante"})
+            | ((mode_s == "Autoroute") & (~verified_mask))
+        )
+        custom_dated = (~verified_mask) & (~is_undated_static_osm) & raw_oy.notna()
+        oy = oy.where(~custom_dated, raw_oy)
+        verified_mask = verified_mask | custom_dated
+
+    if "opening_date" in out.columns:
+        parsed_od = pd.to_datetime(out["opening_date"], errors="coerce")
+        has_verified_od = parsed_od.notna() & verified_mask
+        oy = oy.where(~has_verified_od, parsed_od.dt.year.astype(float))
+        om = om.where(~has_verified_od, parsed_od.dt.month.fillna(1).astype(int))
+
+    out["opening_date_verified"] = verified_mask
+    out["temporal_layer_type"] = np.where(
+        verified_mask,
+        "Date d'ouverture vérifiée",
+        "Instantané statique OSM 2026 (date d'ouverture non documentée)",
+    )
+
+    if selected_year is None:
+        return out
+
     cutoff = (int(selected_year), int(selected_month) if selected_month is not None else 12)
-
-    keep_mask = pd.Series(True, index=gdf.index)
-    if "opening_year" in gdf.columns:
-        oy = pd.to_numeric(gdf["opening_year"], errors="coerce")
-        # Par défaut si seule l'année est connue : mois d'ouverture = 1
-        om = pd.Series(1, index=gdf.index, dtype=int)
-        # Affiner avec les dates vérifiées YYYY-MM par ligne/réseau si disponibles
-        # Pour une station multi-lignes (ex: "T1, T3"), conserver la date d'ouverture la plus précoce
-        for col_cand in ("line_code", "lines", "ref", "name_fr", "name"):
-            if col_cand in gdf.columns:
-                vals = gdf[col_cand].fillna("").astype(str).str.upper()
-                # Appliquer dans l'ordre décroissant de date afin qu'une station desservie par T1 ET T3 garde T1 (2012-12)
-                for code, (vy, vm) in sorted(VERIFIED_OPENING_YM.items(), key=lambda kv: kv[1], reverse=True):
-                    hit = vals.str.contains(rf"\b{code}\b", regex=True)
-                    oy = oy.where(~hit, float(vy))
-                    om = om.where(~hit, vm)
-        if "opening_date" in gdf.columns:
-            parsed_od = pd.to_datetime(gdf["opening_date"], errors="coerce")
-            has_od = parsed_od.notna()
-            oy = oy.where(~has_od, parsed_od.dt.year.astype(float))
-            om = om.where(~has_od, parsed_od.dt.month.fillna(1).astype(int))
-        # Si la géométrie appartient au réseau Busway, date d'ouverture vérifiée = 2024-03
-        for net_col in ("network", "mode", "segment"):
-            if net_col in gdf.columns:
-                is_bw = gdf[net_col].fillna("").astype(str).str.contains("busway", case=False)
-                oy = oy.where(~is_bw, 2024.0)
-                om = om.where(~is_bw, 3)
-
-        valid_oy = oy.notna()
-        keep_mask = (~valid_oy) | (oy < cutoff[0]) | ((oy == cutoff[0]) & (om <= cutoff[1]))
-    return gdf.loc[keep_mask].copy()
+    dated_ok = (~verified_mask) | (oy < cutoff[0]) | ((oy == cutoff[0]) & (om <= cutoff[1]))
+    if not include_undated_static:
+        keep_mask = verified_mask & dated_ok
+    else:
+        keep_mask = dated_ok
+    return out.loc[keep_mask].copy()
 
 
 def _summarize_reliability(series_status: pd.Series) -> tuple[str, float]:
@@ -481,6 +531,11 @@ def compute_province_indicator_table(
         source_ref="—",
     )
 
+    # AUD-044 : utiliser systématiquement la surface projetée UTM 29N pleine précision (cohérence exacte avec compute_spatial_analytics)
+    if "geometry" in joined.columns and not joined.empty:
+        joined["area_km2_exact"] = _compute_metric_area_km2(joined).to_numpy(dtype=float)
+        joined["area_km2"] = joined["area_km2_exact"]
+
     if spec.agg_mode == "density" and "area_km2" in joined.columns:
         joined["raw_population"] = joined["value"]
         joined["value"] = np.where(
@@ -582,7 +637,8 @@ def compute_corridor_and_network_metrics(
     st_col = "Statut_Label" if "Statut_Label" in sub.columns else "Statut_Donnee"
     rows = []
     for (seg, zone), g in sub.groupby(["Segment", "Zone"]):
-        flux = _pos_mean(g["Usagers_ou_Vehicules_Jour_Estime"])
+        # AUD-015 : pondération calendaire exacte (28/29/30/31 j) alignée sur Pages 04 et 08
+        flux = compute_day_weighted_rate(g, "Usagers_ou_Vehicules_Jour_Estime", date_col="Date", positive_only=True)
         voy = _pos_mean(g["Voyageurs_Mois"])
         sat = _pos_mean(g["Taux_Saturation_Pct"])
         ttime = _pos_mean(g["Temps_Trajet_Moyen_Min"])
@@ -632,7 +688,7 @@ def compute_spatial_analytics(
         return pd.DataFrame(), {}
 
     prov_m = provinces_gdf[["territory_id", "short_name", "territory_type", "geometry"]].to_crs(METRIC_CRS).copy()
-    prov_m["area_km2"] = prov_m.geometry.area / 1_000_000.0
+    prov_m["area_km2"] = _compute_metric_area_km2(provinces_gdf).to_numpy(dtype=float)
 
     # Filtrer les couches par date d'ouverture vérifiée (année et mois si précisé)
     tram_st = filter_infrastructure_by_year(layers.get("tramway_stations"), selected_year, selected_month=selected_month)

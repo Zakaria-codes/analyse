@@ -19,8 +19,11 @@ import pandas as pd
 from scipy import stats
 
 from src.indicator_registry import (
+    PUBLIC_TRANSIT_SEGMENTS,
+    ROAD_TRAFFIC_SEGMENTS,
     extract_clean_indicator_frame,
     get_indicator_spec,
+    has_heterogeneous_units,
     resolve_non_overlapping_geographic_grain,
 )
 from src.statistical_reliability import (
@@ -125,12 +128,20 @@ def compute_descriptive_summary(
     iqr_val = q75 - q25
     mad_val = float(np.median(np.abs(arr - med_val)))
 
-    var_val = float(np.var(arr, ddof=1)) if n_valid >= 2 else 0.0
-    std_val = float(np.std(arr, ddof=1)) if n_valid >= 2 else 0.0
-    is_const = bool(n_valid <= 1 or np.isclose(std_val, 0.0, atol=1e-12))
-    if is_const:
-        var_val = 0.0
-        std_val = 0.0
+    # AUD-027 : pour n < 2, la variance d'échantillon (ddof=1) est mathématiquement indéfinie (None),
+    # jamais 0.0 (réservé aux constantes répliquées n >= 2).
+    if n_valid >= 2:
+        var_val: float | None = float(np.var(arr, ddof=1))
+        std_val: float | None = float(np.std(arr, ddof=1))
+        is_const = bool(np.isclose(std_val, 0.0, atol=1e-12))
+        if is_const:
+            var_val = 0.0
+            std_val = 0.0
+    else:
+        var_val = None
+        std_val = None
+        is_const = False
+        base["notes"].append("Effectif n = 1 : la variance et l'écart-type d'échantillon (ddof = 1) sont indéfinis.")
 
     # Moyenne pondérée (si poids fournis, positifs et alignés)
     w_mean = None
@@ -147,9 +158,9 @@ def compute_descriptive_summary(
     vc = clean.round(6).value_counts()
     mode_val = float(vc.index[0]) if (not vc.empty and int(vc.iloc[0]) >= 2) else None
 
-    # Coefficient de variation uniquement pour échelle positive/ratio avec moyenne > 0
+    # Coefficient de variation uniquement pour échelle positive/ratio avec moyenne > 0 et std défini
     cv_pct = None
-    if not is_const and mean_val > 0 and min_val >= 0:
+    if std_val is not None and not is_const and mean_val > 0 and min_val >= 0:
         cv_pct = float((std_val / mean_val) * 100.0)
     elif min_val < 0:
         base["notes"].append("CV non calculé : la variable contient des valeurs négatives (échelle d'intervalle).")
@@ -158,9 +169,8 @@ def compute_descriptive_summary(
     kurt_val = None
     if is_const:
         base["notes"].append("Variable constante (variance nulle) : asymétrie, kurtosis et IC non informatifs.")
-    else:
-        if n_valid >= 3:
-            skew_val = float(stats.skew(arr, bias=False))
+    elif n_valid >= 3:
+        skew_val = float(stats.skew(arr, bias=False))
         if n_valid >= 4:
             kurt_val = float(stats.kurtosis(arr, fisher=True, bias=False))
 
@@ -250,12 +260,119 @@ def compute_indicator_descriptive_profile(
         year_range=year_range,
         months=months,
     )
+    # AUD-019 : contrôler les chevauchements parent/enfant y compris lorsque `zones` est explicitement fourni
     grain_meta: dict[str, Any] = {"grain_mode": "explicit_zones", "rows_dropped_overlap": 0, "perimeter_break": False, "warnings": []}
-    if not zones and not clean_df.empty:
-        # MI-001 / MI-017 : éviter de mélanger parents régionaux, métropolitains, inter-provinciaux et provinces
-        clean_df, grain_meta = resolve_non_overlapping_geographic_grain(clean_df, indicator_key)
+    overlap_detected = False
+    if not clean_df.empty:
+        resolved_df, g_meta = resolve_non_overlapping_geographic_grain(clean_df, indicator_key)
+        if not zones:
+            clean_df = resolved_df
+            grain_meta = g_meta
+        elif int(g_meta.get("rows_dropped_overlap", 0)) > 0:
+            overlap_detected = True
+            grain_meta = dict(g_meta)
+            overlap_msg = (
+                "AUD-019 : la sélection explicite de zones contient des territoires emboîtés parent/enfant "
+                "(ex. Région + Préfecture/Province). Aucune moyenne globale n'est calculée afin d'empêcher "
+                "tout double comptage ; consultez la comparaison séparée par territoire."
+            )
+            grain_meta["warnings"] = list(g_meta.get("warnings", [])) + [overlap_msg]
+            per_zone_subgroups: list[dict[str, Any]] = []
+            for z_label, z_grp in clean_df.groupby("Zone", sort=True):
+                per_zone_subgroups.append(
+                    {
+                        "label": str(z_label),
+                        "unit": spec.unit,
+                        "n": int(len(z_grp)),
+                        "n_records": int(len(z_grp)),
+                        "summary": compute_descriptive_summary(
+                            z_grp["_value"],
+                            stock_or_flow=spec.stock_or_flow,
+                            unit=spec.unit,
+                            confidence_level=confidence_level,
+                            is_time_series=z_grp["_date"].nunique() >= 12,
+                            dates=z_grp["_date"] if "_date" in z_grp.columns else None,
+                            groups=z_grp["territory_id"] if "territory_id" in z_grp.columns else None,
+                        ),
+                        "reliability": compute_reliability_profile(z_grp),
+                    }
+                )
+            blocked_ov = compute_descriptive_summary(pd.Series(dtype=float), stock_or_flow=spec.stock_or_flow, unit=spec.unit)
+            blocked_ov["n_total"] = int(len(clean_df))
+            blocked_ov["n_valid"] = int(len(clean_df))
+            blocked_ov["geographic_overlap_detected"] = True
+            blocked_ov["notes"] = [overlap_msg]
+            return {
+                "indicator_key": indicator_key,
+                "spec": spec,
+                "data": resolved_df,
+                "summary": blocked_ov,
+                "reliability": compute_reliability_profile(clean_df),
+                "grain_meta": grain_meta,
+                "overlap_detected": True,
+                "geographic_overlap_detected": True,
+                "unit_conflict": False,
+                "unit_conflict_message": "",
+                "homogeneous_subgroups": per_zone_subgroups,
+            }
+
     reliability = compute_reliability_profile(clean_df)
     is_ts = clean_df["_date"].nunique() >= 12 if not clean_df.empty else False
+
+    # AUD-003 : bloquer tout calcul commun (moyenne, médiane, IC) lorsque des unités physiques
+    # incompatibles sont mélangées (ex. voyageurs/jour vs véhicules/jour, ou flottes hétérogènes).
+    unit_conflict, unit_conflict_msg = has_heterogeneous_units(clean_df, indicator_key)
+    homogeneous_subgroups: list[dict[str, Any]] = []
+    if unit_conflict and not clean_df.empty and "Segment" in clean_df.columns:
+        if indicator_key == "daily_flow":
+            subgroup_defs = [
+                ("Transports collectifs (voyageurs/jour)", "voyageurs/jour", clean_df["Segment"].isin(PUBLIC_TRANSIT_SEGMENTS)),
+                ("Trafic routier (véhicules/jour)", "véhicules/jour", clean_df["Segment"].isin(ROAD_TRAFFIC_SEGMENTS)),
+            ]
+        else:
+            subgroup_defs = [
+                (str(seg), spec.unit, clean_df["Segment"] == seg)
+                for seg in sorted(clean_df["Segment"].dropna().unique().tolist())
+            ]
+        for grp_label, grp_unit, grp_mask in subgroup_defs:
+            sub_g = clean_df[grp_mask]
+            if not sub_g.empty:
+                homogeneous_subgroups.append(
+                    {
+                        "label": grp_label,
+                        "unit": grp_unit,
+                        "n": int(len(sub_g)),
+                        "n_records": int(len(sub_g)),
+                        "summary": compute_descriptive_summary(
+                            sub_g["_value"],
+                            stock_or_flow=spec.stock_or_flow,
+                            unit=grp_unit,
+                            confidence_level=confidence_level,
+                            is_time_series=sub_g["_date"].nunique() >= 12,
+                            dates=sub_g["_date"] if "_date" in sub_g.columns else None,
+                            groups=sub_g["territory_id"] if "territory_id" in sub_g.columns else None,
+                        ),
+                        "reliability": compute_reliability_profile(sub_g),
+                    }
+                )
+        blocked_summary = compute_descriptive_summary(pd.Series(dtype=float), stock_or_flow=spec.stock_or_flow, unit=spec.unit)
+        blocked_summary["n_total"] = int(len(clean_df))
+        blocked_summary["n_valid"] = int(len(clean_df))
+        blocked_summary["unit_conflict"] = True
+        blocked_summary["notes"] = [unit_conflict_msg]
+        return {
+            "indicator_key": indicator_key,
+            "spec": spec,
+            "data": clean_df,
+            "summary": blocked_summary,
+            "reliability": reliability,
+            "grain_meta": grain_meta,
+            "overlap_detected": overlap_detected,
+            "geographic_overlap_detected": overlap_detected,
+            "unit_conflict": True,
+            "unit_conflict_message": unit_conflict_msg,
+            "homogeneous_subgroups": homogeneous_subgroups,
+        }
 
     # MI-039 : calculer la couverture calendaire attendue (entités × mois calendaires de la plage observée)
     total_expected_grid: int | None = None
@@ -299,6 +416,11 @@ def compute_indicator_descriptive_profile(
         "summary": summary,
         "reliability": reliability,
         "grain_meta": grain_meta,
+        "overlap_detected": overlap_detected,
+        "geographic_overlap_detected": overlap_detected,
+        "unit_conflict": False,
+        "unit_conflict_message": "",
+        "homogeneous_subgroups": homogeneous_subgroups,
     }
 
 

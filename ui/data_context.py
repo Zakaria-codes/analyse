@@ -15,12 +15,20 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from src.derived_layer import DERIVED_HELPER_COLS, apply_derived_analytical_layer
+
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_FILE = BASE_DIR / "mobilite_casa_settat_final.csv"
+SOURCE_REGISTER_FILE = BASE_DIR / "SOURCE_REGISTER.csv"
 RECONSTRUCTION_DIR = BASE_DIR / "data" / "reconstruction"
 RECONSTRUCTION_METADATA_FILE = RECONSTRUCTION_DIR / "reconstruction_metadata.csv"
 RECONSTRUCTION_VALIDATION_FILE = RECONSTRUCTION_DIR / "reconstruction_validation_results.csv"
 RECONSTRUCTION_CHANGELOG_FILE = RECONSTRUCTION_DIR / "reconstruction_change_log.csv"
+DERIVED_DIR = BASE_DIR / "data" / "derived"
+DERIVED_DATASET_FILE = DERIVED_DIR / "mobilite_casa_settat_analytique.csv"
+DERIVED_CHANGELOG_FILE = DERIVED_DIR / "derived_change_log.csv"
+DERIVED_PROVENANCE_FILE = DERIVED_DIR / "derived_provenance.csv"
+DERIVED_MANIFEST_FILE = DERIVED_DIR / "derived_manifest.json"
 
 MODE_NAMES = {
     "Tramway_Casa": "Tramway de Casablanca",
@@ -129,7 +137,7 @@ INTERNAL_HELPER_COLS = {
     "Est_Benchmark_National",
     "Trimestre_Raw",
     "Methode_Effective_Cellule",
-}
+} | set(DERIVED_HELPER_COLS)
 
 REQUIRED_COLUMNS = (
     "Date",
@@ -178,25 +186,45 @@ NUMERIC_COLUMNS = [
 ]
 
 OFFICIAL_SOURCES_RECORDS = [
-    ("HCP RGPH / Archives Démographiques", "Contexte_Demographique", "1960-01 → 2024-12", 2568),
-    ("NARSA / METL / DRET / Archives Historiques", "Parc_Automobile", "1965-01 → 2023-12", 2052),
-    ("MTL / NARSA Bilans Provinciaux", "Securite_Routiere", "2016-01 → 2020-12", 384),
-    ("Casa Transports / RATP Dev Casablanca", "Tramway_Casa, Busway_Casa, TCSP_Casa_Combine", "2012-01 → 2025-12", 252),
-    ("MEE / HCP Annuaires Statistiques", "Reseau_Routier_Terrestre", "2017-01 → 2024-12", 240),
-    ("HCP Base de Données Statistiques (IPC Base 2017)", "Contexte_Economique_IPC", "2017-01 → 2026-08", 232),
-    ("M'dina Bus / Cour des Comptes", "Bus_Casa", "2006-01 → 2018-12", 132),
-    ("Wilaya / Ministère de l'Intérieur / HCP", "Taxi_Casa", "2003-01 → 2014-12", 120),
-    ("MEE/DGR Recensement Circulation Routière & ADM", "Autoroute_A3_A31", "2017-01 → 2025-12", 108),
-    ("ADM Rapports Financiers", "Autoroutes_National_ADM", "2019-01 → 2025-12", 84),
-    ("ONCF / AMMC Rapports annuels", "Train_National_ONCF", "2019-01 → 2025-12", 84),
-    ("ONCF / AMMC Rapports annuels (modèle corridor TNR)", "TNR_Casa_Settat", "2019-01 → 2025-12", 84),
-    ("Gendarmerie Royale / HCP", "Securite_Routiere", "2007-01 → 2013-12", 84),
-    ("MEE/DGR Postes Permanents de Comptage", "Trafic_Routier_Postes_Permanents", "2018-01 → 2024-12", 84),
-    ("RATC / ECI Al Baida / HCP", "Bus_Casa", "1997-01 → 2003-12", 84),
-    ("Casabus Alsa / ECI Al Baida / HCP", "Bus_Casa", "2019-01 → 2022-12", 48),
-    ("M'dina Bus / ECI Al Baida / HCP", "Bus_Casa", "2004-01 → 2009-12", 48),
-    ("ONCF / HCP Annuaire Statistique Régional 2023", "Train_Regional_ONCF", "2023-01 → 2023-12", 36),
+    ("HCP RGPH / Archives Demographiques", "Contexte_Demographique", "1960-01 -> 2024-12", 2568),
+    ("NARSA / METL / DRET / Archives Historiques", "Parc_Automobile", "1965-01 -> 2023-12", 2052),
+    ("MTL / NARSA Bilans Provinciaux", "Securite_Routiere", "2016-01 -> 2020-12", 384),
+    ("Casa Transports / RATP Dev Casablanca", "Busway_Casa; TCSP_Casa_Combine; Tramway_Casa", "2012-01 -> 2025-12", 252),
+    ("MEE / HCP Annuaires Statistiques", "Reseau_Routier_Terrestre", "2017-01 -> 2024-12", 240),
+    ("HCP Base de Donnees Statistiques (IPC Base 2017)", "Contexte_Economique_IPC", "2017-01 -> 2026-08", 232),
+    ("M'dina Bus / Cour des Comptes (dataset_2_enriched.csv)", "Bus_Casa", "2006-01 -> 2018-12", 132),
+    ("Wilaya / Ministere de l'Interieur / HCP", "Taxi_Casa", "2003-01 -> 2014-12", 120),
+    ("MEE/DGR Recensement Circulation Routiere & ADM", "Autoroute_A3_A31", "2017-01 -> 2025-12", 108),
+    ("ADM Rapports Financiers", "Autoroutes_National_ADM", "2019-01 -> 2025-12", 84),
+    ("ONCF / AMMC Rapports annuels", "Train_National_ONCF", "2019-01 -> 2025-12", 84),
+    ("ONCF / AMMC Rapports annuels (modele corridor TNR)", "TNR_Casa_Settat", "2019-01 -> 2025-12", 84),
+    ("Gendarmerie Royale / HCP", "Securite_Routiere", "2007-01 -> 2013-12", 84),
+    ("MEE/DGR Postes Permanents de Comptage", "Trafic_Routier_Postes_Permanents", "2018-01 -> 2024-12", 84),
+    ("RATC / ECI Al Baida / HCP", "Bus_Casa", "1997-01 -> 2003-12", 84),
+    ("Casabus Alsa / ECI Al Baida / HCP", "Bus_Casa", "2019-01 -> 2022-12", 48),
+    ("M'dina Bus / ECI Al Baida / HCP", "Bus_Casa", "2004-01 -> 2009-12", 48),
+    ("ONCF / HCP Annuaire Statistique Regional 2023", "Train_Regional_ONCF", "2023-01 -> 2023-12", 36),
 ]
+
+CANONICAL_OPTIONAL_COLUMNS = (
+    "Mois",
+    "Trimestre",
+    "Mode_Transport",
+    "Indice_Frequentation_Base100",
+    "Temps_Trajet_Moyen_Min",
+    "Taux_Saturation_Pct",
+    "Tarif_Moyen_MAD",
+    "Variation_Mensuelle_Pct",
+    "Variation_Annuelle_Pct",
+    "Reseau_Km_Reel",
+    "Nombre_Lignes",
+    "Nombre_Stations",
+    "Nombre_Vehicules_Flotte",
+    "Source_Reference",
+    "Methode_Estimation",
+    "Type_Observation",
+    "Evenement_Reel_Verifie",
+)
 
 
 def _file_content_fingerprint(path: Path) -> str:
@@ -213,8 +241,9 @@ def _file_content_fingerprint(path: Path) -> str:
 
 def validate_mobility_dataframe(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
     """
-    Valide le contrat de schéma, l'unicité des clés composites (Date, Segment, Zone),
-    la validité des dates/identifiants et la finitude numérique (MI-056, MI-057).
+    Valide le contrat de schéma, la canonicalisation mensuelle YYYY-MM, la cohérence calendaire
+    (Date vs Annee/Mois/Trimestre), l'unicité des clés composites (Date, Segment, Zone),
+    la validité des identifiants et les coercitions/infinités numériques (AUD-047, AUD-048, AUD-049).
     """
     missing_cols = [c for c in REQUIRED_COLUMNS if c not in data.columns]
     if missing_cols:
@@ -222,13 +251,20 @@ def validate_mobility_dataframe(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[
             f"Schéma CSV invalide : colonne(s) obligatoire(s) absente(s) : {', '.join(missing_cols)}."
         )
 
+    missing_optional = [c for c in CANONICAL_OPTIONAL_COLUMNS if c not in data.columns]
+
     report: dict[str, Any] = {
         "raw_rows": int(len(data)),
         "quarantined_invalid_date": 0,
         "quarantined_null_key": 0,
+        "non_canonical_day_dates": 0,
+        "calendar_part_mismatches": 0,
+        "coerced_invalid_numeric_cells": 0,
+        "coerced_by_column": {},
         "non_finite_numeric_cells": 0,
         "overflow_numeric_cells": 0,
         "duplicate_keys_detected": 0,
+        "missing_optional_columns": missing_optional,
         "warnings": [],
     }
 
@@ -240,14 +276,31 @@ def validate_mobility_dataframe(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[
     if "Trimestre" in data.columns:
         data["Trimestre_Raw"] = data["Trimestre"].copy()
 
-    # Dates strictement validées
+    # AUD-047 : valider strictement YYYY-MM et normaliser toutes les dates valides au 1er du mois
+    # AVANT la vérification d'unicité de clé (empêche 2025-01-31 à côté de 2025-01 de passer).
     raw_dates = data["Date"].astype(str).str.strip()
+    strict_ym_mask = raw_dates.str.match(r"^\d{4}-(0[1-9]|1[0-2])$", na=False)
     parsed_ym = pd.to_datetime(raw_dates, format="%Y-%m", errors="coerce")
     if parsed_ym.isna().any():
-        parsed_ym = parsed_ym.fillna(pd.to_datetime(raw_dates, format="mixed", errors="coerce"))
+        fallback = pd.to_datetime(raw_dates, format="mixed", errors="coerce")
+        non_canon_mask = parsed_ym.isna() & fallback.notna()
+        report["non_canonical_day_dates"] = int(non_canon_mask.sum())
+        parsed_ym = parsed_ym.fillna(fallback)
+
     invalid_date_mask = parsed_ym.isna()
     report["quarantined_invalid_date"] = int(invalid_date_mask.sum())
-    data["Date"] = parsed_ym
+    # Canonicaliser au 1er jour du mois (période mensuelle YYYY-MM-01)
+    canonical_month = pd.Series(pd.NaT, index=data.index, dtype="datetime64[ns]")
+    valid_dt_mask = parsed_ym.notna()
+    if valid_dt_mask.any():
+        canonical_month.loc[valid_dt_mask] = parsed_ym.loc[valid_dt_mask].dt.to_period("M").dt.to_timestamp()
+    data["Date"] = canonical_month
+
+    if report["non_canonical_day_dates"] > 0:
+        report["warnings"].append(
+            f"{report['non_canonical_day_dates']} date(s) hors format canonique YYYY-MM normalisée(s) au 1er du mois "
+            "pour le contrôle d'unicité mensuelle (AUD-047)."
+        )
 
     # Identifiants clés non nuls
     seg_raw = data["Segment"]
@@ -270,23 +323,76 @@ def validate_mobility_dataframe(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[
         )
         data = data.loc[~bad_rows].copy()
 
+    if data.empty:
+        report["warnings"].append("Aucune ligne valide ne subsiste après quarantaine des dates/clés.")
+        return data, report
+
     data["Segment"] = data["Segment"].astype(str).str.strip()
     data["Zone"] = data["Zone"].astype(str).str.strip()
 
-    # Unicité stricte de la clé composite (Date, Segment, Zone) (MI-056)
+    # AUD-047 : réconcilier Annee, Mois et Trimestre fournis avec Date canonique (rejeter toute contradiction)
+    expected_year = data["Date"].dt.year
+    expected_month = data["Date"].dt.month
+    expected_quarter = data["Date"].dt.quarter
+
+    cal_errors: list[str] = []
+    if "Annee" in data.columns:
+        yr_num = pd.to_numeric(data["Annee"], errors="coerce")
+        yr_mismatch = yr_num.notna() & (yr_num.round().astype("Int64") != expected_year)
+        if yr_mismatch.any():
+            n_m = int(yr_mismatch.sum())
+            report["calendar_part_mismatches"] += n_m
+            cal_errors.append(f"Annee contradictoire sur {n_m} ligne(s)")
+    if "Mois" in data.columns:
+        mo_num = pd.to_numeric(data["Mois"], errors="coerce")
+        mo_mismatch = mo_num.notna() & (mo_num.round().astype("Int64") != expected_month)
+        if mo_mismatch.any():
+            n_m = int(mo_mismatch.sum())
+            report["calendar_part_mismatches"] += n_m
+            cal_errors.append(f"Mois contradictoire sur {n_m} ligne(s)")
+    if "Trimestre" in data.columns:
+        tr_num = pd.to_numeric(data["Trimestre"], errors="coerce")
+        tr_txt = data["Trimestre"].astype(str).str.extract(r"([1-4])", expand=False)
+        tr_parsed = tr_num.fillna(pd.to_numeric(tr_txt, errors="coerce"))
+        tr_mismatch = tr_parsed.notna() & (tr_parsed.round().astype("Int64") != expected_quarter)
+        if tr_mismatch.any():
+            n_m = int(tr_mismatch.sum())
+            report["calendar_part_mismatches"] += n_m
+            cal_errors.append(f"Trimestre contradictoire sur {n_m} ligne(s)")
+
+    if cal_errors:
+        raise ValueError(
+            "Incohérence calendaire détectée entre Date et les colonnes dérivées ("
+            + " ; ".join(cal_errors)
+            + ") : chargement bloqué (AUD-047)."
+        )
+
+    # Unicité stricte de la clé composite mensuelle (Date canonique, Segment, Zone) (MI-056, AUD-047)
     dup_mask = data.duplicated(subset=["Date", "Segment", "Zone"], keep=False)
     if dup_mask.any():
         n_dups = int(dup_mask.sum())
         report["duplicate_keys_detected"] = n_dups
         raise ValueError(
-            f"Clés composites (Date, Segment, Zone) dupliquées détectées ({n_dups} lignes en doublon) : "
+            f"Clés composites mensuelles (Date, Segment, Zone) dupliquées détectées ({n_dups} lignes en doublon) : "
             "chargement bloqué pour empêcher tout double comptage silencieux."
         )
 
-    # Conversion numérique contrôlée avec détection d'infinités et débordements (MI-057)
+    # AUD-048 : conversion numérique contrôlée avec comptage des chaînes non vides coercées en NaN,
+    # détection d'infinités et débordements (> 1e15).
     for column in NUMERIC_COLUMNS:
         if column in data.columns:
-            num = pd.to_numeric(data[column], errors="coerce")
+            raw_series = data[column]
+            if not pd.api.types.is_numeric_dtype(raw_series):
+                raw_str = raw_series.astype(str).str.strip()
+                non_empty_raw = raw_series.notna() & (raw_str != "") & (~raw_str.str.lower().isin({"nan", "none", "null", "na"}))
+            else:
+                non_empty_raw = raw_series.notna()
+            num = pd.to_numeric(raw_series, errors="coerce")
+            coerced_mask = non_empty_raw & num.isna()
+            if coerced_mask.any():
+                n_coerced = int(coerced_mask.sum())
+                report["coerced_invalid_numeric_cells"] += n_coerced
+                report["coerced_by_column"][column] = n_coerced
             inf_mask = np.isinf(num.to_numpy(dtype=float, na_value=0.0))
             if inf_mask.any():
                 report["non_finite_numeric_cells"] += int(inf_mask.sum())
@@ -298,12 +404,28 @@ def validate_mobility_dataframe(data: pd.DataFrame) -> tuple[pd.DataFrame, dict[
                 num = num.mask(overflow_mask, np.nan)
             data[column] = num
 
+    if report["coerced_invalid_numeric_cells"] > 0:
+        cols_detail = ", ".join(f"{k}={v}" for k, v in report["coerced_by_column"].items())
+        report["warnings"].append(
+            f"{report['coerced_invalid_numeric_cells']} valeur(s) textuelle(s) non numérique(s) neutralisée(s) en NaN "
+            f"({cols_detail})."
+        )
+
     if report["non_finite_numeric_cells"] > 0 or report["overflow_numeric_cells"] > 0:
         report["warnings"].append(
             f"Valeurs numériques non finies ({report['non_finite_numeric_cells']}) ou hors bornes (>1e15 : "
             f"{report['overflow_numeric_cells']}) neutralisées en NaN."
         )
 
+    if missing_optional:
+        report["warnings"].append(
+            f"{len(missing_optional)} colonne(s) optionnelle(s) absente(s) du schéma canonique 48 colonnes : "
+            + ", ".join(missing_optional[:8])
+            + ("..." if len(missing_optional) > 8 else "")
+            + "."
+        )
+
+    _ = strict_ym_mask
     return data, report
 
 
@@ -365,7 +487,9 @@ def _load_mobility_dataset_cached(file_path_str: str, content_fingerprint: str) 
     data["Est_Benchmark_National"] = (
         data["Segment"].isin(NATIONAL_BENCHMARK_SEGMENTS) | data["Zone"].isin(NATIONAL_ZONES)
     )
+    data, derived_report = apply_derived_analytical_layer(data, include_growth_helpers=True)
     data.attrs["validation_report"] = validation_report
+    data.attrs["derived_layer_report"] = {k: v for k, v in derived_report.items() if k != "changes"}
     data.attrs["content_fingerprint"] = content_fingerprint
     return data
 
@@ -377,11 +501,50 @@ def load_mobility_dataset(file_path: str | None = None) -> pd.DataFrame:
     return _load_mobility_dataset_cached(str(target.resolve()), fp)
 
 
+def load_source_register(file_path: str | Path | None = None) -> pd.DataFrame:
+    """Charge `SOURCE_REGISTER.csv` avec cache lié au contenu (AUD-006, AUD-032)."""
+    target = Path(file_path) if file_path else SOURCE_REGISTER_FILE
+    if not target.exists():
+        return pd.DataFrame()
+    return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
+
+
 def get_official_sources_df() -> pd.DataFrame:
+    """Construit l'inventaire des 18 sources depuis `SOURCE_REGISTER.csv` (libellés verbatim + état de preuve, AUD-032)."""
+    reg = load_source_register()
+    if not reg.empty and "Source_ID" in reg.columns:
+        csv_rows = reg[~reg["Source_ID"].astype(str).str.startswith("SRC-GEO")].copy()
+        if not csv_rows.empty:
+            cols_map = {
+                "Source_ID": "ID",
+                "Source_Reference_Label": "Source officielle (Source_Reference)",
+                "Display_Label_FR": "Libellé d'affichage",
+                "Segments_Covered": "Segments couverts",
+                "Period_Covered": "Période",
+                "Row_Count": "Lignes",
+                "Primary_Verified_Cell_Count": "Cellules vérifiées primaires",
+                "Verification_State": "Statut de preuve",
+            }
+            avail = [c for c in cols_map if c in csv_rows.columns]
+            return csv_rows[avail].rename(columns=cols_map).reset_index(drop=True)
     return pd.DataFrame(
         OFFICIAL_SOURCES_RECORDS,
         columns=["Source officielle (Source_Reference)", "Segments couverts", "Période", "Lignes"],
     )
+
+
+def load_derived_change_log(file_path: str | Path | None = None) -> pd.DataFrame:
+    target = Path(file_path) if file_path else DERIVED_CHANGELOG_FILE
+    if not target.exists():
+        return pd.DataFrame()
+    return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
+
+
+def load_derived_provenance(file_path: str | Path | None = None) -> pd.DataFrame:
+    target = Path(file_path) if file_path else DERIVED_PROVENANCE_FILE
+    if not target.exists():
+        return pd.DataFrame()
+    return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
 
 
 @st.cache_data(show_spinner=False, max_entries=6)

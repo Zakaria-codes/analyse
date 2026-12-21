@@ -53,16 +53,14 @@ render_statistical_intelligence_section(df)
 
 ## 3. Dépendances & exécution des tests
 
-- Fichier de dépendances backend dédié : `requirements-backend.txt`
-- Installation :
+- **Application complète (14 pages incluant le SIG Page 02)** : `requirements.txt` (manifeste de référence unique — `AUD-063`)
   ```powershell
-  pip install -r requirements-backend.txt
-  ```
-- Exécution de la suite de tests automatisés :
-  ```powershell
-  python -m pytest tests/ -v
-  ```
-- Lancement de l'application complète :
-  ```powershell
+  pip install -r requirements.txt
   python -m streamlit run app.py
   ```
+- **Environnement complet de développement & tests** : `requirements-dev.txt`
+  ```powershell
+  pip install -r requirements-dev.txt
+  python -m pytest tests/ -v
+  ```
+- **Profil restreint backend statistique uniquement (hors SIG)** : `requirements-backend.txt` (ne permet pas le rendu de la page 02 SIG).

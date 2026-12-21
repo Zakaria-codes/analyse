@@ -147,15 +147,39 @@ def render_page() -> None:
                 with pc2:
                     stock_data = p_view.dropna(subset=["Parc_Automobile_Total"]).sort_values("Date")
                     if not stock_data.empty:
+                        # AUD-030 : ne jamais relier par un trait continu des décennies non observées (ex. 1970→2012→2018)
+                        reindexed_parts = []
+                        for z_name, z_grp in stock_data.groupby("Zone", sort=True):
+                            z_sub = z_grp[["Date", "Parc_Automobile_Total"]].drop_duplicates("Date").sort_values("Date").copy()
+                            if len(z_sub) >= 2:
+                                dates_z = pd.DatetimeIndex(z_sub["Date"])
+                                full_grid = pd.date_range(dates_z.min(), dates_z.max(), freq="MS")
+                                if len(full_grid) <= 1200:
+                                    z_grid = pd.DataFrame({"Date": full_grid}).merge(z_sub, on="Date", how="left")
+                                    z_grid["Zone"] = z_name
+                                    reindexed_parts.append(z_grid)
+                                else:
+                                    z_sub["Zone"] = z_name
+                                    reindexed_parts.append(z_sub)
+                            else:
+                                z_sub["Zone"] = z_name
+                                reindexed_parts.append(z_sub)
+                        plot_stock = pd.concat(reindexed_parts, ignore_index=True) if reindexed_parts else stock_data
                         fig = px.line(
-                            stock_data,
+                            plot_stock,
                             x="Date",
                             y="Parc_Automobile_Total",
                             color="Zone",
+                            markers=True,
                             labels={"Date": "Date", "Parc_Automobile_Total": "Véhicules en circulation", "Zone": "Territoire"},
-                            title="Évolution du stock de parc automobile",
+                            title="Évolution du stock de parc automobile (ruptures visibles sur périodes non observées)",
                         )
+                        fig.update_traces(connectgaps=False)
                         render_plotly(apply_plotly_theme(fig, 440))
+                        st.caption(
+                            "Note AUD-030 : les périodes dépourvues d'observation (ex. lacunes pluriannuelles 1970–2012 et 2012–2018 "
+                            "sur le stock national) sont laissées volontairement interrompues (`connectgaps=False`)."
+                        )
                     elif not imm_data.empty:
                         imm_by_zone = imm_data.groupby("Zone", as_index=False)["Immatriculations_Nouvelles"].mean().sort_values("Immatriculations_Nouvelles", ascending=False)
                         fig = px.bar(

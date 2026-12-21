@@ -6,6 +6,11 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from src.reconstruction.provenance import (
+    CONSOLIDATED_CSV_SHA256_LF,
+    verify_original_dataset_immutability,
+)
+from src.reconstruction.reconciliation import verify_physical_constraints
 from ui.chart_theme import apply_plotly_theme, render_dataframe, render_plotly, styled_table
 from ui.components import (
     callout_box,
@@ -16,6 +21,7 @@ from ui.components import (
     source_caption,
 )
 from ui.data_context import (
+    DATA_FILE,
     get_official_sources_df,
     load_reconstruction_change_log,
     load_reconstruction_metadata,
@@ -140,16 +146,17 @@ def render_page() -> None:
     render_dataframe(styled_table(quality_df))
     export_csv_button(quality_df, "controle_couverture_indicateurs.csv", "Exporter la couverture (CSV)", key="p11_exp_cov")
 
-    # Inventaire des 18 sources officielles
+    # Inventaire des 18 sources consolidées (depuis SOURCE_REGISTER.csv — AUD-006, AUD-032)
     section_header(
-        "Inventaire complet des 18 sources officielles consolidées",
-        "Segments couverts, périodes et volumes d'observations du dataset source.",
+        "Inventaire complet des 18 sources consolidées (SOURCE_REGISTER.csv)",
+        "Libellés verbatim de `Source_Reference`, état de preuve primaire et volumes d'observations.",
     )
     official_sources = get_official_sources_df()
     render_dataframe(styled_table(official_sources), height=520)
+    total_src_rows = int(official_sources["Lignes"].sum()) if "Lignes" in official_sources.columns else 0
     st.caption(
-        f"Total consolidé : {len(official_sources)} sources officielles · "
-        f"{int(official_sources['Lignes'].sum()):,} observations mensuelles.".replace(",", " ")
+        f"Total registre : {len(official_sources)} libellés verbatim · {total_src_rows:,} observations mensuelles "
+        "(18 cellules RGPH 2024 recoupées en vérification externe ; documents primaires PDF/tableaux bruts non archivés localement).".replace(",", " ")
     )
 
     with st.expander("Référentiel détaillé des sources et méthodes d'estimation (sélection active)", expanded=False):
@@ -171,25 +178,50 @@ def render_page() -> None:
         export_csv_button(sources_df, "referentiel_sources_methodes.csv", "Exporter le référentiel (CSV)", key="p11_exp_ref")
 
     # ── Sous-section dédiée : Fiabilité de la reconstruction historique & validation empirique (Phase 12) ──
-    _render_reconstruction_reliability_subsection()
+    _render_reconstruction_reliability_subsection(df_full)
 
-    source_caption("Base consolidée mobilite_casa_settat_final.csv (intacte) & métadonnées hors-ligne data/reconstruction/")
+    source_caption("Base consolidée mobilite_casa_settat_final.csv (intacte), couche dérivée data/derived/ & métadonnées data/reconstruction/")
     page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()))
 
 
-def _render_reconstruction_reliability_subsection() -> None:
-    """Affiche l'audit de reconstruction, la provenance par indicateur, la validation empirique et la réconciliation."""
+def _render_reconstruction_reliability_subsection(df_full: pd.DataFrame) -> None:
+    """Affiche l'audit de reconstruction, la provenance par indicateur, la validation empirique et les contrôles en direct (AUD-051)."""
     meta_df = load_reconstruction_metadata()
     val_df = load_reconstruction_validation_results()
     chg_df = load_reconstruction_change_log()
 
+    # AUD-051 : recalculer EN DIRECT les contraintes physiques et la concordance d'empreinte sur le dataset chargé
+    live_phys = verify_physical_constraints(df_full)
+    live_frac = int(live_phys.get("fractional_integer_violations", 0))
+    live_neg = int(live_phys.get("negative_violations", 0))
+    live_tcsp = live_phys.get("tcsp_2025_max_monthly_error")
+    live_tcsp_str = "N/A" if live_tcsp is None else f"{live_tcsp:g}"
+    live_all_ok = bool(live_phys.get("all_passed", False))
+    parc_audit = live_phys.get("parc_registration_audit", {}) or {}
+    derived_rep = df_full.attrs.get("derived_layer_report", {}) or {}
+
+    immut_check = verify_original_dataset_immutability(DATA_FILE, CONSOLIDATED_CSV_SHA256_LF) if DATA_FILE.exists() else {"immutable": False, "canonical_lf_sha256": "absent"}
+    is_prod_snapshot = bool(immut_check.get("immutable", False)) and len(df_full) == 6724 and live_all_ok
+
     section_header(
-        "Audit scientifique de la reconstruction historique & validation empirique",
+        "Audit scientifique de la reconstruction historique & contrôles en direct",
         (
             "Traçabilité au niveau cellule (indicateur × date × segment × zone), validation sur séries officielles "
-            "masquées, réconciliation annuelle/géographique et disponibilité de l'incertitude calibrée."
+            "masquées, vérifications physiques calculées en direct sur les données chargées et incertitude calibrée."
         ),
     )
+
+    if not live_all_ok:
+        callout_box(
+            "Alerte de contrôle physique en direct (AUD-051)",
+            (
+                f"Les contrôles calculés en direct sur le jeu de données chargé détectent des écarts : "
+                f"décimales interdites={live_frac}, valeurs négatives={live_neg}, écart mensuel TCSP 2025={live_tcsp_str}, "
+                f"sommes annuelles SR non entières={live_phys.get('sr_non_integer_annual_sums', 0)}. "
+                "L'instantané archivé v1.0 → v1.1 ci-dessous ne couvre pas cet état temporaire."
+            ),
+            warning=True,
+        )
 
     if meta_df.empty:
         callout_box(
@@ -201,14 +233,16 @@ def _render_reconstruction_reliability_subsection() -> None:
         return
 
     callout_box(
-        "Principe d'intégrité v1.1.0 : la consolidation scientifique n'augmente pas le taux d'authenticité",
-        "Le jeu de données unique de production consolidé (`mobilite_casa_settat_final.csv`, v1.1.0) préserve "
-        "intégralement les 462 observations officielles et calculées sur données réelles (taux d'authenticité "
-        "strictement inchangé à 6,87 %). La distinction est faite entre authenticité au niveau ligne (`Statut_Donnee`) "
-        "et provenance au niveau indicateur (`reconstruction_metadata.csv`). Seules les améliorations directement "
-        "validées ou comptablement exactes ont été intégrées ; les modifications non validées (Tramway 2013–2024, "
-        "A3–A31, ADM, ONCF National, 209 saturations) ont été explicitement rejetées.",
-        warning=False,
+        "Principe d'intégrité v1.1.0 & couche analytique dérivée v1.2.0",
+        (
+            f"Fichier source `{DATA_FILE.name}` (SHA-256 LF `{str(immut_check.get('canonical_lf_sha256', ''))[:12]}…`, "
+            f"{'conforme au manifeste de production' if is_prod_snapshot else 'état différent du manifeste de production'}). "
+            "Les 462 lignes étiquetées officielles/calculées (6,87 %) restent verrouillées octet par octet ; "
+            f"la couche analytique dérivée (`data/derived/`) corrige de façon réversible "
+            f"{int(derived_rep.get('urbanization_cells_recalculated', 0))} taux d'urbanisation interpolés "
+            "sans toucher au CSV brut."
+        ),
+        warning=not is_prod_snapshot,
     )
 
     n_meta = len(meta_df)
@@ -220,11 +254,24 @@ def _render_reconstruction_reliability_subsection() -> None:
     kpi_row(
         [
             {"label": "Cellules tracées (métadonnées)", "value": f"{n_meta:,}".replace(",", " "), "unit": "cellules", "tone": "teal"},
-            {"label": "Modifications acceptées", "value": f"{n_mod:,}".replace(",", " "), "unit": "cellules primaires", "tone": "amber"},
+            {"label": "Journal exhaustif v1.0 → v1.1", "value": f"{n_mod:,}".replace(",", " "), "unit": "cellules (primaires + dérivées)", "tone": "amber"},
             {"label": "Incertitude calibrée", "value": f"{unc_pct:.1f}", "unit": f"% ({n_unc:,})".replace(",", " "), "tone": "default"},
-            {"label": "Violations entières / TCSP", "value": "0 / 0", "unit": "vs 1 490 / 520 v1.0", "tone": "success"},
+            {
+                "label": "Contrôle direct : décimales / TCSP",
+                "value": f"{live_frac} / {live_tcsp_str}",
+                "unit": f"négatifs={live_neg} (calcul en direct)",
+                "tone": "success" if live_all_ok else "amber",
+            },
         ]
     )
+
+    if parc_audit.get("available"):
+        st.caption(
+            f"Contrôle d'additivité Parc Automobile (AUD-014, 2014–2023, données brutes immuables) : "
+            f"{parc_audit['n_months_discrepant']}/{parc_audit['n_months_checked']} mois présentent un résidu d'arrondi "
+            f"entre somme des provinces et total régional Casablanca-Settat "
+            f"(min = {parc_audit['min_monthly_diff']:+.0f}, max = {parc_audit['max_monthly_diff']:+.0f} immatriculations/mois)."
+        )
 
     # Filtres dédiés (Phase 12)
     f1, f2, f3 = st.columns(3)
@@ -262,8 +309,8 @@ def _render_reconstruction_reliability_subsection() -> None:
     tab_prov, tab_val, tab_comp = st.tabs(
         [
             "Provenance & méthodes",
-            "Validation empirique (106 tests)",
-            "Consolidation v1.0 → v1.1 (acceptées / rejetées)",
+            f"Validation empirique ({len(val_df)} tests)",
+            "Consolidation v1.0 → v1.1 (archive documentée)",
         ]
     )
 
@@ -323,20 +370,26 @@ def _render_reconstruction_reliability_subsection() -> None:
             )
 
     with tab_comp:
+        if not is_prod_snapshot:
+            st.warning(
+                "Instantané d'archive v1.0 → v1.1 : le jeu de données actuellement chargé diffère du "
+                "manifeste consolidé de production (contrôles en direct affichés ci-dessus)."
+            )
         reconcil_summary = pd.DataFrame(
             [
                 {"Contrôle scientifique": "Observations officielles verrouillées", "Archive v1.0.0": "462 (6,87 %)", "Consolidé v1.1.0": "462 (6,87 % — inchangé)", "Décision": "Préservé"},
                 {"Contrôle scientifique": "Sécurité routière — comptages décimaux", "Archive v1.0.0": "1 490 décimales / 91 sommes", "Consolidé v1.1.0": "0 décimale / 0 écart géo", "Décision": "Accepté (validation directe)"},
                 {"Contrôle scientifique": "Démographie multi-RGPH (4 zones)", "Archive v1.0.0": "PCHIP (sMAPE 11,97 %)", "Consolidé v1.1.0": "Linéaire (sMAPE 9,08 %, additif)", "Décision": "Accepté (CV 10 RGPH)"},
-                {"Contrôle scientifique": "Bus_Casa (2014–2018 & Mixte)", "Archive v1.0.0": "Saut jan. 41,66 % (4,96×)", "Consolidé v1.1.0": "Kalman/Denton : 9,46 % (1,09×)", "Décision": "Accepté (72 mois officiels)"},
+                {"Contrôle scientifique": "Bus_Casa (2014–2018 & Mixte)", "Archive v1.0.0": "Saut jan. 41,66 % (4,96×)", "Consolidé v1.1.0": "Kalman/Denton : 9,46 % (1,09×)", "Décision": "Accepté (révision documentée AUD-031)"},
                 {"Contrôle scientifique": "Postes Permanents (29 mois intérieurs)", "Archive v1.0.0": "Saut jan. 34,23 % (2,41×)", "Consolidé v1.1.0": "PCHIP : 16,49 % (CAGR −3,65 %)", "Décision": "Accepté (42 mois réels)"},
                 {"Contrôle scientifique": "Hiérarchie TCSP 2025 (Tram + Busway)", "Archive v1.0.0": "Écart max 520 voy./mois", "Consolidé v1.1.0": "Écart exact 0 voy. (110 M)", "Décision": "Accepté (comptable)"},
+                {"Contrôle scientifique": "Urbanisation Grand Casa (couche dérivée v1.2)", "Archive v1.0.0": "515 taux discordants", "Consolidé v1.1.0": "Corrigé dans data/derived/ (CSV brut intact)", "Décision": "Couche dérivée réversible (AUD-002)"},
                 {"Contrôle scientifique": "Tramway 2013–2024 & Saturation", "Archive v1.0.0": "Original Casa Transports", "Consolidé v1.1.0": "Conservé intact (0 sat. modifiée)", "Décision": "Rejeté (non transférable)"},
                 {"Contrôle scientifique": "A3–A31, ADM & ONCF National", "Archive v1.0.0": "Original MEE/ADM/ONCF", "Consolidé v1.1.0": "Conservé intact", "Décision": "Rejeté (aucun banc direct)"},
-                {"Contrôle scientifique": "PIB_Regional_MDH (% vs MDH)", "Archive v1.0.0": "31,3–32,3 % (unité ambiguë)", "Consolidé v1.1.0": "Préservé intact & documenté", "Décision": "Conservé (non fabriqué)"},
+                {"Contrôle scientifique": "PIB_Regional_MDH (% vs MDH)", "Archive v1.0.0": "31,3–32,3 % (unité ambiguë)", "Consolidé v1.1.0": "Préservé intact & dédupliqué (6 ans)", "Décision": "Conservé (non fabriqué)"},
             ]
         )
-        render_dataframe(styled_table(reconcil_summary), height=370)
+        render_dataframe(styled_table(reconcil_summary), height=390)
         if not chg_df.empty:
             chg_summary = (
                 chg_df.groupby(["Segment", "Indicator", "Method"], as_index=False)
@@ -346,7 +399,7 @@ def _render_reconstruction_reliability_subsection() -> None:
                 )
                 .sort_values("Cellules_modifiees", ascending=False)
             )
-            st.markdown("##### Synthèse des 3 799 modifications primaires acceptées (v1.1.0)")
+            st.markdown(f"##### Synthèse des {len(chg_df):,} cellules modifiées tracées (v1.0 → v1.1, primaires + dérivées)".replace(",", " "))
             render_dataframe(styled_table(chg_summary), height=300)
 
 

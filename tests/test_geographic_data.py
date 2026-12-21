@@ -4,7 +4,6 @@ Tests automatisés de validation géographique, spatiale et cartographique — S
 
 from __future__ import annotations
 
-from pathlib import Path
 
 import geopandas as gpd
 import pandas as pd
@@ -20,14 +19,13 @@ from src.geo_loader import (
     load_territory_mapping,
 )
 from src.geo_processing import (
-    GEO_INDICATORS,
     compute_accessibility_buffers,
     compute_corridor_and_network_metrics,
     compute_province_indicator_table,
     compute_spatial_analytics,
     filter_infrastructure_by_year,
 )
-from src.geo_validation import validate_all_layers, validate_csv_geo_join, validate_layer
+from src.geo_validation import validate_csv_geo_join, validate_layer
 from src.geo_visualization import VIZ_MODES, build_gis_map
 
 

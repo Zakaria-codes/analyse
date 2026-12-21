@@ -35,6 +35,15 @@ PROVINCIAL_INDICATORS = [
     "network_length",
 ]
 
+# AUD-033 : libellés explicitant l'agrégation annuelle des flux sommés par année (jamais "mensuelles" sur un total annuel)
+ANNUAL_FLOW_LABELS_FR: dict[str, str] = {
+    "new_registrations": "Nouvelles immatriculations annuelles moyennes (véh./an)",
+    "accidents": "Accidents corporels annuels moyens (acc./an)",
+    "fatalities": "Décès routiers annuels moyens (décès/an)",
+    "severe_injuries": "Blessés graves annuels moyens (blessés/an)",
+    "monthly_passengers": "Fréquentation annuelle moyenne (voy./an)",
+}
+
 
 def _standardize(X: np.ndarray) -> np.ndarray:
     mu = np.mean(X, axis=0)
@@ -133,6 +142,7 @@ def build_provincial_multivariate_table(
     base = valid_provinces.copy()
     used_cols: list[str] = []
     warnings_list: list[str] = []
+    field_vintages: dict[str, str] = {}
 
     for key in keys:
         spec = get_indicator_spec(key)
@@ -182,15 +192,38 @@ def build_provincial_multivariate_table(
 
         if spec.valid_aggregation == "last":
             agg_series = clean.sort_values("_date").groupby("territory_id")["_value"].last()
+            col_name = f"{spec.label_fr} (dernier stock)"
+            yr_span = f"{int(clean['Annee'].min())}–{int(clean['Annee'].max())} (dernier point)"
         elif spec.valid_aggregation == "sum":
-            per_year = clean.groupby(["territory_id", "Annee"], as_index=False)["_value"].sum()
-            agg_series = per_year.groupby("territory_id")["_value"].mean()
+            # AUD-033 : vérifier la complétude annuelle (12 mois distincts) avant de calculer les totaux annuels moyens
+            ym_grp = clean.groupby(["territory_id", "Annee"], as_index=False).agg(
+                val_sum=("_value", "sum"),
+                n_months=("_date", lambda s: int(s.dt.month.nunique()) if hasattr(s, "dt") else int(len(s))),
+            )
+            complete_yrs = ym_grp[ym_grp["n_months"] >= 12]
+            if not complete_yrs.empty:
+                n_dropped_inc = int(len(ym_grp) - len(complete_yrs))
+                if n_dropped_inc > 0:
+                    warnings_list.append(
+                        f"« {spec.label_fr} » : {n_dropped_inc} province-année(s) incomplète(s) (< 12 mois) écartée(s) du total annuel moyen (AUD-033)."
+                    )
+                per_year = complete_yrs
+            else:
+                per_year = ym_grp
+                warnings_list.append(
+                    f"« {spec.label_fr} » : aucune année complète de 12 mois disponible dans la fenêtre ; moyenne calculée sur années partielles."
+                )
+            agg_series = per_year.groupby("territory_id")["val_sum"].mean()
+            col_name = ANNUAL_FLOW_LABELS_FR.get(key, f"{spec.label_fr} — total annuel moyen")
+            yr_span = f"{int(per_year['Annee'].min())}–{int(per_year['Annee'].max())} (moy. annuelle)"
         else:
             agg_series = clean.groupby("territory_id")["_value"].mean()
+            col_name = spec.label_fr
+            yr_span = f"{int(clean['Annee'].min())}–{int(clean['Annee'].max())} (moy. période)"
 
-        col_name = spec.label_fr
         base[col_name] = base["territory_id"].map(agg_series)
         used_cols.append(col_name)
+        field_vintages[col_name] = yr_span
 
     if not used_cols:
         return pd.DataFrame(), warnings_list + ["Aucun indicateur ne couvre suffisamment de provinces avec les filtres actifs."]
@@ -200,9 +233,29 @@ def build_provincial_multivariate_table(
         return pd.DataFrame(), warnings_list + ["Moins de 2 indicateurs provinciaux comparables sur au moins 6 provinces."]
 
     result = base[["territory_id", "canonical_name"] + valid_feature_cols].dropna().reset_index(drop=True)
+    # AUD-028 : signaler explicitement les provinces exclues et les millésimes hétérogènes
+    included_names = set(result["canonical_name"].tolist())
+    excluded_rows = base[~base["canonical_name"].isin(included_names)]
+    excluded_names = excluded_rows["canonical_name"].tolist()
+    if excluded_names:
+        warnings_list.append(
+            f"Couverture complète : {len(result)}/{len(base)} provinces retenues — exclues faute de données complètes : "
+            + ", ".join(excluded_names)
+            + " (analyse strictement exploratoire, AUD-028)."
+        )
+    vintage_summary = " ; ".join(f"{c} [{field_vintages[c]}]" for c in valid_feature_cols if c in field_vintages)
+    if vintage_summary:
+        warnings_list.append(f"Millésimes par variable (AUD-028) : {vintage_summary}.")
     if len(result) < 4:
         warnings_list.append(f"Seulement {len(result)} provinces disposent de valeurs complètes simultanément sur tous les indicateurs sélectionnés.")
 
+    result.attrs["provincial_audit"] = {
+        "n_total_provinces": int(len(base)),
+        "n_included_provinces": int(len(result)),
+        "included_provinces": sorted(included_names),
+        "excluded_provinces": excluded_names,
+        "field_vintages": {c: field_vintages[c] for c in valid_feature_cols if c in field_vintages},
+    }
     return result, warnings_list
 
 
@@ -291,6 +344,37 @@ def run_pca_analysis(
             "l'ACP doit être interprétée de façon exploratoire."
         )
 
+    # AUD-028 : diagnostic de sensibilité Leave-One-Unit-Out sur petits échantillons territoriaux (n <= 15)
+    loo_stability: dict[str, Any] | None = None
+    if 5 <= n_obs <= 15:
+        loo_rows = []
+        labels_list = scores_df["Label"].tolist()
+        for drop_i in range(n_obs):
+            X_sub = np.delete(X, drop_i, axis=0)
+            if np.any(np.isclose(np.std(X_sub, axis=0, ddof=0), 0.0)):
+                continue
+            X_sub_sc = _standardize(X_sub)
+            _, s_sub, _ = np.linalg.svd(X_sub_sc, full_matrices=False)
+            eig_sub = (s_sub ** 2) / max(1, X_sub_sc.shape[0] - 1)
+            tv_sub = float(np.sum(eig_sub))
+            pc1_sub = float(eig_sub[0] / tv_sub * 100.0) if tv_sub > 0 else np.nan
+            loo_rows.append({"Unité omise": labels_list[drop_i], "Variance CP1 (%)": round(pc1_sub, 2)})
+        if loo_rows:
+            pc1_vals = [r["Variance CP1 (%)"] for r in loo_rows]
+            loo_min, loo_max = float(min(pc1_vals)), float(max(pc1_vals))
+            loo_range = round(loo_max - loo_min, 2)
+            loo_stability = {
+                "pc1_min_pct": loo_min,
+                "pc1_max_pct": loo_max,
+                "pc1_range_pp": loo_range,
+                "table": pd.DataFrame(loo_rows),
+            }
+            if loo_range >= 8.0:
+                warnings_list.append(
+                    f"Sensibilité Leave-One-Out élevée (AUD-028) : la variance expliquée par CP1 varie de "
+                    f"{loo_min:.2f} % à {loo_max:.2f} % (amplitude {loo_range:.2f} pts) selon l'unité omise."
+                )
+
     return {
         "success": True,
         "n_obs": int(n_obs),
@@ -298,6 +382,7 @@ def run_pca_analysis(
         "features": active_cols,
         "scree_df": scree_df,
         "loadings_df": loadings_df,
+        "loo_stability": loo_stability,
         "scores_df": scores_df,
         "var_pc1_pc2_pct": round(float(cum_var[min(1, k - 1)]), 2),
         "warnings": warnings_list,

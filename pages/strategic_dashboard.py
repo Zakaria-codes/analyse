@@ -164,40 +164,48 @@ def render_page() -> None:
 
     col_main, col_side = st.columns([1.45, 1.0], gap="medium")
     with col_main:
-        idx_df = (
-            transport_reg[transport_reg["Indice_Frequentation_Base100"] > 0]
-            .groupby(["Annee", "Mode"], as_index=False)["Indice_Frequentation_Base100"]
-            .mean()
-        )
-        if not idx_df.empty:
-            fig_trend = px.line(
-                idx_df,
-                x="Annee",
-                y="Indice_Frequentation_Base100",
-                color="Mode",
-                markers=True,
-                color_discrete_map=MODE_COLORS,
-                labels={"Annee": "Année", "Indice_Frequentation_Base100": "Indice moyen (Base 100)", "Mode": "Réseau"},
-                title="Trajectoire historique normalisée des réseaux (Indice Base 100)",
-            )
-            fig_trend.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
-            render_plotly(
-                apply_plotly_theme(
-                    fig_trend,
-                    height=390,
-                    subtitle="Hors TCSP combiné et benchmarks nationaux · unités normalisées",
-                )
+        if "Indice_Frequentation_Base100" not in transport_reg.columns:
+            st.warning(
+                "Colonne optionnelle `Indice_Frequentation_Base100` absente du fichier chargé : "
+                "trajectoire normalisée Base 100 désactivée (AUD-049)."
             )
         else:
-            st.info("Activez au moins un réseau régional pour afficher la trajectoire historique Base 100.")
+            idx_series = pd.to_numeric(transport_reg["Indice_Frequentation_Base100"], errors="coerce")
+            idx_df = (
+                transport_reg[idx_series > 0]
+                .groupby(["Annee", "Mode"], as_index=False)["Indice_Frequentation_Base100"]
+                .mean()
+            )
+            if not idx_df.empty:
+                fig_trend = px.line(
+                    idx_df,
+                    x="Annee",
+                    y="Indice_Frequentation_Base100",
+                    color="Mode",
+                    markers=True,
+                    color_discrete_map=MODE_COLORS,
+                    labels={"Annee": "Année", "Indice_Frequentation_Base100": "Indice moyen (Base 100)", "Mode": "Réseau"},
+                    title="Trajectoire historique normalisée des réseaux (Indice Base 100)",
+                )
+                fig_trend.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
+                render_plotly(
+                    apply_plotly_theme(
+                        fig_trend,
+                        height=390,
+                        subtitle="Hors TCSP combiné et benchmarks nationaux · unités normalisées",
+                    )
+                )
+            else:
+                st.info("Activez au moins un réseau régional pour afficher la trajectoire historique Base 100.")
 
     with col_side:
         comp_df = compute_transport_comparison(filtered_df, include_benchmarks=False)
         comp_df_clean = comp_df[comp_df["Mode de transport"] != "TCSP Combiné (Tramway + Busway)"] if not comp_df.empty else comp_df
         sub_sat = comp_df_clean.dropna(subset=["Saturation moyenne (%)"]) if not comp_df_clean.empty else pd.DataFrame()
         if not sub_sat.empty:
+            sub_sat_sorted = sub_sat.sort_values("Saturation moyenne (%)", ascending=True)
             fig_mod = px.bar(
-                sub_sat.sort_values("Saturation moyenne (%)", ascending=True),
+                sub_sat_sorted,
                 x="Saturation moyenne (%)",
                 y="Mode de transport",
                 orientation="h",
@@ -206,12 +214,21 @@ def render_page() -> None:
                 text_auto=".1f",
                 title="Saturation moyenne des réseaux actifs (%)",
             )
+            # AUD-056 : placer les étiquettes hors barre en bleu marine foncé (#132F3E sur fond blanc > 13:1)
+            # pour éviter le contraste insuffisant blanc sur ocre #C97A1D (3,34:1)
+            max_sat_val = float(sub_sat_sorted["Saturation moyenne (%)"].max()) if not sub_sat_sorted.empty else 100.0
+            fig_mod.update_traces(
+                textposition="outside",
+                textfont=dict(color=COLORS["navy"], size=11.5),
+                cliponaxis=False,
+            )
+            fig_mod.update_xaxes(range=[0, max(105.0, max_sat_val * 1.18)])
             fig_mod.update_layout(showlegend=False)
             render_plotly(
                 apply_plotly_theme(
                     fig_mod,
                     height=390,
-                    subtitle="Moyenne calculée hors valeurs pré-ouverture (= 0)",
+                    subtitle="Moyenne historique hors pré-ouverture · voir page 10 pour fenêtres communes (AUD-017)",
                 )
             )
         elif not comp_df_clean.empty and comp_df_clean["Voyageurs / mois moyen"].notna().any():

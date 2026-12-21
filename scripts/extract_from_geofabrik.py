@@ -9,24 +9,31 @@ sans solliciter les quotas de l'API Overpass :
   - Routes nationales & régionales structurantes (N*, R*)
   - Génération de data/geographic/territory_mapping.csv et data/geographic/sources.json
 
-Usage :
-  python scripts/extract_from_geofabrik.py
+Usage recommandé (depuis la racine du dépôt) :
+  python -m scripts.extract_from_geofabrik
+  python scripts/extract_from_geofabrik.py --dry-run
 """
 
 from __future__ import annotations
 
+import argparse
 import json
-import os
 import re
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# AUD-059 : garantir la résolution du package `scripts` même lors d'un appel direct sans PYTHONPATH
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 import geopandas as gpd
 import pandas as pd
 import requests
-from shapely.geometry import LineString, MultiLineString, Point
+from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge, unary_union
 
 try:
@@ -250,11 +257,12 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
                 "line_code": "ONCF",
                 "name": name,
                 "mode": "Ferroviaire",
-                "segment": "TNR_Casa_Settat",
+                "segment": "Reseau_Ferroviaire_ONCF_OSM",
                 "operator": "ONCF",
-                "opening_date": "1960-01-01",
-                "opening_year": 1960,
-                "network_status": "Réseau actuel (OSM)",
+                "opening_date": None,
+                "opening_year": None,
+                "opening_date_verified": False,
+                "network_status": "Instantané statique OSM (date d'ouverture non documentée)",
                 "geometry": clipped,
             }
         )
@@ -275,6 +283,7 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
         if clipped is None:
             continue
         ometa = LINE_OPENING_DATES.get(ref, {})
+        has_verified_hw = bool(ometa)
         hw_rows.append(
             {
                 "line_code": ref,
@@ -282,9 +291,10 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
                 "mode": "Autoroute",
                 "segment": "Autoroute_A3_A31" if ref in {"A3", "A31"} else "Reseau_Routier_Terrestre",
                 "operator": "Autoroutes du Maroc (ADM)",
-                "opening_date": ometa.get("opening_date", "2001-01-01"),
-                "opening_year": int(ometa.get("opening_year", 2001)),
-                "network_status": "Réseau actuel (OSM)",
+                "opening_date": ometa.get("opening_date") if has_verified_hw else None,
+                "opening_year": int(ometa["opening_year"]) if has_verified_hw else None,
+                "opening_date_verified": has_verified_hw,
+                "network_status": "Réseau actuel (OSM)" if has_verified_hw else "Instantané statique OSM (date non documentée)",
                 "geometry": clipped,
             }
         )
@@ -312,8 +322,9 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
                 "road_category": cat,
                 "mode": "Route structurante",
                 "segment": "Reseau_Routier_Terrestre",
-                "opening_year": 1960,
-                "network_status": "Réseau actuel (OSM)",
+                "opening_year": None,
+                "opening_date_verified": False,
+                "network_status": "Instantané statique OSM (date d'ouverture non documentée)",
                 "geometry": clipped,
             }
         )
@@ -372,9 +383,10 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
                     "station_name": name,
                     "station_type": "Gare ONCF" if rail == "station" else "Halte ferroviaire",
                     "mode": "Ferroviaire",
-                    "segment": "TNR_Casa_Settat",
+                    "segment": "Reseau_Ferroviaire_ONCF_OSM",
                     "operator": tags.get("operator", "ONCF"),
-                    "opening_year": 1960,
+                    "opening_year": None,
+                    "opening_date_verified": False,
                     "osm_id": osm_id,
                     "geometry": pt,
                 }
@@ -386,8 +398,9 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
                     "node_name": name or tags.get("ref") or ("Gare de péage" if is_toll else "Échangeur autoroutier"),
                     "node_type": "Gare de péage" if is_toll else "Échangeur autoroutier",
                     "mode": "Autoroute",
-                    "segment": "Autoroute_A3_A31",
-                    "opening_year": 2001,
+                    "segment": "Reseau_Autoroutier_ADM_OSM",
+                    "opening_year": None,
+                    "opening_date_verified": False,
                     "osm_id": osm_id,
                     "geometry": pt,
                 }
@@ -474,9 +487,30 @@ def extract_all_transport_layers(pbf_path: Path, region_gdf: gpd.GeoDataFrame, p
     return meta
 
 
-def main() -> None:
-    region_gdf = gpd.read_file(BOUNDARIES_DIR / "region.geojson")
-    provinces_gdf = gpd.read_file(BOUNDARIES_DIR / "provinces.geojson")
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Extraction locale OSM Geofabrik Maroc pour la région Casablanca–Settat (AUD-059)."
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Vérifie les imports, les chemins de limites locales et la configuration sans téléchargement ni écriture.",
+    )
+    args = parser.parse_args(argv)
+
+    reg_path = BOUNDARIES_DIR / "region.geojson"
+    prov_path = BOUNDARIES_DIR / "provinces.geojson"
+    if args.dry_run:
+        print(
+            f"[DRY-RUN] Imports OK · BASE_DIR={BASE_DIR} · "
+            f"region.geojson={'OK' if reg_path.exists() else 'ABSENT'} · "
+            f"provinces.geojson={'OK' if prov_path.exists() else 'ABSENT'} · "
+            f"url={GEOFABRIK_URL}"
+        )
+        return 0
+
+    region_gdf = gpd.read_file(reg_path)
+    provinces_gdf = gpd.read_file(prov_path)
 
     pbf_path = download_geofabrik_pbf()
     t_meta = extract_all_transport_layers(pbf_path, region_gdf, provinces_gdf)
@@ -548,7 +582,8 @@ def main() -> None:
         json.dump(registry, fh, ensure_ascii=False, indent=2)
 
     print(f"\n=== EXTRACTION GEOFABRIK TERMINÉE : {sources_path} ===", flush=True)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

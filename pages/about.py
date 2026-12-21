@@ -88,23 +88,32 @@ def render_page() -> None:
             cum_bytes = 0
             max_bytes = int(max_total_mb * 1024 * 1024)
             for f_obj in uploaded_files:
-                f_bytes = len(f_obj.getvalue())
+                # AUD-058 : vérifier d'abord la métadonnée de taille avant toute matérialisation en mémoire,
+                # puis ne lire les octets qu'une seule fois par fichier accepté.
+                meta_size = getattr(f_obj, "size", None)
+                if isinstance(meta_size, (int, float)) and meta_size >= 0:
+                    if cum_bytes + int(meta_size) > max_bytes:
+                        safe_name = str(f_obj.name).replace("[", "\\[").replace("]", "\\]").replace("*", "\\*").replace("_", "\\_").replace("`", "'")
+                        st.warning(f"Quota cumulé de {max_total_mb:.0f} Mo atteint : document ignoré avant lecture ({safe_name}).")
+                        continue
+                payload = f_obj.getvalue()
+                f_bytes = len(payload)
                 if cum_bytes + f_bytes > max_bytes:
                     safe_name = str(f_obj.name).replace("[", "\\[").replace("]", "\\]").replace("*", "\\*").replace("_", "\\_").replace("`", "'")
                     st.warning(f"Quota cumulé de {max_total_mb:.0f} Mo atteint : document ignoré ({safe_name}).")
                     continue
                 cum_bytes += f_bytes
-                accepted_files.append((f_obj, f_bytes))
+                accepted_files.append((f_obj.name, payload, f_bytes))
 
             if accepted_files:
                 st.success(f"{len(accepted_files)} document(s) retenu(s) ({cum_bytes / 1024:.1f} Ko au total).")
-                for idx, (file, f_bytes) in enumerate(accepted_files):
+                for idx, (fname, payload, f_bytes) in enumerate(accepted_files):
                     # Afficher le nom de fichier en texte brut échappé (jamais en Markdown non filtré)
-                    st.text(f"Document #{idx + 1} : {file.name} ({f_bytes / 1024:.1f} Ko)")
+                    st.text(f"Document #{idx + 1} : {fname} ({f_bytes / 1024:.1f} Ko)")
                     st.download_button(
                         label=f"Télécharger le document #{idx + 1}",
-                        data=file.getvalue(),
-                        file_name=file.name,
+                        data=payload,
+                        file_name=fname,
                         key=f"download_p14_{idx}_{f_bytes}",
                     )
 

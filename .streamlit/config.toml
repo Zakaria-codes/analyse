@@ -11,3 +11,5 @@ gatherUsageStats = false
 
 [server]
 headless = true
+# AUD-058 : aligner la taille maximale de téléversement serveur (15 Mo) sur le quota applicatif de session
+maxUploadSize = 15

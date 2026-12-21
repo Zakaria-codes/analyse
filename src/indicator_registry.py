@@ -81,6 +81,11 @@ BROADCAST_MACRO_COLUMNS = frozenset(
 )
 ROAD_TRAFFIC_SEGMENTS = frozenset({"Autoroute_A3_A31", "Trafic_Routier_Postes_Permanents"})
 ADDITIVE_REGIONAL_STOCK_KEYS = frozenset({"population", "vehicle_stock", "network_length"})
+# AUD-001 : segments dont les zones présentes (ex. Wilaya Grand Casablanca + Settat + Ben Slimane pour
+# Train_Regional_ONCF) constituent une partition additive disjointe et NON un parent écrasant des enfants.
+DISJOINT_ADDITIVE_SEGMENTS = frozenset({"Train_Regional_ONCF"})
+# AUD-013 : indicateurs économiques régionaux nativement annuels répétés mensuellement sur les lignes IPC
+ANNUAL_REPEATED_ECONOMIC_KEYS = frozenset({"gdp_share_pct", "unemployment_rate", "activity_rate"})
 
 RELIABILITY_MODES: dict[str, dict[str, Any]] = {
     "official_only": {
@@ -672,6 +677,13 @@ def resolve_non_overlapping_geographic_grain(
                 grains_used.add("single_zone")
             continue
 
+        # 0. AUD-001 : segments à partition territoriale additive disjointe (ex. Train_Regional_ONCF :
+        # Wilaya Grand Casablanca + Province de Settat + Province de Ben Slimane -> ne PAS éliminer Settat/Ben Slimane)
+        if _seg in DISJOINT_ADDITIVE_SEGMENTS:
+            kept_parts.append(grp)
+            grains_used.add("disjoint_territories")
+            continue
+
         # 1. Parent régional Casablanca-Settat présent -> conserver uniquement le parent régional
         reg_mask = grp["Zone"].isin(REGIONAL_PARENT_ZONES)
         if reg_mask.any():
@@ -769,6 +781,7 @@ def extract_clean_indicator_frame(
     zones: list[str] | None = None,
     year_range: tuple[int, int] | None = None,
     months: list[int] | None = None,
+    deduplicate_annual_repeated: bool = True,
 ) -> pd.DataFrame:
     """
     Extrait une vue propre et scientifiquement cohérente pour un indicateur donné :
@@ -830,27 +843,52 @@ def extract_clean_indicator_frame(
         work["geographic_level"] = "Non classé"
 
     if zones:
-        exact_mask = work["Zone"].isin(zones)
-        if exact_mask.any():
-            work = work[exact_mask]
-        elif not mapping.empty:
-            # Résolution d'alias canonique (ex: "Casablanca" -> "Préfecture de Casablanca" via territory_id)
-            requested_ids = set(
-                mapping.loc[
-                    mapping["csv_zone"].isin(zones) | mapping["canonical_name"].isin(zones) | mapping["territory_id"].isin(zones),
-                    "territory_id",
-                ]
-                .dropna()
-                .unique()
-            )
-            if requested_ids:
-                # Préférer les lignes provinciales non-sous-zones quand elles existent
-                alias_mask = work["territory_id"].isin(requested_ids)
-                work = work[alias_mask]
+        # AUD-018 : résoudre chaque zone demandée indépendamment (exact OU alias canonique / territory_id)
+        # afin qu'une sélection mixte (ex: ["Préfecture de Casablanca", "Settat"]) ne perde aucune entité.
+        requested_list = [str(z).strip() for z in zones if str(z).strip()]
+        combined_mask = pd.Series(False, index=work.index)
+        unresolved: list[str] = []
+        resolved_map: dict[str, list[str]] = {}
+        for z_req in requested_list:
+            z_exact = work["Zone"] == z_req
+            if z_exact.any():
+                combined_mask = combined_mask | z_exact
+                resolved_map[z_req] = sorted(work.loc[z_exact, "Zone"].unique().tolist())
+                continue
+            matched_ids: set[str] = set()
+            if not mapping.empty:
+                matched_ids = set(
+                    mapping.loc[
+                        (mapping["csv_zone"].astype(str).str.strip() == z_req)
+                        | (mapping["canonical_name"].astype(str).str.strip() == z_req)
+                        | (mapping["territory_id"].astype(str).str.strip() == z_req.lower()),
+                        "territory_id",
+                    ]
+                    .dropna()
+                    .unique()
+                )
+            if not matched_ids:
+                # Repli insensible à la casse / préfixe ("Settat" -> "Province de Settat")
+                z_low = z_req.lower()
+                z_tid = work["territory_id"].fillna("").astype(str).str.lower()
+                z_can = work["canonical_name"].fillna("").astype(str).str.lower()
+                alias_hit = (z_tid == z_low) | (z_can == z_low) | (z_can.str.endswith(f" {z_low}"))
             else:
-                work = work.iloc[0:0]
-        else:
-            work = work.iloc[0:0]
+                alias_hit = work["territory_id"].isin(matched_ids)
+            if alias_hit.any():
+                # Si des lignes provinciales directes coexistent avec des sous-zones pour le même territory_id,
+                # éviter de doubler la sélection lorsque la demande porte sur la province canonique.
+                if "geographic_level" in work.columns:
+                    prov_direct = alias_hit & (work["geographic_level"] == "Province/Préfecture")
+                    if prov_direct.any():
+                        alias_hit = prov_direct
+                combined_mask = combined_mask | alias_hit
+                resolved_map[z_req] = sorted(work.loc[alias_hit, "Zone"].unique().tolist())
+            else:
+                unresolved.append(z_req)
+        work = work[combined_mask]
+        work.attrs["unresolved_zones"] = unresolved
+        work.attrs["resolved_zone_map"] = resolved_map
 
     if year_range is not None and "Annee" in work.columns:
         work = work[pd.to_numeric(work["Annee"], errors="coerce").between(year_range[0], year_range[1])]
@@ -864,5 +902,29 @@ def extract_clean_indicator_frame(
 
     if spec.exclude_preopening_zeros:
         work = work[work["_value"] > 0].copy()
+
+    # AUD-013 : les covariables économiques annuelles (PIB_Regional_MDH, Taux_Chomage_Pct, Taux_Activite_Pct)
+    # sont répétées sur 12 mois × 2 villes dans Contexte_Economique_IPC. Sans déduplication, leur taille
+    # d'échantillon apparente (144, 216, 192) est artificiellement gonflée par ~24× vs les années réelles (6, 9, 8).
+    if indicator_key in ANNUAL_REPEATED_ECONOMIC_KEYS and not work.empty and "Annee" in work.columns:
+        n_raw_rows = int(len(work))
+        yr_series = pd.to_numeric(work["Annee"], errors="coerce")
+        within_yr_nunique = work.assign(_yr_tmp=yr_series).groupby("_yr_tmp")["_value"].nunique()
+        if deduplicate_annual_repeated:
+            work = work.assign(_yr_dedup=yr_series).dropna(subset=["_yr_dedup"]).sort_values(["_yr_dedup", "_date"])
+            work = work.drop_duplicates(subset=["_yr_dedup"], keep="first").copy()
+            work["Zone"] = "Région Casablanca-Settat (palier annuel)"
+            work["territory_id"] = "region_casablanca_settat"
+            work["canonical_name"] = "Région Casablanca-Settat"
+            work["geographic_level"] = "Région"
+            work["_date"] = pd.to_datetime(work["_yr_dedup"].astype(int).astype(str) + "-01-01")
+            work = work.drop(columns=["_yr_dedup"])
+        work.attrs["native_frequency"] = "YS"
+        work.attrs["is_repeated_annual_covariate"] = True
+        work.attrs["unique_region_years"] = int(yr_series.dropna().nunique())
+        work.attrs["repeated_monthly_rows"] = n_raw_rows
+        work.attrs["max_distinct_values_per_year"] = int(within_yr_nunique.max()) if not within_yr_nunique.empty else 0
+    else:
+        work.attrs["native_frequency"] = spec.temporal_granularity
 
     return work.sort_values(["_date", "Segment", "Zone"]).reset_index(drop=True)

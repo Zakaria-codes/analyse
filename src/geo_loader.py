@@ -7,6 +7,7 @@ Gère gracieusement les fichiers absents ou incomplets.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -72,7 +73,30 @@ def _path_fingerprint(path: Path) -> str:
     if not path.exists():
         return "missing"
     st_info = path.stat()
-    return f"{st_info.st_size}:{st_info.st_mtime_ns}"
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return f"{st_info.st_size}:{st_info.st_mtime_ns}:{h.hexdigest()[:16]}"
+
+
+def compute_geo_assets_fingerprint(base_dir: str | None = None) -> str:
+    """
+    AUD-046 : calcule une empreinte SHA-256 combinée de toutes les couches GeoJSON locales,
+    de `territory_mapping.csv` et de `sources.json` afin d'invalider automatiquement tout cache
+    spatial dès modification d'une seule géométrie ou table de correspondance.
+    """
+    root = Path(base_dir) if base_dir else BASE_DIR
+    h = hashlib.sha256()
+    for key in sorted(LAYER_PATHS.keys()):
+        rel = LAYER_PATHS[key].relative_to(BASE_DIR)
+        p = root / rel
+        h.update(key.encode("utf-8"))
+        h.update(_path_fingerprint(p).encode("utf-8"))
+    for extra in (root / "data" / "geographic" / "territory_mapping.csv", root / "data" / "geographic" / "sources.json"):
+        h.update(extra.name.encode("utf-8"))
+        h.update(_path_fingerprint(extra).encode("utf-8"))
+    return h.hexdigest()[:24]
 
 
 @_cache_data_decorator

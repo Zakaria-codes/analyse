@@ -14,6 +14,7 @@ Implémente sans mélanger les fréquences mensuelles et annuelles :
 
 from __future__ import annotations
 
+import logging
 import warnings
 from typing import Any
 
@@ -30,12 +31,15 @@ except ImportError:
 
 from src.indicator_registry import (
     ADDITIVE_REGIONAL_STOCK_KEYS,
+    DISJOINT_ADDITIVE_SEGMENTS,
     get_indicator_spec,
     has_heterogeneous_units,
     resolve_non_overlapping_geographic_grain,
 )
 from src.statistical_reliability import compute_reliability_profile
 from src.statistical_validation import detect_reconstructed_seasonality
+
+logger = logging.getLogger(__name__)
 
 
 def _aggregate_stock_by_period(
@@ -75,7 +79,6 @@ def _aggregate_stock_by_period(
     ambiguous_periods = 0
     for period_val, grp in per_entity.groupby(period_col, sort=True):
         n_segs = int(grp["Segment"].nunique())
-        n_zones = int(grp["Zone"].nunique())
         if len(grp) == 1:
             agg_val = float(grp["_entity_val"].iloc[0])
         elif n_segs == 1 and indicator_key in ADDITIVE_REGIONAL_STOCK_KEYS:
@@ -103,17 +106,53 @@ def _aggregate_stock_by_period(
     return pd.DataFrame(rows), warnings_list
 
 
+def compute_day_weighted_rate(
+    frame: pd.DataFrame,
+    value_col: str,
+    date_col: str = "Date",
+    additive_multi_zone: bool = False,
+    positive_only: bool = True,
+) -> float | None:
+    """
+    Calcule de manière centralisée (AUD-001, AUD-015) le débit journalier moyen pondéré
+    par le nombre exact de jours calendaires de chaque mois (28/29/30/31 j).
+    Pour les segments collectifs multi-zones disjointes (ex. Train_Regional_ONCF),
+    somme d'abord les zones par mois avant de pondérer par les jours calendaires.
+    """
+    if frame is None or frame.empty or value_col not in frame.columns or date_col not in frame.columns:
+        return None
+    sub = frame[[date_col, value_col]].copy()
+    sub["_val"] = pd.to_numeric(sub[value_col], errors="coerce")
+    sub["_dt"] = pd.to_datetime(sub[date_col], errors="coerce")
+    sub = sub.dropna(subset=["_val", "_dt"])
+    if positive_only:
+        sub = sub[sub["_val"] > 0]
+    if sub.empty:
+        return None
+    sub["_ym"] = sub["_dt"].dt.to_period("M").dt.to_timestamp()
+    agg_mode = "sum" if additive_multi_zone else "mean"
+    monthly = sub.groupby("_ym", sort=True, as_index=False)["_val"].agg(agg_mode)
+    days = monthly["_ym"].dt.days_in_month.to_numpy(dtype=float)
+    vals = monthly["_val"].to_numpy(dtype=float)
+    total_days = float(np.sum(days))
+    return float(np.sum(vals * days) / total_days) if total_days > 0 else None
+
+
 def _compute_day_weighted_annual(work: pd.DataFrame, period_col: str) -> pd.DataFrame:
     """
     Agrège un débit journalier (ex. TMJA véh./jour ou voyageurs/jour) à l'échelle annuelle
-    par moyenne pondérée par le nombre de jours calendaires de chaque mois (MI-003).
+    par moyenne pondérée par le nombre de jours calendaires de chaque mois (MI-003, AUD-001).
+    Pour les segments additifs multi-zones (ex. Train_Regional_ONCF), somme d'abord les zones
+    disjointes sur chaque mois avant la pondération par jours calendaires.
     """
     ordered = work.sort_values(["_date", "Segment", "Zone"]).copy()
     ordered["_ym"] = ordered["_date"].dt.to_period("M").dt.to_timestamp()
-    # D'abord obtenir une valeur mensuelle propre (moyenne si plusieurs zones disjointes, sinon valeur unique)
+    segs_present = set(ordered["Segment"].dropna().astype(str).unique()) if "Segment" in ordered.columns else set()
+    use_spatial_sum = bool(segs_present) and segs_present.issubset(DISJOINT_ADDITIVE_SEGMENTS)
+    monthly_fn = "sum" if use_spatial_sum else "mean"
     monthly = (
         ordered.groupby([period_col, "_ym"], sort=True, as_index=False)
-        .agg(_m_val=("_value", "mean"), _m_n=("_value", "count"))
+        .agg(_m_val=("_value", monthly_fn), _m_n=("_value", "count"))
     )
     monthly["_days"] = monthly["_ym"].dt.days_in_month.astype(float)
 
@@ -217,7 +256,12 @@ def prepare_regular_time_series(
         agg_fn = "day_weighted_mean"
         grouped = _compute_day_weighted_annual(work, "_period")
     else:
-        agg_fn = "sum" if spec.valid_aggregation == "sum" else "mean"
+        segs_present = set(work["Segment"].dropna().astype(str).unique()) if "Segment" in work.columns else set()
+        if is_daily_rate and bool(segs_present) and segs_present.issubset(DISJOINT_ADDITIVE_SEGMENTS):
+            # AUD-001 : sommer les débits journaliers des zones disjointes (ex. Train_Regional_ONCF 3 zones)
+            agg_fn = "sum"
+        else:
+            agg_fn = "sum" if spec.valid_aggregation == "sum" else "mean"
         ordered = work.sort_values(["_date", "Segment", "Zone"])
         has_event = "Evenement_Reel_Verifie" in ordered.columns
         if has_event:
@@ -290,6 +334,15 @@ def prepare_regular_time_series(
         ts_warnings.append(
             f"Attention : {seas_audit['reconstructed_pct']} % des points mensuels proviennent d'une désagrégation ou estimation "
             "(ne pas interpréter la saisonnalité reconstruite comme un comportement mensuel directement mesuré)."
+        )
+
+    if bool(grain_meta.get("perimeter_break")):
+        reg.attrs["perimeter_break"] = True
+    if "Train_Regional_ONCF" in set(work["Segment"].dropna().astype(str).unique()) and work["Zone"].nunique() > 1:
+        ts_warnings.append(
+            "Train Régional ONCF : les volumes régionaux résultent de la somme des trois zones disjointes "
+            "(Wilaya Grand Casablanca, Province de Settat, Province de Ben Slimane) prévue par KPI-01 ; "
+            "cette somme ne prouve pas la déduplication des voyageurs multi-gares sans matrice O/D ONCF."
         )
 
     return {
@@ -386,7 +439,9 @@ def compute_time_series_metrics(
         else 0,
     }
 
-    if len(valid) >= 2:
+    perimeter_break = bool(series_df.attrs.get("perimeter_break", False))
+    kpis["perimeter_break_blocked"] = perimeter_break
+    if len(valid) >= 2 and not perimeter_break:
         v0, v1 = float(valid["value"].iloc[0]), float(valid["value"].iloc[-1])
         d0, d1 = valid["date"].iloc[0], valid["date"].iloc[-1]
         years_span = (d1 - d0).days / 365.25
@@ -424,6 +479,19 @@ def compute_time_series_metrics(
         kpis["peak_value"] = float(df.loc[idx_max, "value"])
         kpis["trough_date"] = df.loc[idx_min, "date"].strftime("%Y-%m")
         kpis["trough_value"] = float(df.loc[idx_min, "value"])
+    elif len(valid) >= 2 and perimeter_break:
+        # AUD-020 : bloquer CAGR et croissance cumulée lorsqu'une rupture administrative invalide la comparaison
+        idx_max = valid["value"].idxmax()
+        idx_min = valid["value"].idxmin()
+        kpis["peak_date"] = df.loc[idx_max, "date"].strftime("%Y-%m")
+        kpis["peak_value"] = float(df.loc[idx_max, "value"])
+        kpis["trough_date"] = df.loc[idx_min, "date"].strftime("%Y-%m")
+        kpis["trough_value"] = float(df.loc[idx_min, "value"])
+        kpis["perimeter_break_note"] = (
+            "Croissance cumulée, CAGR et tendance linéaire suspendus : la série franchit une rupture "
+            "de périmètre administratif (ex. Grand Casablanca → Région Casablanca–Settat). "
+            "Filtrer sur un territoire constant pour estimer une tendance."
+        )
 
     return {"enriched_df": df, "kpis": kpis}
 
@@ -765,10 +833,13 @@ def compute_acf_pacf(series: pd.Series, max_lags: int = 24) -> dict[str, Any]:
 
     nlags = min(max_lags, max(2, n // 2 - 2))
     acf_vals = acf(clean.to_numpy(dtype=float), nlags=nlags, fft=False)
+    pacf_error: str | None = None
     try:
         pacf_vals = pacf(clean.to_numpy(dtype=float), nlags=nlags, method="ywm")
-    except Exception:
+    except (ValueError, np.linalg.LinAlgError, RuntimeError) as exc:
         pacf_vals = np.full(nlags + 1, np.nan)
+        pacf_error = f"PACF indisponible ({type(exc).__name__}: {exc})"
+        logger.warning("Échec PACF sur bloc n=%d : %s", n, exc)
 
     bound = float(1.96 / np.sqrt(n))
     tbl = pd.DataFrame(
@@ -782,12 +853,15 @@ def compute_acf_pacf(series: pd.Series, max_lags: int = 24) -> dict[str, Any]:
     msg = f"ACF/PACF calculées sur le plus long bloc contigu ({n} observations, lags 0 à {nlags})."
     if gap_info["had_gaps"]:
         msg += f" {gap_info['omitted_valid']} observation(s) hors bloc continu écartée(s) pour ne pas comprimer les lacunes."
+    if pacf_error:
+        msg += f" Avertissement : {pacf_error}."
     return {
         "success": True,
         "n": n,
         "nlags": nlags,
         "ci_bound": bound,
         "gap_info": gap_info,
+        "pacf_error": pacf_error,
         "table": tbl,
         "message": msg,
     }
@@ -800,28 +874,59 @@ def compute_stationarity_tests(series: pd.Series, alpha: float = 0.05) -> dict[s
     """
     clean, gap_info = _extract_longest_contiguous_block(series)
     n = int(len(clean))
-    if n < 12 or np.isclose(clean.std(), 0.0):
-        gap_note = (
-            f" (bloc continu maximal = {n}, {gap_info['omitted_valid']} obs. séparées par lacunes)"
-            if gap_info["had_gaps"]
-            else ""
+    is_const = n > 0 and bool(np.isclose(clean.std(), 0.0))
+    if n < 12 or is_const:
+        reason_code = "constant" if is_const else "insufficient"
+        reason_msg = (
+            f"Série constante sur le bloc continu (n = {n}) : les tests ADF/KPSS sont non définis."
+            if is_const
+            else (
+                f"Échantillon contigu insuffisant (n = {n} < 12)"
+                + (
+                    f" (bloc continu maximal = {n}, {gap_info['omitted_valid']} obs. séparées par lacunes)"
+                    if gap_info["had_gaps"]
+                    else ""
+                )
+                + " pour les tests ADF/KPSS."
+            )
         )
+        untestable_pair = {
+            "n": n,
+            "adf_stat": None,
+            "adf_p": None,
+            "adf_status": reason_code,
+            "adf_error": None,
+            "kpss_stat": None,
+            "kpss_p": None,
+            "kpss_status": reason_code,
+            "kpss_error": None,
+            "conclusion_fr": reason_msg,
+        }
         return {
             "success": False,
+            "status": reason_code,
+            "level": dict(untestable_pair),
+            "first_diff": dict(untestable_pair),
             "gap_info": gap_info,
-            "message": f"Échantillon contigu insuffisant (n = {n} < 12){gap_note} ou série constante pour les tests ADF/KPSS.",
+            "message": reason_msg,
         }
 
     def _run_pair(arr: np.ndarray) -> dict[str, Any]:
+        is_arr_const = len(arr) > 0 and bool(np.isclose(np.std(arr), 0.0))
+        init_status = "constant" if is_arr_const else "insufficient"
         out: dict[str, Any] = {
             "n": int(len(arr)),
             "adf_stat": None,
             "adf_p": None,
+            "adf_status": init_status,
+            "adf_error": None,
             "kpss_stat": None,
             "kpss_p": None,
-            "conclusion_fr": "Non testable",
+            "kpss_status": init_status,
+            "kpss_error": None,
+            "conclusion_fr": "Non testable (série constante)" if is_arr_const else "Non testable (échantillon insuffisant)",
         }
-        if len(arr) < 10 or np.isclose(np.std(arr), 0.0):
+        if len(arr) < 10 or is_arr_const:
             return out
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -829,14 +934,20 @@ def compute_stationarity_tests(series: pd.Series, alpha: float = 0.05) -> dict[s
                 adf_res = adfuller(arr, autolag="AIC")
                 out["adf_stat"] = float(adf_res[0])
                 out["adf_p"] = float(adf_res[1])
-            except Exception:
-                pass
+                out["adf_status"] = "executed"
+            except (ValueError, np.linalg.LinAlgError, RuntimeError, ZeroDivisionError) as exc:
+                out["adf_status"] = "failed"
+                out["adf_error"] = f"{type(exc).__name__}: {exc}"
+                logger.warning("Échec test ADF (n=%d) : %s", len(arr), exc)
             try:
                 kpss_res = kpss(arr, regression="c", nlags="auto")
                 out["kpss_stat"] = float(kpss_res[0])
                 out["kpss_p"] = float(kpss_res[1])
-            except Exception:
-                pass
+                out["kpss_status"] = "executed"
+            except (ValueError, np.linalg.LinAlgError, RuntimeError, ZeroDivisionError) as exc:
+                out["kpss_status"] = "failed"
+                out["kpss_error"] = f"{type(exc).__name__}: {exc}"
+                logger.warning("Échec test KPSS (n=%d) : %s", len(arr), exc)
 
         ap, kp = out["adf_p"], out["kpss_p"]
         if ap is not None and kp is not None:
@@ -848,6 +959,20 @@ def compute_stationarity_tests(series: pd.Series, alpha: float = 0.05) -> dict[s
                 out["conclusion_fr"] = "Stationnarité autour d'une tendance ou rupture structurelle (ADF et KPSS rejettent tous deux H0)."
             else:
                 out["conclusion_fr"] = "Résultat indéterminé (puissance limitée de l'échantillon)."
+        else:
+            err_parts = [
+                p
+                for p in (
+                    f"ADF={out['adf_error']}" if out["adf_error"] else None,
+                    f"KPSS={out['kpss_error']}" if out["kpss_error"] else None,
+                )
+                if p
+            ]
+            out["conclusion_fr"] = (
+                f"Diagnostic partiel ou en échec ({' ; '.join(err_parts)})"
+                if err_parts
+                else "Non testable"
+            )
         return out
 
     level_res = _run_pair(clean.to_numpy(dtype=float))

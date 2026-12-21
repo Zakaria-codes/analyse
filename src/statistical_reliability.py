@@ -146,39 +146,50 @@ def moving_block_bootstrap_ci(
     groups: pd.Series | np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
-    Calcule un intervalle de confiance par Moving Block Bootstrap (MI-079) :
-      - Sur une série univariée : rééchantillonnage par blocs temporels contigus.
-      - Sur un panel multi-territoires (dates + groups) : rééchantillonnage par blocs de DATES
-        entières (clusters transversaux complets) afin de ne jamais mélanger des territoires
-        adjacents ni franchir artificiellement des lacunes.
+    Calcule un intervalle de confiance par Moving Block Bootstrap respectant les lacunes calendaires (MI-079, AUD-026) :
+      - Sur un panel multi-territoires (dates + >1 groupe) : blocs de dates calendaires contiguës entières.
+      - Sur une série univariée datée (`dates` fourni, même 1 seul territoire) : blocs calendaires contigus
+        ne franchissant JAMAIS une lacune temporelle (ex. déc. 2017 → jan. 2020).
+      - Sans dates : repli sur blocs positionnels standard.
     """
     val_s = pd.to_numeric(pd.Series(values), errors="coerce").replace([np.inf, -np.inf], np.nan)
-    if dates is not None and groups is not None:
-        panel = pd.DataFrame(
-            {
-                "v": val_s.to_numpy(dtype=float),
-                "d": pd.to_datetime(dates, errors="coerce").to_numpy(),
-                "g": pd.Series(groups).astype(str).to_numpy(),
-            }
-        ).dropna(subset=["v", "d"])
-        n = int(len(panel))
+    if dates is not None:
+        panel_dict: dict[str, Any] = {
+            "v": val_s.to_numpy(dtype=float),
+            "d": pd.to_datetime(dates, errors="coerce").to_numpy(),
+        }
+        if groups is not None:
+            panel_dict["g"] = pd.Series(groups).astype(str).to_numpy()
+        else:
+            panel_dict["g"] = np.full(len(val_s), "__single__", dtype=object)
+        panel = pd.DataFrame(panel_dict).dropna(subset=["v", "d"])
         uniq_dates = np.sort(panel["d"].unique())
-        if len(uniq_dates) >= 6 and panel["g"].nunique() > 1:
+        n_groups = int(panel["g"].nunique())
+        if len(uniq_dates) >= 6:
             n_t = len(uniq_dates)
             date_buckets = [panel.loc[panel["d"] == dt, "v"].to_numpy(dtype=float) for dt in uniq_dates]
             b_len = block_length if block_length is not None else max(2, min(12, int(round(n_t ** (1.0 / 3.0)))))
             b_len = min(b_len, n_t)
-            # MI-079 : ne construire que des blocs calendaires contigus (sans franchir de lacunes > 1 mois)
-            valid_starts: list[int] = []
             ts_idx = pd.DatetimeIndex(uniq_dates)
             month_ord = (ts_idx.year * 12 + ts_idx.month).to_numpy(dtype=int)
-            for s in range(0, n_t - b_len + 1):
-                if np.all(np.diff(month_ord[s : s + b_len]) <= 1):
-                    valid_starts.append(s)
+            diffs_m = np.diff(month_ord)
+            # Détecter automatiquement le pas calendaire natif (mensuel = 1, annuel = 12 si majorité à 12 mois)
+            step_max = 12 if (len(diffs_m) > 0 and float(np.median(diffs_m)) == 12.0) else 1
+
+            # AUD-026 : réduire b_len si nécessaire jusqu'à trouver des blocs strictement contigus (sans franchir de lacunes)
+            valid_starts: list[int] = []
+            while b_len >= 1:
+                valid_starts = [
+                    s for s in range(0, n_t - b_len + 1)
+                    if b_len == 1 or bool(np.all(np.diff(month_ord[s : s + b_len]) <= step_max))
+                ]
+                if valid_starts:
+                    break
+                b_len -= 1
             if not valid_starts:
-                # Repli : blocs de taille 1 (dates entières) si aucune fenêtre contiguë n'est assez longue
                 b_len = 1
                 valid_starts = list(range(n_t))
+
             valid_starts_arr = np.asarray(valid_starts, dtype=int)
             n_blocks_draw = int(np.ceil(n_t / b_len))
             rng = np.random.default_rng(seed)
@@ -196,6 +207,8 @@ def moving_block_bootstrap_ci(
                 sample = np.concatenate(drawn_dates)
                 boot_stats[i] = float(statistic_fn(sample))
             alpha = 1.0 - confidence
+            mode = "date_cluster_block" if n_groups > 1 else "univariate_calendar_block"
+            had_gaps = bool(np.any(diffs_m > step_max)) if len(diffs_m) > 0 else False
             return {
                 "valid": True,
                 "estimate": float(statistic_fn(panel["v"].to_numpy(dtype=float))),
@@ -204,10 +217,16 @@ def moving_block_bootstrap_ci(
                 "block_length": int(b_len),
                 "n_boot": int(n_boot),
                 "confidence": float(confidence),
-                "resampling_mode": "date_cluster_block",
+                "resampling_mode": mode,
+                "gap_aware": True,
+                "had_calendar_gaps": had_gaps,
+                "valid_block_starts": [int(s) for s in valid_starts],
                 "note": (
-                    f"Block bootstrap par clusters de dates ({b_len} périodes, {n_t} dates × {panel['g'].nunique()} territoires, "
-                    f"{n_boot} rééchantillonnages) préservant la dépendance temporelle et transversale."
+                    f"Block bootstrap calendaire contigu ({b_len} périodes, {n_t} dates"
+                    + (f" × {n_groups} territoires" if n_groups > 1 else "")
+                    + f", {n_boot} rééchantillonnages"
+                    + (", sans franchissement de lacunes" if had_gaps else "")
+                    + ")."
                 ),
             }
 

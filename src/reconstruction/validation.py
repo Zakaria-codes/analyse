@@ -224,15 +224,19 @@ def _run_gap_benchmark_on_series(
     scenarios: list[str],
     integer_valued: bool = False,
     seed: int = 42,
-) -> tuple[list[dict[str, Any]], dict[tuple[str, str, int], np.ndarray]]:
+    include_nonseasonal_kalman: bool = False,
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str, int], np.ndarray]]:
     """
     Exécute les expériences de masquage sur une série mensuelle officielle continue.
     Retourne `(result_rows, residual_store)` où `residual_store` stocke les erreurs relatives
-    empiriques `(y_pred - y_true) / y_true` pour la calibration de l'incertitude (Phase 6).
+    empiriques `(y_pred - y_true) / y_true` indexées par `(family, indicator, method, gap_len)`
+    pour la calibration de l'incertitude (Phase 6, AUD-004).
     """
     n = len(y_true)
     mask_specs = _build_gap_masks(n, scenarios, seed=seed)
     methods = ["linear_interpolation", "pchip", "seasonal_interpolation", "kalman_state_space"]
+    if include_nonseasonal_kalman:
+        methods.append("kalman_state_space_nonseasonal")
 
     # Agréger les prédictions par (scenario_group, method, gap_len)
     bucket_true: dict[tuple[str, str, int], list[np.ndarray]] = {}
@@ -253,6 +257,8 @@ def _run_gap_benchmark_on_series(
                 y_hat = seasonal_interpolate(y_masked, months, non_negative=True)
             elif meth == "kalman_state_space":
                 y_hat, _ = kalman_state_space_smooth(y_masked, months=months, seasonal=True, non_negative=True)
+            elif meth == "kalman_state_space_nonseasonal":
+                y_hat, _ = kalman_state_space_smooth(y_masked, months=months, seasonal=False, non_negative=True)
             else:
                 continue
 
@@ -269,7 +275,7 @@ def _run_gap_benchmark_on_series(
                 bucket_rel_err.setdefault(key, []).append((yp_m[valid_pos] - yt_m[valid_pos]) / yt_m[valid_pos])
 
     rows: list[dict[str, Any]] = []
-    residuals_out: dict[tuple[str, str, int], np.ndarray] = {}
+    residuals_out: dict[tuple[str, str, str, int], np.ndarray] = {}
 
     for (sc_group, meth, gap_len), yt_list in bucket_true.items():
         yt_all = np.concatenate(yt_list)
@@ -288,7 +294,7 @@ def _run_gap_benchmark_on_series(
             }
         )
         if (sc_group, meth, gap_len) in bucket_rel_err:
-            residuals_out[(family, meth, gap_len)] = np.concatenate(bucket_rel_err[(sc_group, meth, gap_len)])
+            residuals_out[(family, column, meth, gap_len)] = np.concatenate(bucket_rel_err[(sc_group, meth, gap_len)])
 
     return rows, residuals_out
 
@@ -304,7 +310,7 @@ def _run_disaggregation_benchmark_on_series(
     constraint_type: str = "sum",
     integer_valued: bool = False,
     aux_X: np.ndarray | None = None,
-) -> tuple[list[dict[str, Any]], dict[tuple[str, str, int], np.ndarray]]:
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str, int], np.ndarray]]:
     """
     Phase 4.3 : Agrège les observations mensuelles officielles en totaux/moyennes annuels,
     masque les mois réels, désagrège par les méthodes concurrentes (avec profil saisonnier
@@ -354,7 +360,7 @@ def _run_disaggregation_benchmark_on_series(
         candidates["chow_lin_neutral"] = cl_hat
 
     rows: list[dict[str, Any]] = []
-    residuals_out: dict[tuple[str, str, int], np.ndarray] = {}
+    residuals_out: dict[tuple[str, str, str, int], np.ndarray] = {}
 
     for meth, y_hat in candidates.items():
         yh = y_hat.copy()
@@ -385,12 +391,12 @@ def _run_disaggregation_benchmark_on_series(
         )
         valid = np.isfinite(y_true) & np.isfinite(yh) & (np.abs(y_true) > 1e-6)
         if np.any(valid):
-            residuals_out[(family, meth, 12)] = (yh[valid] - y_true[valid]) / y_true[valid]
+            residuals_out[(family, column, meth, 12)] = (yh[valid] - y_true[valid]) / y_true[valid]
 
     return rows, residuals_out
 
 
-def _run_demographic_census_loo(df: pd.DataFrame) -> tuple[list[dict[str, Any]], dict[tuple[str, str, int], np.ndarray]]:
+def _run_demographic_census_loo(df: pd.DataFrame) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str, int], np.ndarray]]:
     """
     Validation croisée Leave-One-Interior-Census-Out sur les 4 territoires disposant de 4 à 6
     recensements RGPH officiels (`Grand Casablanca`, `Médiouna`, `Nouaceur`, `Mohammadia`).
@@ -441,7 +447,7 @@ def _run_demographic_census_loo(df: pd.DataFrame) -> tuple[list[dict[str, Any]],
                 rel_by_m[meth].append((hat - y_true_pt) / y_true_pt)
 
     rows: list[dict[str, Any]] = []
-    residuals_out: dict[tuple[str, str, int], np.ndarray] = {}
+    residuals_out: dict[tuple[str, str, str, int], np.ndarray] = {}
     for meth in methods:
         yt = np.asarray(trues_by_m[meth], dtype=float)
         yp = np.asarray(preds_by_m[meth], dtype=float)
@@ -458,7 +464,7 @@ def _run_demographic_census_loo(df: pd.DataFrame) -> tuple[list[dict[str, Any]],
                 **met,
             }
         )
-        residuals_out[("demographic", meth, 120)] = np.asarray(rel_by_m[meth], dtype=float)
+        residuals_out[("demographic", "Population_Totale", meth, 120)] = np.asarray(rel_by_m[meth], dtype=float)
 
     return rows, residuals_out
 
@@ -472,9 +478,9 @@ def run_all_validation_experiments(
     Retourne `results_df` (DataFrame complet) et `empirical_residuals` (pour la Phase 6).
     """
     all_rows: list[dict[str, Any]] = []
-    all_residuals: dict[tuple[str, str, int], np.ndarray] = {}
+    all_residuals: dict[tuple[str, str, str, int], np.ndarray] = {}
 
-    def _merge_res(res_dict: dict[tuple[str, str, int], np.ndarray]) -> None:
+    def _merge_res(res_dict: dict[tuple[str, str, str, int], np.ndarray]) -> None:
         for k, v in res_dict.items():
             if k in all_residuals:
                 all_residuals[k] = np.concatenate([all_residuals[k], v])
@@ -585,6 +591,7 @@ def run_all_validation_experiments(
                 scenarios=["isolated_random", "block_3", "block_6"],
                 integer_valued=True,
                 seed=seed + 2,
+                include_nonseasonal_kalman=True,
             )
             all_rows.extend(r_gap)
             _merge_res(res_gap)

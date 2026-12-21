@@ -50,7 +50,7 @@ def page_header(
         f"""
         <div class="mi-page-header">
             <div class="mi-breadcrumb">{html.escape(category)} <span class="sep">/</span> {html.escape(title)}</div>
-            <div class="mi-page-title">{html.escape(title)}</div>
+            <h1 class="mi-page-title">{html.escape(title)}</h1>
             <p class="mi-page-objective">{html.escape(objective)}</p>
             {chips_block}
         </div>
@@ -59,12 +59,12 @@ def page_header(
 
 
 def section_header(title: str, subtitle: str = "") -> None:
-    """Affiche un titre de sous-section hiérarchisé sans surcharge visuelle."""
+    """Affiche un titre de sous-section hiérarchisé sémantiquement (<h2>, AUD-055)."""
     sub_html = f'<p class="mi-section-sub">{html.escape(subtitle)}</p>' if subtitle else ""
     st.html(
         f"""
         <div class="mi-section-header">
-            <div class="mi-section-title">{html.escape(title)}</div>
+            <h2 class="mi-section-title">{html.escape(title)}</h2>
             {sub_html}
         </div>
         """

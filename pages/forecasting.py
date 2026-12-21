@@ -14,7 +14,7 @@ from src.forecasting.data_preparation import (
     audit_forecastable_series,
     prepare_forecast_series,
 )
-from src.forecasting.models import HAS_NATIVE_XGBOOST, HAS_PROPHET, MODEL_LABELS_FR
+from src.forecasting.models import MODEL_LABELS_FR
 from src.forecasting.uncertainty import compute_forecast_reliability_sensitivity
 from src.forecasting.visualization import (
     plot_annual_2030_bars,
@@ -250,35 +250,51 @@ def render_page() -> None:
         end_fc_dt = pd.Timestamp(fut_df["date"].iloc[-1]).strftime("%Y-%m")
         delta_pct = ((end_fc_val - last_hist_val) / abs(last_hist_val) * 100.0) if abs(last_hist_val) > 1e-9 else None
 
+        qual = pipe.get("qualification", {})
+        ratio_naive_te = qual.get("ratio_mae_vs_naive_test")
+        ratio_unit = (
+            "< 1 = bat persistance Test"
+            if (ratio_naive_te is not None and ratio_naive_te < 1.0)
+            else ("≥ 1 = ne bat pas Naïf Test" if ratio_naive_te is not None else "dénominateur nul / N/A")
+        )
+        n_te_val = int(split_meta["n_test"])
+
+        if qual and not qual.get("is_operationally_qualified", False):
+            callout_box(
+                qual.get("operational_status", "Scénario exploratoire (non qualifié)"),
+                "Critères non satisfaits (AUD-038) : " + " · ".join(qual.get("unmet_criteria", [])) + ".",
+                warning=True,
+            )
+
         kpi_row(
             [
                 {
                     "label": "Modèle retenu (Validation)",
                     "value": best_art["model_label"],
-                    "period": f"{len(model_options)} modèles comparés",
-                    "reliability": f"n = {prepared.n_observed} obs.",
+                    "period": f"{len(model_options)} modèles · orig. {prepared.observed_through}",
+                    "reliability": f"n = {prepared.n_observed} obs. (1re proj. {prepared.first_forecast_period})",
                     "tone": "teal",
                 },
                 {
-                    "label": "Test MASE (intact)",
-                    "value": format_number(t_met["mase"], 3),
-                    "unit": "< 1 = bat Naïf",
-                    "period": f"Test : {split_meta['test_start']} → {split_meta['test_end']}",
-                    "tone": "success" if (t_met["mase"] is not None and t_met["mase"] < 1.0) else "amber",
+                    "label": "Ratio MAE vs Naïf (Test)",
+                    "value": format_number(ratio_naive_te, 3) if ratio_naive_te is not None else "N/A",
+                    "unit": ratio_unit,
+                    "period": f"MASE (éch. Train) : {format_number(t_met['mase'], 3)} · Test n={n_te_val}",
+                    "tone": "success" if (ratio_naive_te is not None and ratio_naive_te < 1.0) else "amber",
                 },
                 {
                     "label": "Test sMAPE",
                     "value": format_number(t_met["smape"], 1),
                     "unit": "%",
-                    "period": f"MAE : {format_number(t_met['mae'], 1)}",
+                    "period": f"MAE : {format_number(t_met['mae'], 1)} ({split_meta['test_start']} → {split_meta['test_end']})",
                     "tone": "default",
                 },
                 {
-                    "label": "Couverture IC 95 % (Test)",
+                    "label": f"Couv. IC 95 % (n={n_te_val})",
                     "value": format_number(t_met["picp_95"], 1),
-                    "unit": "%",
-                    "period": f"IC 80 % : {format_number(t_met['picp_80'], 1)} %",
-                    "tone": "teal",
+                    "unit": "% (heuristique)",
+                    "period": f"IC 80 % : {format_number(t_met['picp_80'], 1)} % (n={n_te_val})",
+                    "tone": "teal" if (t_met["picp_95"] is not None and t_met["picp_95"] >= 80.0) else "amber",
                 },
                 {
                     "label": f"Fin d'horizon ({end_fc_dt})",
@@ -304,17 +320,18 @@ def render_page() -> None:
             title=f"Trajectoire historique et prévision ({horizon} {'mois' if freq == 'MS' else 'an(s)'}) — {target_spec['label_fr']}",
             unit=prepared.unit,
             model_label=best_art["model_label"],
-            subtitle=f"Dernière observation : {last_hist_dt} | Part officielle : {prepared.reliability.get('official_pct', 0.0):.1f} % | Bandes IC 80 % et 95 %",
+            subtitle=f"Dernière observation : {last_hist_dt} | Part officielle : {prepared.reliability.get('official_pct', 0.0):.1f} % | Bandes heuristiques IC 80 % et 95 %",
             val_df=best_art.get("val_df"),
         )
         render_plotly(fig_main, key=f"fc_plot_main_{target_id}_{freq}_{rel_mode}_{horizon}")
 
         section_header(
-            "Audit d'éligibilité des séries prévisibles (catalogue complet)",
-            "Séries évaluées selon la continuité temporelle, le volume d'observations et la part officielle directe.",
+            "Audit d'éligibilité des séries prévisibles (catalogue complet — à la demande)",
+            "Calcul différé sur demande afin d'accélérer le chargement initial de la page (AUD-052).",
         )
-        audit_tbl = _cached_audit_catalog(df_full, reliability_mode=rel_mode)
-        render_dataframe(styled_table(audit_tbl))
+        if st.checkbox("Charger l'audit complet d'éligibilité des 13 séries du catalogue", value=False, key="fc_load_catalog_audit"):
+            audit_tbl = _cached_audit_catalog(df_full, reliability_mode=rel_mode)
+            render_dataframe(styled_table(audit_tbl))
 
     # =========================================================================
     # ONGLET 2 : PRÉVISION INTERACTIVE (MENSUELLE & PROJECTION 2030)
@@ -425,17 +442,12 @@ def render_page() -> None:
             {"Modèle": MODEL_TIERS[k]["label_fr"], "Raison d'exclusion scientifique": reason}
             for k, reason in prepared.excluded_models.items()
         ]
-        if not HAS_PROPHET:
-            excl_rows.append(
-                {"Modèle": "Prophet (optionnel)", "Raison d'exclusion scientifique": "Bibliothèque optionnelle non installée dans cet environnement."}
-            )
         if excl_rows:
             with st.expander("Modèles non exécutés sur cette série (garde-fous scientifiques)", expanded=False):
                 render_dataframe(pd.DataFrame(excl_rows))
         st.caption(
-            f"Moteurs actifs : statistiques exactes (NumPy/SciPy) · XGBoost : "
-            f"{'natif' if HAS_NATIVE_XGBOOST else 'GBDT régularisé L2 (NumPy/SciPy exact)'} · "
-            f"Prophet : {'disponible' if HAS_PROPHET else 'optionnel non installé'}."
+            "Moteurs actifs (AUD-063) : statistiques exactes (NumPy/SciPy) · GBDT L2 déterministe (NumPy/SciPy par défaut ; "
+            "XGBoost natif opt-in via `MI_USE_NATIVE_XGBOOST=1`) · Prophet non routé dans ce pipeline."
         )
 
     # =========================================================================
@@ -489,23 +501,24 @@ def render_page() -> None:
     with tab_unc:
         section_header(
             "Sensibilité aux données reconstruites & calibration des intervalles de prévision",
-            "Compare la trajectoire prévue selon les 3 niveaux de fiabilité des données sources.",
+            "Compare la trajectoire prévue selon les 3 niveaux de fiabilité des données sources (calcul à la demande, AUD-052).",
         )
         best_art = pipe["models"][best_key]
-        hp_items = tuple(sorted((k, str(v) if isinstance(v, (list, dict)) else v) for k, v in best_art["hyperparams"].items()))
-        sens_df, sens_summary = _cached_sensitivity(
-            df_full,
-            indicator_key=target_spec["indicator_key"],
-            segment=target_spec["segment"],
-            zone=target_spec["zone"],
-            model_key=best_key,
-            horizon=int(horizon),
-            frequency=freq,
-            hyperparams_items=hp_items,
-        )
-        callout_box("Diagnostic de sensibilité aux données reconstruites", sens_summary, warning=True)
-        render_dataframe(styled_table(sens_df))
-        export_csv_button(sens_df, f"sensibilite_prevision_{target_id}.csv", "Exporter la sensibilité (CSV)", key="fc_export_sens")
+        if st.checkbox("Exécuter l'analyse de sensibilité aux 3 modes de fiabilité", value=False, key="fc_load_sensitivity"):
+            hp_items = tuple(sorted((k, str(v) if isinstance(v, (list, dict)) else v) for k, v in best_art["hyperparams"].items()))
+            sens_df, sens_summary = _cached_sensitivity(
+                df_full,
+                indicator_key=target_spec["indicator_key"],
+                segment=target_spec["segment"],
+                zone=target_spec["zone"],
+                model_key=best_key,
+                horizon=int(horizon),
+                frequency=freq,
+                hyperparams_items=hp_items,
+            )
+            callout_box("Diagnostic de sensibilité aux données reconstruites", sens_summary, warning=True)
+            render_dataframe(styled_table(sens_df))
+            export_csv_button(sens_df, f"sensibilite_prevision_{target_id}.csv", "Exporter la sensibilité (CSV)", key="fc_export_sens")
 
         vintage_audit = pipe.get("vintage_audit", {})
         if vintage_audit:
@@ -514,13 +527,14 @@ def render_page() -> None:
                 f"Régime d'évaluation : {vintage_audit.get('evaluation_regime', '—')} · "
                 f"Coupures backtesting alignées sur fin d'année civile (décembre) : "
                 f"{vintage_audit.get('alignment_label_fr', 'Non précisé')}. "
-                "Les intervalles 80 % / 95 % sont des bandes heuristiques pré-test (σ₁ · h^γ) : "
-                "pour un horizon supérieur à la fenêtre de test validée, ils servent uniquement de repère indicatif.",
+                "Les intervalles 80 % / 95 % sont des bandes heuristiques (σ₁ · h^γ) et ne propagent pas l'erreur "
+                "de reconstruction latente : pour un horizon supérieur à la fenêtre de test validée, ils servent uniquement de repère indicatif.",
                 warning=bool(vintage_audit.get("reconstructed_pct", 0.0) >= 50.0 or int(horizon) > int(split_meta["n_test"])),
             )
 
-        # Contrôle empirique de couverture d'intervalle sur Test
+        # Contrôle empirique de couverture d'intervalle sur Test (avec effectif n — AUD-039, AUD-040)
         t_met = best_art["test_metrics"]
+        n_te_unc = int(split_meta["n_test"])
         kpi_row(
             [
                 {
@@ -531,24 +545,24 @@ def render_page() -> None:
                     "tone": "success" if prepared.reliability.get("official_pct", 0.0) >= 70.0 else "amber",
                 },
                 {
-                    "label": "Couverture empirique IC 80 %",
+                    "label": f"Couv. empirique IC 80 % (n={n_te_unc})",
                     "value": format_number(t_met["picp_80"], 1),
-                    "unit": "%",
-                    "period": "Cible théorique : 80 %",
+                    "unit": "% (heuristique)",
+                    "period": "Cible nominale : 80 % (bandes pré-test)",
                     "tone": "teal",
                 },
                 {
-                    "label": "Couverture empirique IC 95 %",
+                    "label": f"Couv. empirique IC 95 % (n={n_te_unc})",
                     "value": format_number(t_met["picp_95"], 1),
-                    "unit": "%",
-                    "period": "Cible théorique : 95 %",
+                    "unit": "% (heuristique)",
+                    "period": "Cible nominale : 95 % (bandes pré-test)",
                     "tone": "teal",
                 },
                 {
-                    "label": "Échelle résiduelle σ₁",
-                    "value": format_number(best_art["sigma_fut"], 2),
+                    "label": "Échelle σ₁ (pré-test / prod.)",
+                    "value": f"{format_number(best_art.get('sigma_pretest', best_art['sigma_fut']), 1)} / {format_number(best_art['sigma_fut'], 1)}",
                     "unit": prepared.unit,
-                    "period": "Calibrée hors échantillon",
+                    "period": "Pré-test (figé) / Ré-ajustement 100 % historique (AUD-040)",
                     "tone": "default",
                 },
             ]

@@ -125,13 +125,15 @@ def run_rolling_origin_backtest(
     hyperparams: dict[str, Any] | None = None,
     allow_non_negative: bool = True,
     align_to_year_end: bool = False,
+    nest_tuning: bool = False,
 ) -> dict[str, Any]:
     """
     Exécute un backtesting à origine glissante (expanding window / TimeSeriesSplit)
     afin de mesurer la stabilité hors échantillon multi-origines et calibrer les résidus.
-    Lorsque `align_to_year_end=True` (séries mensuelles désagrégées sur bilans annuels),
-    aligne les coupures sur des fins d'année civile (décembre) pour prévenir la fuite
-    intra-annuelle liée au total annuel officiel.
+    - Lorsque `align_to_year_end=True`, aligne les coupures sur des fins d'année civile (décembre).
+    - AUD-035 : lorsque `nest_tuning=True` et `hyperparams is None`, chaque pli calibre ses
+      hyperparamètres STRICTEMENT sur son propre préfixe passé `y[:orig]` (zéro fuite des plis
+      ultérieurs ou de la fenêtre Validation globale vers un pli antérieur).
     """
     n = len(y)
     season = 12 if frequency == "MS" else 1
@@ -177,14 +179,42 @@ def run_rolling_origin_backtest(
         d_te = dates.iloc[orig : orig + h_eff]
         y_te = y[orig : orig + h_eff]
 
+        # AUD-035 : découper les exogènes strictement jusqu'à la fin du préfixe du pli
+        exog_fold = (
+            exog_df[exog_df["date"] <= pd.Timestamp(d_tr.iloc[-1])].reset_index(drop=True)
+            if (exog_df is not None and not exog_df.empty and "date" in exog_df.columns)
+            else exog_df
+        )
+
+        # AUD-035 : si `nest_tuning=True` et aucun hyperparamètre pré-enregistré n'est imposé,
+        # optimiser les hyperparamètres UNIQUEMENT sur un sous-split interne du préfixe `y_tr`
+        fold_hp = hyperparams
+        if fold_hp is None and nest_tuning:
+            min_inner = 16 if frequency == "MS" else 7
+            if len(y_tr) >= min_inner:
+                inner_val_len = max(2, min(4 if frequency == "MS" else 2, len(y_tr) // 5))
+                inner_cut = len(y_tr) - inner_val_len
+                fold_hp, _, _ = tune_model_on_validation(
+                    model_key,
+                    d_tr.iloc[:inner_cut],
+                    y_tr[:inner_cut],
+                    d_tr.iloc[inner_cut:],
+                    y_tr[inner_cut:],
+                    exog_fold,
+                    frequency=frequency,
+                    allow_non_negative=allow_non_negative,
+                )
+            else:
+                fold_hp = {}
+
         res = fit_and_forecast(
             model_key,
             d_tr,
             y_tr,
             horizon=len(y_te),
             frequency=frequency,
-            exog_df=exog_df,
-            hyperparams=hyperparams,
+            exog_df=exog_fold,
+            hyperparams=fold_hp,
             allow_non_negative=allow_non_negative,
         )
         met = compute_forecast_metrics(y_te, res.point_forecast, y_tr, season=season)
@@ -461,7 +491,8 @@ def run_full_forecasting_pipeline(
         )
         val_residuals = y_val - val_pred
 
-        # 2. Backtesting rolling-origin strictement sur Train + Validation (pour calibration post-val / test)
+        # 2. Backtesting rolling-origin strictement imbriqué sur Train + Validation (AUD-035 :
+        #    chaque pli optimise ses hyperparamètres sur son propre préfixe, sans hériter de `best_hp` choisi sur Validation ultérieure)
         bt = run_rolling_origin_backtest(
             m_key,
             d_tv,
@@ -470,13 +501,14 @@ def run_full_forecasting_pipeline(
             frequency=prepared.frequency,
             n_splits=4,
             horizon=min(6, max(2, len(y_val))),
-            hyperparams=best_hp,
+            hyperparams=None,
             allow_non_negative=allow_non_negative,
             align_to_year_end=align_year_end,
+            nest_tuning=True,
         )
 
-        # MI-043 : Couverture pré-test sur la fenêtre Validation calibrée STRICTEMENT sur Train uniquement
-        # (zéro chevauchement avec y_val dans les résidus utilisés pour estimer sigma_val_check)
+        # MI-043 & AUD-035 : Couverture pré-test sur la fenêtre Validation calibrée STRICTEMENT sur Train uniquement
+        # (backtest imbriqué sur Train seul, zéro fuite de y_val ni dans les résidus ni dans les hyperparamètres)
         tr_fit = fit_and_forecast(
             m_key,
             d_tr,
@@ -495,16 +527,17 @@ def run_full_forecasting_pipeline(
             frequency=prepared.frequency,
             n_splits=3,
             horizon=min(4, max(1, len(y_val))),
-            hyperparams=best_hp,
+            hyperparams=None,
             allow_non_negative=allow_non_negative,
             align_to_year_end=align_year_end,
+            nest_tuning=True,
         )
         sigma_val_check = estimate_residual_scale(tr_fit.residuals_in_sample, bt_train_only["residuals"])
         val_pis_check = compute_prediction_intervals(val_pred, sigma_val_check, model_key=m_key, allow_non_negative=allow_non_negative)
         val_picp_80 = compute_interval_coverage(y_val, val_pis_check["lower_80"], val_pis_check["upper_80"])
 
         # 3. Évaluation finale sur le jeu Test intact (entraîné sur Train + Validation)
-        #    Calibration d'incertitude STRICTEMENT pré-test (backtest + validation multi-pas + en échantillon)
+        #    Calibration d'incertitude STRICTEMENT pré-test (figée face à toute perturbation de y_te — AUD-040)
         te_res = fit_and_forecast(
             m_key,
             d_tv,
@@ -515,8 +548,8 @@ def run_full_forecasting_pipeline(
             hyperparams=best_hp,
             allow_non_negative=allow_non_negative,
         )
-        sigma_te = estimate_residual_scale(te_res.residuals_in_sample, bt["residuals"], validation_residuals=val_residuals)
-        te_pis = compute_prediction_intervals(te_res.point_forecast, sigma_te, model_key=m_key, allow_non_negative=allow_non_negative)
+        sigma_pretest = estimate_residual_scale(te_res.residuals_in_sample, bt["residuals"], validation_residuals=val_residuals)
+        te_pis = compute_prediction_intervals(te_res.point_forecast, sigma_pretest, model_key=m_key, allow_non_negative=allow_non_negative)
         te_met = compute_forecast_metrics(
             y_te,
             te_res.point_forecast,
@@ -529,8 +562,8 @@ def run_full_forecasting_pipeline(
         )
         te_width_80 = compute_interval_width_pct(te_res.point_forecast, te_pis["lower_80"], te_pis["upper_80"])
 
-        # 4. Ré-entraînement complet sur 100 % de l'historique pour la prévision future
-        # Calibration d'incertitude STRICTEMENT pré-test (sans jamais consulter y_te)
+        # 4. Ré-entraînement complet de production sur 100 % de l'historique (incluant la fenêtre de test)
+        #    AUD-040 : distinguer explicitement `sigma_pretest` (figée pré-test) de `sigma_fut` (ré-ajustement production 100 % historique)
         full_res = fit_and_forecast(
             m_key,
             dates,
@@ -588,7 +621,9 @@ def run_full_forecasting_pipeline(
             "val_df": val_df,
             "test_df": test_df,
             "future_df": future_df,
+            "sigma_pretest": sigma_pretest,
             "sigma_fut": sigma_fut,
+            "sigma_fut_basis": f"Ré-ajustement production sur 100 % de l'historique jusqu'à {pd.Timestamp(dates.iloc[-1]).strftime('%Y-%m')} + résidus backtest/validation",
             "exog_assumptions": full_res.exog_assumptions,
             "backend": full_res.backend,
         }
@@ -617,8 +652,8 @@ def run_full_forecasting_pipeline(
 
     comparison_df = pd.DataFrame(comp_rows)
 
-    # MI-050 : calculer le ratio direct MAE sur les mêmes dates de Test vs persistance Naïve
-    # afin de ne jamais confondre MASE < 1 (dénominateur Train) avec une victoire hors échantillon
+    # MI-050 & AUD-037 / AUD-038 : calculer les ratios directs MAE sur les MÊMES dates de Test
+    # vs persistance Naïve ET vs Naïf saisonnier (sans jamais confondre MASE < 1 avec une victoire test)
     naive_te_mae = None
     if "naive" in model_artifacts and model_artifacts["naive"]["test_metrics"].get("mae") is not None:
         naive_te_mae = float(model_artifacts["naive"]["test_metrics"]["mae"])
@@ -627,6 +662,15 @@ def run_full_forecasting_pipeline(
         nv_m = compute_forecast_metrics(y_te, nv_fit.point_forecast, y_tv, season=season)
         naive_te_mae = nv_m.get("mae")
 
+    snaive_te_mae = None
+    if prepared.frequency == "MS":
+        if "seasonal_naive" in model_artifacts and model_artifacts["seasonal_naive"]["test_metrics"].get("mae") is not None:
+            snaive_te_mae = float(model_artifacts["seasonal_naive"]["test_metrics"]["mae"])
+        elif len(y_tv) >= 12:
+            sn_fit = fit_and_forecast("seasonal_naive", d_tv, y_tv, horizon=len(y_te), frequency=prepared.frequency, allow_non_negative=allow_non_negative)
+            sn_m = compute_forecast_metrics(y_te, sn_fit.point_forecast, y_tv, season=season)
+            snaive_te_mae = sn_m.get("mae")
+
     if naive_te_mae is not None and naive_te_mae > 1e-12 and not comparison_df.empty:
         comparison_df["Ratio MAE vs Naïf (Test)"] = (
             pd.to_numeric(comparison_df["Test MAE"], errors="coerce") / naive_te_mae
@@ -634,10 +678,22 @@ def run_full_forecasting_pipeline(
     else:
         comparison_df["Ratio MAE vs Naïf (Test)"] = np.nan
 
+    if snaive_te_mae is not None and snaive_te_mae > 1e-12 and not comparison_df.empty:
+        comparison_df["Ratio MAE vs Naïf Sais. (Test)"] = (
+            pd.to_numeric(comparison_df["Test MAE"], errors="coerce") / snaive_te_mae
+        ).round(3)
+    else:
+        comparison_df["Ratio MAE vs Naïf Sais. (Test)"] = np.nan
+
     best_key, rationale_fr = select_best_model(comparison_df, reconstructed_pct=reconstructed_pct)
     best_art = model_artifacts[best_key]
 
-    # MI-044 : générer un texte vintage_audit strictement fidèle aux dates et au statut réels (sans fausse mention d'alignement)
+    # AUD-034 : détecter si validation et test partagent la même enveloppe annuelle sur série reconstruite
+    val_years = set(pd.to_datetime(d_val).dt.year.tolist())
+    test_years = set(pd.to_datetime(d_te).dt.year.tolist())
+    shared_envelope = bool(reconstructed_pct >= 50.0 and prepared.frequency == "MS" and bool(val_years & test_years))
+
+    # MI-044 & AUD-034 : générer un texte vintage_audit strictement fidèle aux dates et au statut réels
     bt_aligned = bool(best_art["backtest"].get("year_end_aligned", False))
     bt_fallback = bool(best_art["backtest"].get("fallback_short_history", False))
     if reconstructed_pct < 5.0:
@@ -645,24 +701,84 @@ def run_full_forecasting_pipeline(
         alignment_label = "Non requis (relevés mensuels directs)"
     elif bt_aligned and not bt_fallback:
         eval_regime = (
-            "Évaluation rétrospective contrainte (données mensuelles reconstruites/désagrégées ; "
-            "coupures backtesting alignées sur fins d'année civile pour limiter la fuite intra-annuelle)"
+            "Scénario rétrospectif conditionnel (historique majoritairement reconstruit/désagrégé ; "
+            "coupures backtesting alignées sur fins d'année civile pour limiter la fuite intra-annuelle — "
+            "non assimilable à une validation temps réel sans millésimes as-of)"
         )
         alignment_label = "Oui (coupures backtesting alignées sur décembre)"
     else:
         eval_regime = (
-            "Évaluation rétrospective sur historique court ou reconstruit/estimé "
+            "Scénario rétrospectif conditionnel sur historique court ou reconstruit/estimé "
             "(coupures de backtesting non alignées sur fin d'année en raison de la longueur disponible ; "
             "résultats indicatifs uniquement, non assimilables à une validation temps réel)"
         )
         alignment_label = "Non (repli historique court / série non alignée fin d'année)"
+    if shared_envelope:
+        eval_regime += (
+            f" · Attention (AUD-034) : Validation et Test partagent l'année civile {sorted(val_years & test_years)} "
+            "sous une même enveloppe annuelle reconstruite."
+        )
 
     vintage_audit = {
         "reconstructed_pct": reconstructed_pct,
         "year_end_aligned_backtest": bt_aligned,
         "fallback_short_history": bt_fallback,
+        "is_retrospective_scenario": bool(reconstructed_pct >= 50.0),
+        "validation_test_same_annual_envelope": shared_envelope,
         "alignment_label_fr": alignment_label,
         "evaluation_regime": eval_regime,
+    }
+
+    # AUD-038 & AUD-039 : grille explicite de qualification opérationnelle (ne jamais présenter un scénario faible comme qualifié)
+    best_cmp_row = comparison_df[comparison_df["model_key"] == best_key]
+    best_ratio_naive = (
+        float(best_cmp_row["Ratio MAE vs Naïf (Test)"].iloc[0])
+        if (not best_cmp_row.empty and pd.notna(best_cmp_row["Ratio MAE vs Naïf (Test)"].iloc[0]))
+        else None
+    )
+    best_ratio_snaive = (
+        float(best_cmp_row["Ratio MAE vs Naïf Sais. (Test)"].iloc[0])
+        if (not best_cmp_row.empty and pd.notna(best_cmp_row["Ratio MAE vs Naïf Sais. (Test)"].iloc[0]))
+        else None
+    )
+    best_picp95 = best_art["test_metrics"].get("picp_95")
+    min_test_req = 6 if prepared.frequency == "MS" else 3
+    unmet_criteria: list[str] = []
+    if len(y_te) < min_test_req:
+        unmet_criteria.append(f"fenêtre de test trop courte (n = {len(y_te)} < {min_test_req})")
+    if reconstructed_pct >= 50.0:
+        unmet_criteria.append(f"historique majoritairement reconstruit ({reconstructed_pct:.1f} %)")
+    if prepared.is_stale_origin:
+        unmet_criteria.append(f"origine décalée de {prepared.reporting_lag_months} mois ({prepared.observed_through})")
+    if best_ratio_naive is None or best_ratio_naive >= 1.0:
+        unmet_criteria.append(
+            f"ne bat pas la persistance naïve sur Test (ratio = {best_ratio_naive:.3f})"
+            if best_ratio_naive is not None
+            else "ratio MAE vs Naïf non calculable"
+        )
+    if prepared.frequency == "MS" and best_ratio_snaive is not None and best_ratio_snaive >= 1.0:
+        unmet_criteria.append(f"ne bat pas le Naïf saisonnier sur Test (ratio = {best_ratio_snaive:.3f})")
+    if best_picp95 is None or best_picp95 < 75.0:
+        unmet_criteria.append(
+            f"couverture empirique IC 95 % insuffisante ({best_picp95:.1f} % sur n = {len(y_te)})"
+            if best_picp95 is not None
+            else "couverture IC 95 % indisponible"
+        )
+    if horizon > len(y_te):
+        unmet_criteria.append(f"horizon demandé ({horizon}) supérieur à la fenêtre de test évaluée ({len(y_te)})")
+
+    is_operationally_qualified = len(unmet_criteria) == 0
+    qualification = {
+        "is_operationally_qualified": is_operationally_qualified,
+        "operational_status": (
+            "Modèle qualifié sur fenêtre de test (avec réserves d'horizon et chocs exogènes)"
+            if is_operationally_qualified
+            else "Scénario exploratoire (non qualifié pour décision opérationnelle autonome)"
+        ),
+        "ratio_mae_vs_naive_test": best_ratio_naive,
+        "ratio_mae_vs_seasonal_naive_test": best_ratio_snaive,
+        "test_sample_size": int(len(y_te)),
+        "unmet_criteria": unmet_criteria,
     }
 
     # Projection annuelle 2030 si justifiée
@@ -698,4 +814,5 @@ def run_full_forecasting_pipeline(
         "models": model_artifacts,
         "projection_2030_df": proj_2030_df,
         "vintage_audit": vintage_audit,
+        "qualification": qualification,
     }

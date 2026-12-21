@@ -55,9 +55,13 @@ jobs:
           print("Dataset integrity verified: 6724 rows x 48 columns, SHA-256 matched, single production CSV.")
           EOF
 
-      - name: Run automated test suite with coverage
+      - name: Run static lint check (Ruff critical rules)
         run: |
-          python -m pytest tests/ -v --cov=src --cov=ui --cov-report=term-missing
+          python -m ruff check src/ ui/ pages/ scripts/ tests/ --select E9,F63,F7,F82,F841
+
+      - name: Run automated test suite with coverage (incl. audit contracts & AppTest 14 pages)
+        run: |
+          python -m pytest tests/ -v --cov=src --cov=ui --cov=pages --cov-report=term-missing --cov-fail-under=50
 
       - name: Application import & numerical invariants smoke test
         run: |

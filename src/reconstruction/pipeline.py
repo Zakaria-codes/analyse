@@ -254,7 +254,7 @@ def build_candidate_dataset(
     """
     cand = original_df.copy(deep=True)
     res_df: pd.DataFrame = validation_out["results_df"]
-    empirical_residuals: dict[tuple[str, str, int], np.ndarray] = validation_out["empirical_residuals"]
+    empirical_residuals: dict[tuple[Any, ...], np.ndarray] = validation_out["empirical_residuals"]
     decisions = select_best_methods_from_validation(res_df)
     unc_models = calibrate_uncertainty_models(empirical_residuals, level=0.80, min_residuals=8, seed=seed)
 
@@ -274,6 +274,7 @@ def build_candidate_dataset(
         val_status: str,
         gap_len: int,
         val_family: str | None = None,
+        val_indicator_key: str | None = None,
         val_method_key: str | None = None,
         val_gap_key: int | None = None,
     ) -> None:
@@ -289,6 +290,7 @@ def build_candidate_dataset(
                 "validation_status": val_status,
                 "gap_length": gap_len,
                 "val_family": val_family,
+                "val_indicator_key": val_indicator_key,
                 "val_method_key": val_method_key,
                 "val_gap_key": val_gap_key,
             }
@@ -325,20 +327,26 @@ def build_candidate_dataset(
                     reconcil_logs.append(
                         {"Segment": "Securite_Routiere", "Zone": zone, "Indicateur": col, "Annee": yr, "Cible": tgt, "Apres": aft, "Ecart": round(aft - tgt, 6)}
                     )
-                val_st = "Empiriquement validée (directe)" if col in ("Nombre_Accidents", "Nombre_Deces") else "Validation transférée (même domaine)"
+                has_direct_bench = col in ("Nombre_Accidents", "Nombre_Deces")
+                val_st = (
+                    "Empiriquement validée (directe)"
+                    if has_direct_bench
+                    else "Non évaluée directement (aucun banc d'expériences pour cet indicateur)"
+                )
                 _tag_block(
                     cand.loc[m].index,
                     col,
                     "Denton-Cholette neutre + arrondi entier Hamilton",
-                    "Suppression des valeurs décimales impossibles (-24,4 % sMAPE vs pro-rata 2007) et conservation exacte des totaux annuels NARSA/MTL.",
+                    "Suppression des valeurs décimales impossibles et conservation exacte des totaux annuels NARSA/MTL.",
                     "Bilans annuels provinciaux MTL / NARSA",
                     f"{min(yr_list)}–{max(yr_list)}",
-                    RELIABILITY_CATEGORIES["validated_constrained"] if col in ("Nombre_Accidents", "Nombre_Deces") else RELIABILITY_CATEGORIES["weakly_validated_constrained"],
+                    RELIABILITY_CATEGORIES["validated_constrained"] if has_direct_bench else RELIABILITY_CATEGORIES["weakly_validated_constrained"],
                     val_st,
                     gap_len=12,
-                    val_family="road_safety",
-                    val_method_key="denton_cholette_neutral",
-                    val_gap_key=12,
+                    val_family="road_safety" if has_direct_bench else None,
+                    val_indicator_key=col if has_direct_bench else None,
+                    val_method_key="denton_cholette_neutral" if has_direct_bench else None,
+                    val_gap_key=12 if has_direct_bench else None,
                 )
 
     # Réconciliation géographique régionale Casablanca-Settat = somme des provinces disjointes (2016, 2017, 2020)
@@ -363,15 +371,16 @@ def build_candidate_dataset(
             _tag_block(
                 interp_indices,
                 col,
-                "Lisseur d'espace d'états Kalman RTS + arrondi entier",
-                "Remplacement de l'interpolation décimale 2008–2011 par lisseur Kalman RTS validé (-3,8 % sMAPE) avec entiers exacts.",
+                "Lisseur d'espace d'états Kalman RTS non saisonnier + arrondi entier",
+                "Remplacement de l'interpolation décimale 2008–2011 par lisseur Kalman RTS non saisonnier (seasonal=False) avec entiers exacts ; score banc 6 mois non saisonnier reporté comme proxy extrapolé uniquement.",
                 "Ancres mensuelles officielles Gendarmerie Royale (2007, 2012–2013)",
                 "2008–2011",
                 RELIABILITY_CATEGORIES["unconstrained_model"],
-                "Validation extrapolée (lacune 48 mois > banc 6 mois)",
+                "Validation extrapolée non saisonnière (proxy lacune 6 mois → 48 mois)",
                 gap_len=48,
                 val_family="road_safety",
-                val_method_key="kalman_state_space",
+                val_indicator_key=col,
+                val_method_key="kalman_state_space_nonseasonal",
                 val_gap_key=6,
             )
 
@@ -415,6 +424,7 @@ def build_candidate_dataset(
             "Empiriquement validée (directe)",
             gap_len=6,
             val_family="road_traffic",
+            val_indicator_key="Usagers_ou_Vehicules_Jour_Estime",
             val_method_key="pchip",
             val_gap_key=6,
         )
@@ -462,6 +472,7 @@ def build_candidate_dataset(
                     "Empiriquement validée (directe)",
                     gap_len=12,
                     val_family="passenger_demand",
+                    val_indicator_key="Voyageurs_Mois",
                     val_method_key="denton_cholette_proportional",
                     val_gap_key=12,
                 )
@@ -485,20 +496,31 @@ def build_candidate_dataset(
             for pos_i, row_i in enumerate(gw_idx):
                 if is_gap[pos_i]:
                     kalman_std_store[(int(row_i), "Voyageurs_Mois")] = float(k_std[pos_i])
-            _tag_block(
-                gw_idx[is_gap],
-                "Voyageurs_Mois",
-                "Lisseur d'espace d'états Kalman RTS saisonnier",
-                "Validé directement sur Bus_Casa officiel 2010–2013 (-37,0 % sMAPE vs linéaire, -41,2 % vs PCHIP).",
-                "Ancres officielles M'dina Bus 2010–2013 et bilan 2019",
-                "2014–2018",
-                RELIABILITY_CATEGORIES["unconstrained_model"],
-                "Validation extrapolée (lacune 60 mois > banc 12 mois)",
-                gap_len=60,
-                val_family="passenger_demand",
-                val_method_key="kalman_state_space",
-                val_gap_key=12,
-            )
+            # AUD-031 : consigner explicitement par année la révision de modèle v1.0 (note PCHIP archivée) -> v1.1 (Kalman RTS saisonnier)
+            for row_i in gw_idx[is_gap]:
+                yr_i = int(cand.at[row_i, "Annee"])
+                yr_mask_v11 = gw_idx[is_gap & (gap_win["Annee"].to_numpy(dtype=int) == yr_i)]
+                tot_v11 = int(round(float(cand.loc[yr_mask_v11, "Voyageurs_Mois"].sum())))
+                tot_v10 = int(round(float(original_df.loc[yr_mask_v11, "Voyageurs_Mois"].sum())))
+                _tag_block(
+                    pd.Index([row_i]),
+                    "Voyageurs_Mois",
+                    "Lisseur d'espace d'états Kalman RTS saisonnier (v1.1.0 ; remplace PCHIP v1.0.0)",
+                    (
+                        f"Révision modèle v1.1.0 : Kalman RTS saisonnier ancré sur 2010–2013 et 2019 "
+                        f"(total annuel estimé {yr_i} = {tot_v11:,} vs {tot_v10:,} en v1.0.0 PCHIP ; "
+                        f"les notes textuelles brutes Indicateur_Macro_Officiel/Methode_Estimation reflètent l'archive v1.0.0)."
+                    ).replace(",", " "),
+                    "Ancres officielles M'dina Bus 2010–2013 et bilan 2019 (hors totaux PCHIP v1.0.0 archivés)",
+                    "2014–2018",
+                    RELIABILITY_CATEGORIES["unconstrained_model"],
+                    "Validation extrapolée (proxy banc 12 mois → lacune 60 mois)",
+                    gap_len=60,
+                    val_family="passenger_demand",
+                    val_indicator_key="Voyageurs_Mois",
+                    val_method_key="kalman_state_space",
+                    val_gap_key=12,
+                )
 
         _recompute_derived_transport_columns(original_df, cand, "Bus_Casa", "Grand Casablanca", "Voyageurs_Mois")
 
@@ -523,9 +545,10 @@ def build_candidate_dataset(
                 "Bilan combiné TCSP Casablanca 2025 (110 M voyages)",
                 "2025",
                 RELIABILITY_CATEGORIES["weakly_validated_constrained"],
-                "Réconciliation comptable exacte",
+                "Réconciliation comptable exacte (incertitude transférée de Bus_Casa)",
                 gap_len=12,
                 val_family="passenger_demand",
+                val_indicator_key="Voyageurs_Mois",
                 val_method_key="denton_cholette_proportional",
                 val_gap_key=12,
             )
@@ -563,20 +586,36 @@ def build_candidate_dataset(
             updated[mod_mask] = lin_pop[mod_mask]
             cand.loc[z_idx, "Population_Totale"] = updated
 
-            _tag_block(
-                z_idx[mod_mask],
-                "Population_Totale",
-                "Interpolation linéaire intercensitaire RGPH",
-                "Validée par CV Leave-One-Interior-Census-Out sur 10 recensements RGPH (sMAPE 9,08 % vs 11,97 % pour PCHIP, -24,2 %) et préserve l'additivité géographique.",
-                "Recensements officiels HCP RGPH (1960–2024)",
-                f"{cand.loc[z_idx[first_k], 'Date']} → {cand.loc[z_idx[last_k], 'Date']}",
-                RELIABILITY_CATEGORIES["validated_constrained"],
-                "Empiriquement validée (directe)",
-                gap_len=120,
-                val_family="demographic",
-                val_method_key="linear_interpolation",
-                val_gap_key=120,
-            )
+            # AUD-012 : calculer la longueur réelle de chaque lacune intercensitaire en mois intérieurs (ex. 131, 143, 119)
+            z_yrs = cand.loc[z_idx, "Annee"].to_numpy(dtype=int)
+            z_mos = cand.loc[z_idx, "Mois"].to_numpy(dtype=int)
+            z_serial = z_yrs * 12 + z_mos
+            anchor_positions = np.where(is_off)[0]
+            for pos_i in np.where(mod_mask)[0]:
+                prev_ancs = anchor_positions[anchor_positions < pos_i]
+                next_ancs = anchor_positions[anchor_positions > pos_i]
+                prev_pos = int(prev_ancs[-1])
+                next_pos = int(next_ancs[0])
+                actual_gap_months = int(z_serial[next_pos] - z_serial[prev_pos] - 1)
+                _tag_block(
+                    pd.Index([z_idx[pos_i]]),
+                    "Population_Totale",
+                    "Interpolation linéaire intercensitaire RGPH",
+                    (
+                        f"Validée par CV Leave-One-Interior-Census-Out sur 10 recensements RGPH "
+                        f"(sMAPE 9,08 % vs 11,97 % pour PCHIP, -24,2 %) ; lacune intercensitaire réelle = {actual_gap_months} mois "
+                        f"entre {cand.loc[z_idx[prev_pos], 'Date']} et {cand.loc[z_idx[next_pos], 'Date']}."
+                    ),
+                    "Recensements officiels HCP RGPH (1960–2024)",
+                    f"{cand.loc[z_idx[prev_pos], 'Date']} → {cand.loc[z_idx[next_pos], 'Date']}",
+                    RELIABILITY_CATEGORIES["validated_constrained"],
+                    f"Empiriquement validée (LOO RGPH 10 ancres ; lacune réelle {actual_gap_months} mois)",
+                    gap_len=actual_gap_months,
+                    val_family="demographic",
+                    val_indicator_key="Population_Totale",
+                    val_method_key="linear_interpolation",
+                    val_gap_key=120,
+                )
             # Recalculer Variation_Mensuelle_Pct et Variation_Annuelle_Pct sur les lignes interpolées modifiées
             _recompute_derived_transport_columns(original_df, cand, "Contexte_Demographique", zone, "Population_Totale")
 
@@ -591,15 +630,19 @@ def build_candidate_dataset(
     # 7. GÉNÉRATION DU JOURNAL DES CHANGEMENTS (`reconstruction_change_log.csv`)
     #    ET DES MÉTADONNÉES DE PROVENANCE/INCERTITUDE (`reconstruction_metadata.csv`)
     # =========================================================================
-    # Indexer les métriques de validation par (family, method, gap_length)
-    val_lookup: dict[tuple[str, str, int], dict[str, Any]] = {}
+    # Indexer les métriques de validation par clé unique (family, indicator, method, gap_length) (AUD-004)
+    val_lookup: dict[tuple[str, str, str, int], dict[str, Any]] = {}
     for _, vr in res_df.iterrows():
-        key = (str(vr["family"]), str(vr["method"]), int(vr["gap_length"]))
+        key = (str(vr["family"]), str(vr["indicator"]), str(vr["method"]), int(vr["gap_length"]))
+        if key in val_lookup:
+            raise RuntimeError(f"Clé de validation dupliquée détectée (AUD-004) : {key}")
         val_lookup[key] = {
             "n": int(vr["n_eval"]),
             "mae": vr["mae"],
             "rmse": vr["rmse"],
             "smape": vr["smape_pct"],
+            "experiment_type": str(vr.get("experiment_type", "")),
+            "scenario": str(vr.get("scenario", "")),
         }
 
     change_rows: list[dict[str, Any]] = []
@@ -630,15 +673,43 @@ def build_candidate_dataset(
             tag = applied_info.get((int(idx), col))
 
             if orig_st in OFFICIAL_STATUSES:
-                method_used = "Observation directe officielle (verrouillée)"
+                cell_st = prov.get("cell_status", orig_st)
                 bench_ref = str(row_orig["Source_Reference"])
                 bench_per = str(row_orig["Date"])
                 rel_cat = prov["reliability_category"]
-                val_st = "Observation officielle (non reconstruite)"
                 gap_l = 0
-                reason = "Préservée à l'identique (immutabilité officielle)"
                 v_n = v_mae = v_rmse = v_smape = np.nan
-                u_info = {"lower": np.nan, "upper": np.nan, "level": np.nan, "method": "Non applicable (donnée officielle)"}
+                # AUD-007 : distinguer observation directe, calculée sur données réelles, et cellule estimée dans ligne officielle verrouillée
+                if cell_st == "Estimee_Dans_Ligne_Officielle":
+                    method_used = "Valeur estimée signalée dans KPI_Estimes (ligne officielle verrouillée)"
+                    val_st = "Estimée dans ligne officielle — non directe (exclue du mode officiel strict)"
+                    reason = "Ligne verrouillée à l'identique (immutabilité), mais cellule signalée dans KPI_Estimes"
+                    u_info = {
+                        "lower": np.nan,
+                        "upper": np.nan,
+                        "level": np.nan,
+                        "method": "Indisponible (estimée dans ligne officielle verrouillée)",
+                    }
+                elif cell_st in ("Calculee_Donnees_Reelles", "Calculee_Sur_Donnees_Reelles"):
+                    method_used = "Indicateur calculé sur comptages/observations réels (ligne verrouillée)"
+                    val_st = "Calculée sur données réelles (verrouillée, non reconstruite)"
+                    reason = "Préservée à l'identique (dérivée de comptages réels, non mesure directe brute)"
+                    u_info = {
+                        "lower": np.nan,
+                        "upper": np.nan,
+                        "level": np.nan,
+                        "method": "Non applicable (calculée sur données réelles)",
+                    }
+                else:
+                    method_used = "Observation directe officielle (verrouillée)"
+                    val_st = "Observation officielle directe (non reconstruite)"
+                    reason = "Préservée à l'identique (immutabilité officielle)"
+                    u_info = {
+                        "lower": np.nan,
+                        "upper": np.nan,
+                        "level": np.nan,
+                        "method": "Non applicable (donnée officielle)",
+                    }
             elif tag is not None:
                 method_used = tag["method"]
                 bench_ref = tag["benchmark_ref"]
@@ -648,15 +719,30 @@ def build_candidate_dataset(
                 gap_l = int(tag["gap_length"])
                 reason = tag["reason"] if changed else f"Vérifié par {tag['method']} (valeur déjà conforme)"
 
-                # Associer métriques de validation & incertitude calibrée
-                vk = (tag["val_family"], tag["val_method_key"], tag["val_gap_key"])
-                v_hit = val_lookup.get(vk)
+                # Associer métriques de validation & incertitude calibrée par clé 4-tuple (family, indicator, method, gap_len) (AUD-004)
+                if (
+                    tag.get("val_family") is not None
+                    and tag.get("val_indicator_key") is not None
+                    and tag.get("val_method_key") is not None
+                    and tag.get("val_gap_key") is not None
+                ):
+                    vk = (
+                        str(tag["val_family"]),
+                        str(tag["val_indicator_key"]),
+                        str(tag["val_method_key"]),
+                        int(tag["val_gap_key"]),
+                    )
+                    v_hit = val_lookup.get(vk)
+                    u_mod: CalibratedUncertaintyModel | None = unc_models.get(vk)
+                else:
+                    v_hit = None
+                    u_mod = None
+
                 v_n = v_hit["n"] if v_hit else np.nan
                 v_mae = v_hit["mae"] if v_hit else np.nan
                 v_rmse = v_hit["rmse"] if v_hit else np.nan
                 v_smape = v_hit["smape"] if v_hit else np.nan
 
-                u_mod: CalibratedUncertaintyModel | None = unc_models.get(vk)
                 k_std = kalman_std_store.get((int(idx), col))
                 u_info = apply_calibrated_interval(
                     c_num,
@@ -727,6 +813,60 @@ def build_candidate_dataset(
                         "Reason": reason,
                     }
                 )
+
+    # AUD-008 : journaliser exhaustivement TOUTES les cellules modifiées hors RECONSTRUCTION_SPECS
+    # (Indice_Frequentation_Base100, Variation_Mensuelle_Pct, Variation_Annuelle_Pct, etc.)
+    logged_keys = {
+        (str(r["Date"]), str(r["Segment"]), str(r["Zone"]), str(r["Indicator"]))
+        for r in change_rows
+    }
+    derived_reason_map = {
+        "Indice_Frequentation_Base100": "Recalcul dérivé de l'indice base 100 cohérent avec le flux primaire reconstruit (AUD-008)",
+        "Variation_Mensuelle_Pct": "Recalcul dérivé de la variation mensuelle (MoM) suite à la reconstruction du flux primaire (AUD-008)",
+        "Variation_Annuelle_Pct": "Recalcul dérivé de la variation annuelle (YoY) suite à la reconstruction du flux primaire (AUD-008)",
+    }
+    for col in cand.columns:
+        if col in ("Date", "Segment", "Zone", "Annee", "Mois", "Trimestre"):
+            continue
+        s_orig = original_df[col]
+        s_cand = cand[col]
+        if pd.api.types.is_numeric_dtype(s_orig) or pd.api.types.is_numeric_dtype(s_cand):
+            o_arr = pd.to_numeric(s_orig, errors="coerce").to_numpy(dtype=float)
+            c_arr = pd.to_numeric(s_cand, errors="coerce").to_numpy(dtype=float)
+            diff_mask = (
+                (np.isfinite(o_arr) & np.isfinite(c_arr) & (np.abs(c_arr - o_arr) > 1e-6))
+                | (np.isfinite(o_arr) != np.isfinite(c_arr))
+            )
+            diff_positions = np.where(diff_mask)[0]
+            for pos in diff_positions:
+                idx = cand.index[pos]
+                row_orig = original_df.loc[idx]
+                k4 = (str(row_orig["Date"]), str(row_orig["Segment"]), str(row_orig["Zone"]), str(col))
+                if k4 in logged_keys:
+                    continue
+                o_num = float(o_arr[pos]) if np.isfinite(o_arr[pos]) else np.nan
+                c_num = float(c_arr[pos]) if np.isfinite(c_arr[pos]) else np.nan
+                delta = c_num - o_num if (np.isfinite(c_num) and np.isfinite(o_num)) else np.nan
+                rel_pct = (100.0 * delta / abs(o_num)) if (np.isfinite(delta) and abs(o_num) > 1e-9) else np.nan
+                change_rows.append(
+                    {
+                        "Date": row_orig["Date"],
+                        "Segment": row_orig["Segment"],
+                        "Zone": row_orig["Zone"],
+                        "Indicator": col,
+                        "Original_Status": str(row_orig["Statut_Donnee"]),
+                        "Original_Value": round(o_num, 4) if np.isfinite(o_num) else np.nan,
+                        "Candidate_Value": round(c_num, 4) if np.isfinite(c_num) else np.nan,
+                        "Delta": round(delta, 4) if np.isfinite(delta) else np.nan,
+                        "Delta_Pct": round(rel_pct, 3) if np.isfinite(rel_pct) else np.nan,
+                        "Method": "Recalcul dérivé automatique (colonne dépendante)",
+                        "Reason": derived_reason_map.get(
+                            col,
+                            "Modification dérivée enregistrée par audit exhaustif v1.0→v1.1 (AUD-008)",
+                        ),
+                    }
+                )
+                logged_keys.add(k4)
 
     metadata_df = pd.DataFrame(meta_rows, columns=METADATA_COLUMNS)
     change_log_df = pd.DataFrame(change_rows)
@@ -872,9 +1012,15 @@ def run_reconstruction_pipeline(
         outputs["sensitivity"] = sens
         outputs["sensitivity_report"] = str(sens_path)
 
-    # Re-vérifier l'immutabilité absolue du CSV original en fin de pipeline
-    immut_after = verify_original_dataset_immutability(original_csv)
+    # Re-vérifier l'immutabilité absolue du CSV d'entrée accepté en fin de pipeline (AUD-010)
+    immut_after = verify_original_dataset_immutability(
+        original_csv,
+        expected_sha256=immut["expected_sha256"],
+    )
     if not immut_after["immutable"]:
-        raise RuntimeError("ALTÉRATION DÉTECTÉE sur le CSV original après exécution du pipeline !")
+        raise RuntimeError(
+            f"ALTÉRATION DÉTECTÉE sur le CSV d'entrée après exécution du pipeline ! "
+            f"Attendu={immut['expected_sha256']}, Reçu={immut_after['actual_sha256']}"
+        )
     outputs["immutability_after"] = immut_after
     return outputs

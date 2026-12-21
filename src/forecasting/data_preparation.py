@@ -187,6 +187,12 @@ class PreparedForecastSeries:
     seasonality_audit: dict[str, Any] = field(default_factory=dict)
     structural_breaks: pd.DataFrame = field(default_factory=pd.DataFrame)
     warnings: list[str] = field(default_factory=list)
+    # AUD-042 : traçabilité dynamique de l'origine par rapport à la date de référence `as_of_date`
+    as_of_date: str = ""
+    observed_through: str = ""
+    first_forecast_period: str = ""
+    reporting_lag_months: int = 0
+    is_stale_origin: bool = False
 
 
 def _extract_latest_contiguous_block(reg_df: pd.DataFrame, max_allowed_internal_gap: int = 2) -> tuple[pd.DataFrame, bool]:
@@ -300,6 +306,7 @@ def prepare_forecast_series(
     frequency: str = "MS",
     reliability_mode: str = "all_observations",
     use_longest_contiguous: bool = True,
+    as_of_date: str | pd.Timestamp | None = None,
 ) -> PreparedForecastSeries:
     """
     Prépare une série temporelle rigoureusement auditée et prête pour l'entraînement,
@@ -388,9 +395,24 @@ def prepare_forecast_series(
 
     n_obs = int(len(work_df))
     vals = work_df["value"].to_numpy(dtype=float)
-    n_uniq = int(pd.Series(vals).nunique())
-    std_v = float(np.std(vals, ddof=1)) if n_obs >= 2 else 0.0
-    mean_v = float(np.mean(vals)) if n_obs >= 1 else 0.0
+
+    # AUD-036 : évaluer l'unicité et le CV d'éligibilité STRICTEMENT sur le préfixe d'entraînement
+    # (<= train_end_idx) afin que la modification des observations de Test ne change jamais l'inclusion
+    # ni l'ensemble des modèles candidats.
+    if n_obs >= 4:
+        from src.forecasting.backtesting import chronological_train_val_test_split
+
+        train_end_idx, _val_end_idx = chronological_train_val_test_split(n_obs, frequency=frequency)
+        screen_vals = vals[:max(4, train_end_idx)]
+        train_cutoff = work_df["date"].iloc[max(0, train_end_idx - 1)]
+    else:
+        train_end_idx = n_obs
+        screen_vals = vals
+        train_cutoff = work_df["date"].iloc[-1] if n_obs > 0 else None
+
+    n_uniq = int(pd.Series(screen_vals).nunique())
+    std_v = float(np.std(screen_vals, ddof=1)) if len(screen_vals) >= 2 else 0.0
+    mean_v = float(np.mean(screen_vals)) if len(screen_vals) >= 1 else 0.0
     cv = abs(std_v / mean_v) if mean_v != 0 else 0.0
 
     # Avertissement majeur sur la fiabilité des données reconstruites (limitation centrale)
@@ -401,15 +423,40 @@ def prepare_forecast_series(
             "interpolées ou estimées (~93,1 % sur l'ensemble du dataset). Les prévisions héritent des hypothèses de reconstruction."
         )
 
-    # MI-054 : alerter explicitement si la dernière observation est ancienne (< 2022)
-    last_year = int(work_df["date"].dt.year.max()) if not work_df.empty else 0
-    if last_year > 0 and last_year < 2022:
+    # AUD-042 : contrôle dynamique de l'âge d'origine par rapport à `as_of_date` (défaut = date max du dataset)
+    if as_of_date is not None:
+        as_of_dt = pd.Timestamp(as_of_date)
+    elif "Date" in df.columns and df["Date"].notna().any():
+        d_all = pd.to_datetime(df["Date"], errors="coerce").dropna()
+        as_of_dt = pd.Timestamp(d_all.max()) if not d_all.empty else pd.Timestamp("2026-08-01")
+    else:
+        as_of_dt = pd.Timestamp("2026-08-01")
+
+    last_dt = pd.Timestamp(work_df["date"].max()) if not work_df.empty else None
+    last_year = int(last_dt.year) if last_dt is not None else 0
+    observed_through_str = last_dt.strftime("%Y-%m") if last_dt is not None else "—"
+    if last_dt is not None:
+        first_fc_dt = last_dt + (pd.DateOffset(months=1) if frequency == "MS" else pd.DateOffset(years=1))
+        first_fc_str = first_fc_dt.strftime("%Y-%m") if frequency == "MS" else str(first_fc_dt.year)
+        if frequency == "YS":
+            # En fréquence annuelle (étiquetée YYYY-01-01), la dernière année complète couvre jusqu'en décembre
+            last_cov_dt = pd.Timestamp(year=last_dt.year, month=12, day=1)
+        else:
+            last_cov_dt = last_dt
+        reporting_lag_months = max(0, (as_of_dt.year - last_cov_dt.year) * 12 + (as_of_dt.month - last_cov_dt.month))
+    else:
+        first_fc_str = "—"
+        reporting_lag_months = 0
+
+    is_stale_origin = bool(last_dt is not None and reporting_lag_months > 18)
+    if is_stale_origin:
         warns.append(
-            f"Origine historique ancienne (dernière observation en {last_year}) : les valeurs projetées constituent "
-            "un scénario historique post-clôture et non une prévision actuelle."
+            f"Origine historique décalée (observée jusqu'à {observed_through_str}, retard de {reporting_lag_months} mois "
+            f"par rapport à la date de référence {as_of_dt.strftime('%Y-%m')}) : la première période projetée ({first_fc_str}) "
+            "est antérieure ou contemporaine à la date de référence — scénario rétrospectif post-clôture (AUD-042)."
         )
 
-    # Détection de ruptures structurelles
+    # Détection de ruptures structurelles (sur le préfixe pré-test ou complet si n_obs >= 12)
     breaks_df = detect_structural_breaks(work_df, z_threshold=2.8) if n_obs >= 12 else pd.DataFrame()
     if not breaks_df.empty:
         warns.append(
@@ -417,25 +464,18 @@ def prepare_forecast_series(
             "les erreurs historiques peuvent être amplifiées sur les périodes de choc (COVID-19, nouvelles lignes)."
         )
 
-    # Vérification d'éligibilité générale (MI-049 : exiger >= 6 points annuels pour un split 3-blocs valide)
+    # Vérification d'éligibilité générale (MI-049 & AUD-036 : contrôles sur préfixe d'entraînement)
     min_needed = 12 if frequency == "MS" else 6
     is_eligible = True
     inelig_reason = ""
     if n_obs < min_needed:
         is_eligible = False
         inelig_reason = f"Série trop courte (n = {n_obs} < {min_needed} observations requises pour la fréquence {'mensuelle' if frequency == 'MS' else 'annuelle'})."
-    elif n_uniq <= 3 or (n_obs >= 6 and cv < 0.002):
+    elif n_uniq <= 3 or (len(screen_vals) >= 6 and cv < 0.002):
         is_eligible = False
-        inelig_reason = f"Variable constante ou en paliers ({n_uniq} valeurs uniques, CV = {cv * 100:.2f} %) : la prévision statistique est sans objet."
+        inelig_reason = f"Variable constante ou en paliers sur l'entraînement ({n_uniq} valeurs uniques, CV = {cv * 100:.2f} %) : la prévision statistique est sans objet."
 
     # Prédicteurs exogènes alignés avec screening causal strict sur la fenêtre Train (MI-041)
-    if n_obs >= 4:
-        from src.forecasting.backtesting import chronological_train_val_test_split
-
-        train_end_idx, _ = chronological_train_val_test_split(n_obs, frequency=frequency)
-        train_cutoff = work_df["date"].iloc[max(0, train_end_idx - 1)]
-    else:
-        train_cutoff = work_df["date"].iloc[-1] if n_obs > 0 else None
     exog_df = (
         prepare_exogenous_predictors(
             df,
@@ -479,20 +519,25 @@ def prepare_forecast_series(
             else:
                 eligible_models.append(m_key)
 
-    # Éligibilité des projections annuelles jusqu'en 2030
+    # Éligibilité des projections annuelles jusqu'en 2030 (AUD-042 : dynamique par rapport à as_of_date)
     if not is_eligible:
         proj_2030_ok = False
         proj_2030_reason = inelig_reason
-    elif last_year < 2022:
+    elif reporting_lag_months > 36:
         proj_2030_ok = False
-        proj_2030_reason = f"Dernière observation trop ancienne ({last_year} < 2022) : extrapolation jusqu'en 2030 non justifiable scientifiquement."
+        proj_2030_reason = (
+            f"Dernière observation trop ancienne ({observed_through_str}, retard de {reporting_lag_months} mois "
+            f"vs {as_of_dt.strftime('%Y-%m')}) : extrapolation jusqu'en 2030 non justifiable scientifiquement."
+        )
     elif (frequency == "MS" and n_obs < 36) or (frequency == "YS" and n_obs < 6):
         proj_2030_ok = False
         proj_2030_reason = f"Historique trop court (n = {n_obs}) pour soutenir une projection pluriannuelle jusqu'en 2030."
     else:
         proj_2030_ok = True
+        first_proj_yr = last_year + 1
         proj_2030_reason = (
-            f"Projection annuelle 2026–2030 calculable (historique jusqu'en {last_year}, n = {n_obs}), "
+            f"Projection annuelle {first_proj_yr}–2030 calculable (observée jusqu'à {observed_through_str}, n = {n_obs}, "
+            f"retard de publication = {reporting_lag_months} mois vs {as_of_dt.strftime('%Y-%m')}), "
             "à interpréter comme trajectoire tendancielle conditionnelle et non comme certitude."
         )
 
@@ -520,6 +565,11 @@ def prepare_forecast_series(
         seasonality_audit=seas_audit,
         structural_breaks=breaks_df,
         warnings=warns,
+        as_of_date=as_of_dt.strftime("%Y-%m"),
+        observed_through=observed_through_str,
+        first_forecast_period=first_fc_str,
+        reporting_lag_months=int(reporting_lag_months),
+        is_stale_origin=is_stale_origin,
     )
 
 

@@ -259,6 +259,7 @@ def compare_two_groups(
     p_val = float(p_val)
     stat = float(stat)
     reject_h0 = bool(p_val < alpha)
+    p_value_valid = (not is_time_series) and (not is_reconstructed)
 
     h0 = (
         f"H0 : Aucune différence de distribution/moyenne entre « {label_a} » et « {label_b} »."
@@ -270,16 +271,22 @@ def compare_two_groups(
     warnings_list: list[str] = []
     if is_time_series:
         warnings_list.append(
-            "Observations temporelles dépendantes (autocorrélation) : les tests classiques supposent l'indépendance "
-            "et peuvent sous-estimer les p-values. Une différence avant/après ne prouve pas un effet causal."
+            "Observations temporelles dépendantes (autocorrélation / panel) : la p-value iid nominale n'est pas calibrée "
+            "(AUD-024) ; privilégier la taille d'effet descriptive. Une différence avant/après ne prouve pas un effet causal."
         )
     if is_reconstructed:
         warnings_list.append(
-            "Sous-ensemble contenant des observations reconstruites/estimées : la significativité statistique doit être interprétée à titre indicatif."
+            "Sous-ensemble contenant des observations reconstruites/estimées : inférence iid non valide, lecture descriptive uniquement."
         )
 
     unit_str = f" {unit}" if unit else ""
-    if reject_h0:
+    if not p_value_valid:
+        interp = (
+            f"Lecture descriptive uniquement (p-value nominale iid = {p_val:.4g} non calibrée en présence de dépendance "
+            f"temporelle ou de données reconstruites, AUD-024). L'écart observé est de {diff_mean:+,.2f}{unit_str} en moyenne "
+            f"({diff_median:+,.2f}{unit_str} en médiane) avec une taille d'effet « {eff['magnitude_fr']} »."
+        )
+    elif reject_h0:
         interp = (
             f"Au seuil α = {alpha:.2f}, le {test_name_map[chosen]} rejette H0 (p = {p_val:.4g}). "
             f"L'écart observé est de {diff_mean:+,.2f}{unit_str} en moyenne ({diff_median:+,.2f}{unit_str} en médiane) "
@@ -301,8 +308,10 @@ def compare_two_groups(
         "h1": h1,
         "statistic": stat,
         "p_value": p_val,
+        "p_value_valid": p_value_valid,
         "alpha": alpha,
         "reject_h0": reject_h0,
+        "reject_h0_iid_valid": bool(reject_h0 and p_value_valid),
         "n_a": int(len(a)),
         "n_b": int(len(b)),
         "mean_a": float(np.mean(a)),
@@ -389,13 +398,14 @@ def compare_multiple_groups(
             "message": f"Le {test_name} est numériquement indéfini (statistique ou p-value non finie, ex. groupes constants).",
         }
     reject_h0 = bool(p_val < alpha)
+    p_value_valid = (not is_time_series) and (not is_reconstructed)
     magnitude = _effect_size_label_eta(eff_val)
 
     warnings_list: list[str] = []
     if is_time_series:
-        warnings_list.append("Groupes constitués de séries chronologiques : l'autocorrélation peut gonfler la statistique de test.")
+        warnings_list.append("Groupes constitués de séries chronologiques : la p-value iid nominale n'est pas calibrée (AUD-024) ; lire la taille d'effet.")
     if is_reconstructed:
-        warnings_list.append("Présence d'observations reconstruites : interpréter la p-value avec prudence.")
+        warnings_list.append("Présence d'observations reconstruites : inférence iid non valide, lecture descriptive uniquement.")
 
     group_summary = pd.DataFrame(
         [
@@ -411,13 +421,21 @@ def compare_multiple_groups(
         ]
     )
 
-    interp = (
-        f"Le {test_name} sur {k_groups} groupes (N = {n_total}) donne stat = {stat:.3f}, p = {p_val:.4g} "
-        f"({'rejet de H0' if reject_h0 else 'non-rejet de H0'} au seuil α = {alpha:.2f}). "
-        f"Taille d'effet {eff_name} = {eff_val:.3f} (effet « {magnitude} »)."
-    )
+    if not p_value_valid:
+        interp = (
+            f"Lecture descriptive uniquement (p-value iid nominale = {p_val:.4g} non calibrée sur séries dépendantes/reconstruites, AUD-024). "
+            f"Le {test_name} sur {k_groups} groupes (N = {n_total}) donne stat = {stat:.3f} et taille d'effet {eff_name} = {eff_val:.3f} (effet « {magnitude} »)."
+        )
+    else:
+        interp = (
+            f"Le {test_name} sur {k_groups} groupes (N = {n_total}) donne stat = {stat:.3f}, p = {p_val:.4g} "
+            f"({'rejet de H0' if reject_h0 else 'non-rejet de H0'} au seuil α = {alpha:.2f}). "
+            f"Taille d'effet {eff_name} = {eff_val:.3f} (effet « {magnitude} »)."
+        )
 
     return {
+        "p_value_valid": p_value_valid,
+        "reject_h0_iid_valid": bool(reject_h0 and p_value_valid),
         "success": True,
         "test_code": chosen,
         "recommended_code": recommended,

@@ -21,11 +21,14 @@ from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
 from src.indicator_registry import (
+    ANNUAL_REPEATED_ECONOMIC_KEYS,
     extract_clean_indicator_frame,
     get_indicator_spec,
 )
 from src.statistical_reliability import compute_reliability_profile
 from src.statistical_validation import check_indicator_pair_validity
+
+EXTERNAL_MACRO_SEGMENTS = frozenset({"Contexte_Economique_IPC", "Contexte_Demographique"})
 
 # Paires de recherche mobilité préconfigurées correspondant aux axes analytiques clés
 PRECONFIGURED_RESEARCH_PAIRS: list[dict[str, str]] = [
@@ -147,17 +150,86 @@ def _fisher_z_ci(r: float, n: int, alpha: float = 0.05) -> tuple[float | None, f
     return float(np.tanh(z - z_crit * se)), float(np.tanh(z + z_crit * se))
 
 
+def _compute_calendar_lag1_autocorr(
+    df_sub: pd.DataFrame,
+    col_x: str,
+    col_y: str,
+    date_col: str = "_date",
+    territory_col: str = "territory_id",
+) -> float:
+    """
+    AUD-024 : calcule l'autocorrélation calendaire lag-1 STRICTEMENT à l'intérieur de chaque territoire
+    ordonné par date (invariant à toute permutation des territoires au sein d'une même date, et ne
+    franchissant jamais une lacune calendaire ni une frontière territoriale).
+    """
+    has_date = date_col in df_sub.columns and pd.api.types.is_datetime64_any_dtype(df_sub[date_col])
+    has_terr = territory_col in df_sub.columns and df_sub[territory_col].nunique(dropna=True) > 1
+
+    if not has_date and not has_terr:
+        xv = df_sub[col_x].to_numpy(dtype=float)
+        yv = df_sub[col_y].to_numpy(dtype=float)
+        if len(xv) < 8:
+            return 0.0
+        ac_x = float(np.corrcoef(xv[:-1], xv[1:])[0, 1]) if not np.isclose(np.std(xv[:-1]), 0.0) and not np.isclose(np.std(xv[1:]), 0.0) else 0.0
+        ac_y = float(np.corrcoef(yv[:-1], yv[1:])[0, 1]) if not np.isclose(np.std(yv[:-1]), 0.0) and not np.isclose(np.std(yv[1:]), 0.0) else 0.0
+        return max(abs(ac_x), abs(ac_y))
+
+    x_prev, x_curr, y_prev, y_curr = [], [], [], []
+    groups = df_sub.groupby(territory_col, sort=True) if has_terr else [("__all__", df_sub)]
+    for _, grp in groups:
+        sub = grp.dropna(subset=[col_x, col_y]).copy()
+        if len(sub) < 3:
+            continue
+        if has_date:
+            sub = sub.sort_values(date_col).drop_duplicates(subset=[date_col])
+            dt = pd.DatetimeIndex(sub[date_col])
+            month_ord = (dt.year * 12 + dt.month).to_numpy(dtype=int)
+            consec = np.where(np.diff(month_ord) == 1)[0]
+            if len(consec) == 0:
+                continue
+            xv = sub[col_x].to_numpy(dtype=float)
+            yv = sub[col_y].to_numpy(dtype=float)
+            x_prev.append(xv[consec])
+            x_curr.append(xv[consec + 1])
+            y_prev.append(yv[consec])
+            y_curr.append(yv[consec + 1])
+        else:
+            xv = sub[col_x].to_numpy(dtype=float)
+            yv = sub[col_y].to_numpy(dtype=float)
+            x_prev.append(xv[:-1])
+            x_curr.append(xv[1:])
+            y_prev.append(yv[:-1])
+            y_curr.append(yv[1:])
+
+    if not x_prev:
+        return 0.0
+    xp, xc = np.concatenate(x_prev), np.concatenate(x_curr)
+    yp, yc = np.concatenate(y_prev), np.concatenate(y_curr)
+    if len(xp) < 6:
+        return 0.0
+    ac_x = float(np.corrcoef(xp, xc)[0, 1]) if not np.isclose(np.std(xp), 0.0) and not np.isclose(np.std(xc), 0.0) else 0.0
+    ac_y = float(np.corrcoef(yp, yc)[0, 1]) if not np.isclose(np.std(yp), 0.0) and not np.isclose(np.std(yc), 0.0) else 0.0
+    return max(abs(ac_x), abs(ac_y))
+
+
 def compute_pairwise_correlation(
     x: pd.Series | np.ndarray,
     y: pd.Series | np.ndarray,
     method: str = "pearson",
     alpha: float = 0.05,
     is_reconstructed: bool = False,
+    dates: pd.Series | np.ndarray | None = None,
+    territories: pd.Series | np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Calcule une corrélation bivariée (Pearson, Spearman ou Kendall) avec IC et garde-fous."""
+    """Calcule une corrélation bivariée (Pearson, Spearman ou Kendall) avec IC et garde-fous panel/temps (AUD-024)."""
     sx = pd.Series(x, dtype="float64").replace([np.inf, -np.inf], np.nan)
     sy = pd.Series(y, dtype="float64").replace([np.inf, -np.inf], np.nan)
-    pair = pd.DataFrame({"x": sx.to_numpy(), "y": sy.to_numpy()}).dropna()
+    frame_dict: dict[str, Any] = {"x": sx.to_numpy(), "y": sy.to_numpy()}
+    if dates is not None:
+        frame_dict["_date"] = pd.to_datetime(dates, errors="coerce").to_numpy()
+    if territories is not None:
+        frame_dict["territory_id"] = pd.Series(territories).astype(str).to_numpy()
+    pair = pd.DataFrame(frame_dict).dropna(subset=["x", "y"])
     n = int(len(pair))
 
     result: dict[str, Any] = {
@@ -165,11 +237,13 @@ def compute_pairwise_correlation(
         "n": n,
         "r": None,
         "p_value": None,
+        "p_value_withheld": False,
         "ci_low": None,
         "ci_high": None,
         "strength_fr": "Non calculable",
         "significant_nominal": False,
         "p_value_valid": not is_reconstructed,
+        "panel_clustered": False,
         "warnings": [],
     }
 
@@ -188,15 +262,11 @@ def compute_pairwise_correlation(
     tie_share_y = 1.0 - (len(np.unique(yv)) / max(1, n))
     heavy_ties = max(tie_share_x, tie_share_y) > 0.25
 
-    # Détection rapide d'autocorrélation lag-1 (MI-033)
-    lag1_ac = 0.0
-    if n >= 8:
-        try:
-            ac_x = float(np.corrcoef(xv[:-1], xv[1:])[0, 1]) if not np.isclose(np.std(xv[:-1]), 0.0) and not np.isclose(np.std(xv[1:]), 0.0) else 0.0
-            ac_y = float(np.corrcoef(yv[:-1], yv[1:])[0, 1]) if not np.isclose(np.std(yv[:-1]), 0.0) and not np.isclose(np.std(yv[1:]), 0.0) else 0.0
-            lag1_ac = max(abs(ac_x), abs(ac_y))
-        except Exception:
-            lag1_ac = 0.0
+    n_terr = int(pair["territory_id"].nunique()) if "territory_id" in pair.columns else 1
+    panel_clustered = n_terr > 1
+
+    # AUD-024 : autocorrélation calendaire lag-1 calculée strictement intra-territoire (invariante à l'ordre des territoires)
+    lag1_ac = _compute_calendar_lag1_autocorr(pair, "x", "y")
 
     if m == "pearson":
         r, p = stats.pearsonr(xv, yv)
@@ -214,16 +284,22 @@ def compute_pairwise_correlation(
     r_f = float(r)
     p_f = float(p)
     autocorr_risk = lag1_ac > 0.55
-    p_valid = (not is_reconstructed) and (not autocorr_risk) and (not heavy_ties)
+    p_valid = (not is_reconstructed) and (not autocorr_risk) and (not heavy_ties) and (not panel_clustered)
+    # AUD-024 : neutraliser les bornes IC Fisher iid dès que les hypothèses d'indépendance sont violées
+    if not p_valid:
+        ci_low, ci_high = None, None
     result.update(
         {
             "r": r_f,
             "p_value": p_f,
+            "p_value_withheld": not p_valid,
             "ci_low": ci_low,
             "ci_high": ci_high,
             "strength_fr": _strength_label_fr(r_f),
-            "significant_nominal": bool(p_f < alpha),
+            "significant_nominal": bool(p_f < alpha) if p_valid else False,
             "p_value_valid": p_valid,
+            "panel_clustered": panel_clustered,
+            "n_territories": n_terr,
             "lag1_autocorr_max": round(lag1_ac, 3),
             "heavy_ties": heavy_ties,
         }
@@ -233,9 +309,14 @@ def compute_pairwise_correlation(
         result["warnings"].append(
             "Présence d'observations reconstruites/interpolées sur l'intersection : la p-value nominale iid surestime la significativité."
         )
+    if panel_clustered:
+        result["warnings"].append(
+            f"Panel multi-territoires ({n_terr} territoires regroupés) : l'effet taille inter-territorial et le clustering "
+            "invalident la p-value et l'IC Fisher iid ; consulter la corrélation centrée intra-territoire."
+        )
     if autocorr_risk:
         result["warnings"].append(
-            f"Forte autocorrélation temporelle détectée (|ρ₁| = {lag1_ac:.2f}) : les tests iid ne sont pas calibrés ; privilégier l'analyse en différence première (Δ₁)."
+            f"Forte autocorrélation temporelle intra-territoire détectée (|ρ₁| = {lag1_ac:.2f}) : les tests iid ne sont pas calibrés ; privilégier l'analyse en différence première (Δ₁)."
         )
     if heavy_ties:
         result["warnings"].append(
@@ -298,11 +379,34 @@ def compute_raw_vs_detrended_correlation(
     for meta_c in ("_date", "territory_id"):
         if meta_c in df_aligned.columns:
             keep_cols.append(meta_c)
-    work = df_aligned[keep_cols].dropna(subset=[col_x, col_y])
-    raw_res = compute_pairwise_correlation(work[col_x], work[col_y], method=method, alpha=alpha, is_reconstructed=is_reconstructed)
+    work = df_aligned[keep_cols].dropna(subset=[col_x, col_y]).copy()
+    raw_res = compute_pairwise_correlation(
+        work[col_x],
+        work[col_y],
+        method=method,
+        alpha=alpha,
+        is_reconstructed=is_reconstructed,
+        dates=work["_date"] if "_date" in work.columns else None,
+        territories=work["territory_id"] if "territory_id" in work.columns else None,
+    )
 
     diff_df = _diff_within_territory_calendar(work, [col_x, col_y])
     det_res = compute_pairwise_correlation(diff_df[col_x], diff_df[col_y], method=method, alpha=alpha, is_reconstructed=is_reconstructed)
+
+    # AUD-024 : pour un panel multi-territoires, calculer la corrélation centrée intra-territoire (effets fixes)
+    within_res: dict[str, Any] | None = None
+    if "territory_id" in work.columns and work["territory_id"].nunique() > 1 and len(work) >= 6:
+        cx = work[col_x] - work.groupby("territory_id")[col_x].transform("mean")
+        cy = work[col_y] - work.groupby("territory_id")[col_y].transform("mean")
+        within_res = compute_pairwise_correlation(
+            cx,
+            cy,
+            method=method,
+            alpha=alpha,
+            is_reconstructed=is_reconstructed,
+            dates=work["_date"] if "_date" in work.columns else None,
+            territories=work["territory_id"],
+        )
 
     spurious = False
     if raw_res["r"] is not None and det_res["r"] is not None:
@@ -312,6 +416,7 @@ def compute_raw_vs_detrended_correlation(
     return {
         "raw": raw_res,
         "detrended": det_res,
+        "within_territory": within_res,
         "spurious_trend_risk": spurious,
     }
 
@@ -539,28 +644,81 @@ def build_aligned_indicator_panel(
     segment_filter: str | None = None,
     zone_filter: str | None = None,
     year_range: tuple[int, int] | None = None,
+    months: list[int] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """
     Construit un panel multi-indicateurs rigoureusement aligné dans le temps (et par territoire
-    lorsque tous les indicateurs sélectionnés partagent une maille provinciale).
+    lorsque pertinent).
 
-    Chaque indicateur est lu UNIQUEMENT sur son segment natif afin d'éliminer les colonnes
-    macroéconomiques/démographiques diffusées (broadcast).
+    Garde-fous scientifiques :
+      - Chaque indicateur est lu UNIQUEMENT sur son segment natif (zéro broadcast macro).
+      - AUD-021 : lorsqu'un `segment_filter` transport/domaine est fourni, tout indicateur non-macro
+        incompatible avec ce segment est refusé explicitement (jamais d'expansion silencieuse).
+      - AUD-022 : un indicateur macro local (IPC Casablanca/Settat) est apparié d'abord sur le
+        `territory_id` local de la cible (ex. Casablanca pour Tramway_Casa -> 116,4 en déc. 2025,
+        jamais moyenné à 122,0 avec Settat).
+      - AUD-013 : signale explicitement les covariables économiques annuelles répétées mensuellement.
     """
     if not indicator_keys:
         return pd.DataFrame(), {"alignment_grain": "aucun", "warnings": ["Aucun indicateur sélectionné."]}
 
     extracted: dict[str, pd.DataFrame] = {}
-    specs = {}
+    specs = {k: get_indicator_spec(k) for k in indicator_keys}
     warnings: list[str] = []
     official_shares: list[float] = []
+    repeated_annual_keys: list[str] = []
 
-    for key in indicator_keys:
-        spec = get_indicator_spec(key)
-        specs[key] = spec
-        # N'appliquer segment_filter que s'il fait partie des segments natifs de cet indicateur
-        segs = [segment_filter] if (segment_filter and segment_filter in spec.native_segments) else None
+    # AUD-021 : valider la compatibilité du segment_filter sur les indicateurs non-macro AVANT d'autoriser les covariables externes
+    non_macro_keys = [
+        k for k in indicator_keys if not set(specs[k].native_segments).issubset(EXTERNAL_MACRO_SEGMENTS)
+    ]
+    if segment_filter and segment_filter not in EXTERNAL_MACRO_SEGMENTS and non_macro_keys:
+        matching_targets = [k for k in non_macro_keys if segment_filter in specs[k].native_segments]
+        incompatible_targets = [k for k in non_macro_keys if segment_filter not in specs[k].native_segments]
+        if not matching_targets:
+            inc_labels = ", ".join(specs[k].label_fr for k in incompatible_targets)
+            return pd.DataFrame(), {
+                "alignment_grain": "incompatible",
+                "n_rows": 0,
+                "official_pct_mean": 0.0,
+                "is_heavily_reconstructed": True,
+                "warnings": [
+                    f"Segment « {segment_filter} » incompatible avec les indicateurs demandés ({inc_labels}) : "
+                    "aucune substitution vers d'autres réseaux n'est autorisée (AUD-021)."
+                ],
+            }
+
+    # Extraction en 2 passes : d'abord les indicateurs cibles (non-macro), puis les covariables externes
+    # afin de connaître les territoires locaux de la cible pour apparier l'IPC localement (AUD-022).
+    ordered_keys = non_macro_keys + [k for k in indicator_keys if k not in non_macro_keys]
+    target_territories: set[str] = set()
+
+    for key in ordered_keys:
+        spec = specs[key]
+        is_macro = set(spec.native_segments).issubset(EXTERNAL_MACRO_SEGMENTS)
+        if segment_filter:
+            if segment_filter in spec.native_segments:
+                segs: list[str] | None = [segment_filter]
+            elif is_macro:
+                segs = None
+            else:
+                # Indicateur domaine incompatible avec le segment transport sélectionné -> vide explicite (AUD-021)
+                extracted[key] = pd.DataFrame()
+                warnings.append(
+                    f"« {spec.label_fr} » n'est pas mesuré sur le segment « {segment_filter} » (exclu sans substitution)."
+                )
+                continue
+        else:
+            segs = None
+
         zones = [zone_filter] if zone_filter else None
+        # AUD-013 : si covariable économique annuelle jointe à d'autres indicateurs mensuels, conserver la maille mensuelle
+        # pour la jointure tout en signalant explicitement la répétition annuelle.
+        is_ann_cov = key in ANNUAL_REPEATED_ECONOMIC_KEYS
+        if is_ann_cov:
+            repeated_annual_keys.append(key)
+        dedup_ann = not (is_ann_cov and len(indicator_keys) > 1)
+
         frame = extract_clean_indicator_frame(
             df,
             indicator_key=key,
@@ -571,7 +729,33 @@ def build_aligned_indicator_panel(
             segments=segs,
             zones=zones,
             year_range=year_range,
+            months=months,
+            deduplicate_annual_repeated=dedup_ann,
         )
+
+        # AUD-022 : apparier localement l'IPC (Casablanca vs Settat) au territoire de la cible avant tout repli régional
+        if (
+            not frame.empty
+            and zone_filter is None
+            and spec.native_segments == ("Contexte_Economique_IPC",)
+            and not is_ann_cov
+            and target_territories
+            and "territory_id" in frame.columns
+        ):
+            avail_macro_tids = set(frame["territory_id"].dropna().astype(str).unique())
+            local_overlap = target_territories & avail_macro_tids
+            if local_overlap and local_overlap != avail_macro_tids:
+                frame = frame[frame["territory_id"].isin(local_overlap)].copy()
+                warnings.append(
+                    f"« {spec.label_fr} » apparié localement sur le territoire cible ({', '.join(sorted(local_overlap))}) "
+                    "sans mélange avec d'autres villes (AUD-022)."
+                )
+            elif not local_overlap and len(avail_macro_tids) > 1:
+                warnings.append(
+                    f"« {spec.label_fr} » ne dispose pas de série propre pour {', '.join(sorted(target_territories))} : "
+                    f"moyenne explicite des villes IPC disponibles ({', '.join(sorted(avail_macro_tids))}) utilisée comme proxy régional."
+                )
+
         # MI-032 : ne jamais substituer silencieusement la population d'une autre zone ;
         # seul l'IPC régional macro peut être aligné explicitement par date sur une zone sans IPC propre
         if frame.empty and zone_filter is not None and spec.native_segments == ("Contexte_Economique_IPC",):
@@ -584,6 +768,8 @@ def build_aligned_indicator_panel(
                 segments=segs,
                 zones=None,
                 year_range=year_range,
+                months=months,
+                deduplicate_annual_repeated=dedup_ann,
             )
             if not frame.empty:
                 warnings.append(
@@ -591,15 +777,25 @@ def build_aligned_indicator_panel(
                 )
 
         if not frame.empty:
+            if not is_macro and "territory_id" in frame.columns:
+                target_territories.update(frame["territory_id"].dropna().astype(str).unique().tolist())
             rel = compute_reliability_profile(frame)
             official_shares.append(rel["official_pct"])
         extracted[key] = frame
 
+    if repeated_annual_keys and len(indicator_keys) > 1:
+        warnings.append(
+            "Covariable(s) économique(s) annuelle(s) répétée(s) mensuellement ("
+            + ", ".join(specs[k].label_fr for k in repeated_annual_keys)
+            + ") : jointure descriptive uniquement, degrés de liberté effectifs limités au nombre d'années (AUD-013)."
+        )
+
     # Déterminer si l'alignement peut se faire par (_date, territory_id) ou par (_date)
+    non_empty_keys = [k for k in indicator_keys if not extracted.get(k, pd.DataFrame()).empty]
     multi_terr_keys = [
-        k for k, fr in extracted.items() if not fr.empty and fr["territory_id"].nunique() > 1
+        k for k in non_empty_keys if extracted[k]["territory_id"].nunique() > 1
     ]
-    use_territory = len(multi_terr_keys) == len(indicator_keys) and len(indicator_keys) >= 2 and zone_filter is None
+    use_territory = len(multi_terr_keys) == len(non_empty_keys) and len(non_empty_keys) >= 2 and zone_filter is None
 
     panel: pd.DataFrame | None = None
     merge_keys = ["_date", "territory_id"] if use_territory else ["_date"]
@@ -607,7 +803,7 @@ def build_aligned_indicator_panel(
 
     off_cols: list[str] = []
     for key in indicator_keys:
-        fr = extracted[key]
+        fr = extracted.get(key, pd.DataFrame())
         if fr.empty:
             warnings.append(f"Aucune observation disponible pour « {specs[key].label_fr} » avec les filtres actifs.")
             continue
@@ -626,6 +822,7 @@ def build_aligned_indicator_panel(
             "n_rows": 0,
             "official_pct_mean": 0.0,
             "is_heavily_reconstructed": True,
+            "repeated_annual_keys": repeated_annual_keys,
             "warnings": warnings,
         }
 
@@ -652,6 +849,7 @@ def build_aligned_indicator_panel(
         "period_end": panel["_date"].max().strftime("%Y-%m"),
         "official_pct_mean": mean_off,
         "is_heavily_reconstructed": mean_off < 50.0,
+        "repeated_annual_keys": repeated_annual_keys,
         "warnings": warnings,
     }
 
@@ -701,6 +899,7 @@ def compute_correlation_matrix(
 
             spec_i = get_indicator_spec(ki)
             spec_j = get_indicator_spec(kj)
+            within_r = cmp_res.get("within_territory")
             pair_rows.append(
                 {
                     "Indicateur X": spec_i.label_fr,
@@ -709,9 +908,11 @@ def compute_correlation_matrix(
                     "key_y": kj,
                     "n": raw["n"],
                     "r (brut)": round(raw["r"], 4) if raw["r"] is not None else None,
+                    "r (intra-territoire)": round(within_r["r"], 4) if (within_r and within_r.get("r") is not None) else None,
                     "IC 95 % bas": round(raw["ci_low"], 3) if raw["ci_low"] is not None else None,
                     "IC 95 % haut": round(raw["ci_high"], 3) if raw["ci_high"] is not None else None,
                     "p-value brute": raw["p_value"],
+                    "p-value iid valide": "Oui" if raw.get("p_value_valid") else "Non (descriptif)",
                     "r (différencié)": round(det["r"], 4) if det["r"] is not None else None,
                     "Risque tendance fallacieuse": "Oui" if cmp_res["spurious_trend_risk"] else "Non",
                     "Dépendance mécanique": "Oui" if compat.mechanical_dependency else "Non",
@@ -731,12 +932,16 @@ def compute_correlation_matrix(
                 method="fdr_bh",
             )
             ranked.loc[valid_p, "p-value FDR (BH)"] = p_adj
-            if is_reconstructed:
-                ranked.loc[valid_p, "Significatif (FDR)"] = [
-                    "Indicatif (données reconstruites)" if rj else "Non" for rj in reject
-                ]
-            else:
-                ranked.loc[valid_p, "Significatif (FDR)"] = ["Oui" if rj else "Non" for rj in reject]
+            iid_flags = ranked.loc[valid_p, "p-value iid valide"].tolist()
+            sig_labels = []
+            for rj, iid_ok in zip(reject, iid_flags):
+                if iid_ok != "Oui":
+                    sig_labels.append("Descriptif uniquement (dépendance / panel / reconstruit)")
+                elif is_reconstructed:
+                    sig_labels.append("Indicatif (données reconstruites)" if rj else "Non")
+                else:
+                    sig_labels.append("Oui" if rj else "Non")
+            ranked.loc[valid_p, "Significatif (FDR)"] = sig_labels
         ranked["_abs_r"] = ranked["r (brut)"].abs().fillna(-1.0)
         ranked = ranked.sort_values("_abs_r", ascending=False).drop(columns=["_abs_r"]).reset_index(drop=True)
 
