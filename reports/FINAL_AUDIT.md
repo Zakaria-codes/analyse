@@ -43,3 +43,10 @@
 ### Sévérité Faible (Limites documentées)
 9. **Politique Windows Application Control** : certains binaires Cython tiers (`statsmodels._stl`, `statsmodels._conventional`, `scikit-learn`, `xgboost`) peuvent être bloqués sur postes Windows restrictifs ; des implémentations exactes NumPy/SciPy garantissent un fonctionnement continu sans dégradation.
 10. **Limites Streamlit natives** : en-têtes longs de catégories dans la sidebar fixe (`~300 px`) et défilement des barres d'onglets sur écrans étroits.
+
+
+## Addendum — audit forecasting sur la branche d'audit (21 décembre 2026)
+
+Ce rapport historique décrit l'état de la branche `feature/final-project-release` au moment de sa rédaction. Les règles de sélection de modèles décrites au point 4 ne représentent plus le protocole de la branche `audit/data-provenance-clarity` : le score composite Validation/Backtesting a été retiré, la sélection utilise Validation uniquement, et le backtesting du pipeline retune désormais les hyperparamètres dans chaque origine avec une validation interne chronologique. Les détails et limites à jour figurent dans `docs/FORECASTING_METHODOLOGY.md` et `reports/DATA_PROVENANCE_AUDIT.md`.
+
+Le Test final demeure une évaluation post-sélection ; il n'est utilisé ni pour choisir le modèle ni pour régler ses hyperparamètres.
