@@ -273,3 +273,16 @@ Le choix final du modèle reste basé sur la Validation globale et la parcimonie
 ### Limites
 
 Les folds disponibles peuvent être moins nombreux que demandé, en particulier pour les séries courtes ou annuelles. Une absence de fold imbriqué doit être signalée comme absence d'évidence indépendante, pas remplacée silencieusement par des scores non imbriqués. Le protocole imbriqué augmente le coût de calcul, surtout pour les modèles ML.
+
+
+## 15. Éligibilité des projections 2030 — contrôle de l'horizon
+
+### Constat et correction
+
+L'ancien seuil autorisait une projection 2030 dès 36 observations mensuelles (ou 6 annuelles), même lorsque l'horizon à extrapoler était plus long que l'historique disponible. Le critère est désormais dynamique :
+
+- Le minimum de base reste de 36 mois ou 6 années.
+- La longueur de l'historique retenu doit aussi être au moins égale au nombre de périodes restant à extrapoler jusqu'à décembre 2030 (mensuel) ou jusqu'à 2030 (annuel).
+- Exemple : pour une série mensuelle terminant en août 2026, il reste 52 mois à extrapoler ; 36 observations ne suffisent plus. Une série dont l'historique couvre au moins 52 mois peut passer ce garde-fou, sous réserve des autres conditions d'éligibilité.
+
+Ce garde-fou évite de présenter une extrapolation plus longue que l'expérience temporelle disponible comme une projection 2030 statistiquement justifiée. Il ne garantit pas la stabilité des régimes ni la qualité du modèle.
