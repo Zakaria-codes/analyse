@@ -172,6 +172,9 @@ def test_full_pipeline_end_to_end_on_real_csv(real_df: pd.DataFrame) -> None:
     )
     assert pipe["success"] is True
     assert pipe["best_model_key"] in pipe["models"]
+    assert "Ratio MAE vs Naïf (Test)" in pipe["comparison_df"].columns
+    assert "Ratio MAE vs Naïf saisonnier (Test)" in pipe["comparison_df"].columns
+    assert "Test MAE Naïf saisonnier (référence)" in pipe["comparison_df"].columns
     sm = pipe["split_meta"]
     assert sm["train_end"] < sm["val_start"]
     assert sm["val_end"] < sm["test_start"]
@@ -317,3 +320,21 @@ def test_residual_scale_rejects_invalid_horizon_exponent() -> None:
             validation_residuals=np.array([1.0, 2.0, 3.0]),
             gamma=0.0,
         )
+
+
+
+def test_model_selection_ignores_non_nested_backtest_scores() -> None:
+    """Le backtesting non imbriqué reste descriptif et ne doit pas modifier le choix."""
+    base = pd.DataFrame([
+        {"model_key": "xgboost", "Modèle": "XGBoost", "Val MASE": 0.40,
+         "Backtest MASE": 0.20, "Backtest std MASE": 0.01},
+        {"model_key": "seasonal_naive", "Modèle": "Naïf saisonnier", "Val MASE": 0.55,
+         "Backtest MASE": 2.50, "Backtest std MASE": 1.00},
+    ])
+    changed_backtest = base.copy()
+    changed_backtest.loc[0, ["Backtest MASE", "Backtest std MASE"]] = [9.0, 5.0]
+    changed_backtest.loc[1, ["Backtest MASE", "Backtest std MASE"]] = [0.01, 0.0]
+
+    selected_a, _ = select_best_model(base)
+    selected_b, _ = select_best_model(changed_backtest)
+    assert selected_a == selected_b == "xgboost"
