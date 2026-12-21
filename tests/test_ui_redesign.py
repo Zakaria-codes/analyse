@@ -18,7 +18,7 @@ from ui.chart_theme import (
 from ui.data_context import DATA_FILE, OFFICIAL_SOURCES_RECORDS, load_mobility_dataset
 from ui.filters import apply_global_filters, get_period_presets
 from ui.navigation import ACTIVE_PAGES, get_page_spec_by_url
-from ui.theme import COLORS, MODE_COLORS, STYLES_PATH
+from ui.theme import COLORS, MODE_COLORS, STATUS_COLORS, STYLES_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,6 +67,8 @@ def test_design_system_tokens_and_stylesheet_exist() -> None:
     assert COLORS["amber"] == "#D69E36"
     assert COLORS["steel"] == "#6B7FA3"
     assert COLORS["plum"] == "#9A789A"
+    assert STATUS_COLORS["Réelle officielle"] == "#246A83"
+    assert STATUS_COLORS["Interpolée (intercensitaire / série)"] == "#D69E36"
     assert len(MODE_COLORS) == 16
 
 
