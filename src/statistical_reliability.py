@@ -180,7 +180,25 @@ def moving_block_bootstrap_ci(
         uniq_dates = pd.DatetimeIndex(panel["d"].drop_duplicates().sort_values())
         n_t = len(uniq_dates)
 
-        if n_t >= 6 and panel["g"].nunique() > 1:
+        if n_t < 6:
+            return {
+                "valid": False,
+                "estimate": float(statistic_fn(panel["v"].to_numpy(dtype=float))) if not panel.empty else np.nan,
+                "ci_low": np.nan,
+                "ci_high": np.nan,
+                "block_length": int(block_length or 0),
+                "n_boot": int(n_boot),
+                "confidence": float(confidence),
+                "resampling_mode": "date_cluster_block",
+                "valid_block_starts": 0,
+                "max_contiguous_run": int(n_t),
+                "note": (
+                    "Effectif temporel insuffisant pour un bootstrap par dates "
+                    f"(n = {n_t} périodes distinctes ; minimum requis = 6)."
+                ),
+            }
+
+        if n_t >= 6:
             deltas = np.diff(uniq_dates.asi8)
             positive_deltas = deltas[deltas > 0]
             typical_step = int(np.median(positive_deltas)) if len(positive_deltas) else 0
