@@ -345,7 +345,7 @@ def _run_disaggregation_benchmark_on_series(
     annual_targets: dict[int, float] = {}
     for yr in np.unique(years):
         idx = np.where(years == yr)[0]
-        if len(idx) == 12 and np.array_equal(np.sort(mos[idx]), np.arange(1, 13)):
+        if len(idx) == 12 and np.array_equal(np.sort(months[idx]), np.arange(1, 13)):
             if constraint_type == "sum":
                 annual_targets[int(yr)] = float(np.sum(y_true[idx]))
             elif constraint_type == "calendar_weighted_mean":
