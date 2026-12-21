@@ -18,7 +18,7 @@ from src.forecasting.data_preparation import (
     audit_forecastable_series,
     prepare_forecast_series,
 )
-from src.forecasting.evaluation import compute_forecast_metrics, select_best_model
+from src.forecasting.evaluation import compute_forecast_metrics, compute_residual_diagnostics, select_best_model
 from src.forecasting.features import build_supervised_dataset, forecast_exogenous_causally
 from src.forecasting.models import fit_and_forecast
 from src.forecasting.uncertainty import (
@@ -423,3 +423,21 @@ def test_nested_backtest_reports_no_folds_when_history_is_too_short() -> None:
     assert result["n_folds_skipped"] == 1
     assert result["fallback_short_history"] is True
     assert result["mean_mase"] is None
+
+
+def test_out_of_sample_residual_diagnostics_handle_short_and_autocorrelated_samples() -> None:
+    short = compute_residual_diagnostics(np.array([1.0, -1.0, 0.5]))
+    assert short["ljung_box_pvalue"] is None
+    assert short["status"].startswith("Effectif insuffisant")
+
+    rng = np.random.default_rng(41)
+    white_noise = rng.normal(0.0, 1.0, 120)
+    ar_residuals = np.zeros(120, dtype=float)
+    eps = rng.normal(0.0, 1.0, 120)
+    for i in range(1, len(ar_residuals)):
+        ar_residuals[i] = 0.85 * ar_residuals[i - 1] + eps[i]
+    diag = compute_residual_diagnostics(ar_residuals)
+    assert diag["n"] == 120
+    assert diag["ljung_box_pvalue"] is not None
+    assert diag["arch_pvalue"] is not None
+    assert diag["jarque_bera_pvalue"] is not None
