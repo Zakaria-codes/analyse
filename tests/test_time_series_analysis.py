@@ -133,7 +133,7 @@ def test_stationarity_alpha_must_be_a_probability() -> None:
 
 def test_stationarity_diagnostics_preserve_missing_annual_periods() -> None:
     rng = np.random.default_rng(29)
-    years = pd.date_range("2000-01-01", periods=20, freq="YS")
+    years = pd.date_range("2000-12-31", periods=20, freq="YE")
     values = pd.Series(
         rng.normal(10.0, 1.0, 20),
         index=years,
