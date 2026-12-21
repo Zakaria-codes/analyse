@@ -169,3 +169,31 @@ Des tests de régression ont été ajoutés pour ces validations d'entrée et l'
 Mettre en place une calibration temporelle hors échantillon réellement séparée du tuning, idéalement par origines rolling-origin et résidus par horizon. Évaluer ensuite PICP **et** largeur moyenne (sharpness), avec intervalles d'incertitude autour du PICP et résultats agrégés sur plusieurs origines/séries. Les tests finaux doivent rester intacts jusqu'à l'évaluation finale. Tant que cette étape n'est pas réalisée, présenter les intervalles comme des bandes heuristiques indicatives, pas comme des garanties probabilistes à 80 % ou 95 %.
 
 **Limite d'exécution :** les tests ajoutés n'ont pas été exécutés localement ni par GitHub Actions au moment de cette mise à jour.
+
+
+## 11. Audit complémentaire — exogènes, stationnarité et ruptures
+
+### 11.1 Variables exogènes : disponibilité historique vs projection future
+
+L'inspection de `src/forecasting/features.py`, `src/forecasting/models.py`, `src/forecasting/data_preparation.py` et `src/forecasting/backtesting.py` précise le comportement réel :
+
+1. Les lags et statistiques glissantes de la cible sont construits à partir de son historique antérieur à la date cible.
+2. Pour les lignes historiques d'entraînement ML, `build_supervised_dataset` associe cependant à la cible de date `t` la valeur exogène observée à la même date `t`. SARIMAX ajuste également sa composante Ridge sur les exogènes observées aux dates historiques.
+3. Pour les dates futures d'un fold, les exogènes sont projetées à partir de l'échantillon transmis au modèle par `forecast_exogenous_causally`. `fit_and_forecast` filtre les lignes exogènes sur les dates passées au modèle ; les observations exogènes des dates futures ne sont donc pas directement utilisées dans ce fold.
+4. Il ne s'agit pas d'une preuve de fuite directe du jeu Test dans les prédictions, mais d'un **décalage train–forecast** : le modèle apprend sur des exogènes historiques observées et prédit avec des exogènes futures estimées. L'erreur de prévision des exogènes n'est pas propagée dans l'incertitude finale. Le libellé « toutes les features disponibles strictement à t−1 » était donc trop absolu.
+
+### 11.2 Stationnarité et ruptures
+
+- Aucun appel à ADF ou KPSS n'a été trouvé dans le pipeline de prévision inspecté.
+- ARIMA utilise des ordres candidats prédéfinis, principalement une différenciation première ($d=1$). SARIMA compare une différenciation saisonnière ($D=1$) à une différenciation première ($d=1$) via Validation. Cela ne confirme pas formellement la stationnarité.
+- `detect_structural_breaks` applique un Z-score robuste (médiane/MAD) aux premières différences pour signaler des variations atypiques. Cette procédure ne constitue pas un test formel de rupture structurelle ni une méthode de segmentation des régimes.
+
+### 11.3 Conséquences et améliorations recommandées
+
+- Décrire les exogènes historiques comme observées à la date cible et les exogènes futures comme projetées ; ne pas revendiquer une causalité stricte de toutes les colonnes.
+- Évaluer séparément la qualité des projections exogènes par backtesting temporel.
+- Envisager une calibration des modèles sur des exogènes historiques elles-mêmes prédites à chaque origine (pseudo-out-of-sample), afin de réduire le décalage train–forecast.
+- Ajouter des diagnostics ADF/KPSS et résiduels par fenêtre d'entraînement, sans transformer automatiquement leurs résultats en choix de modèle.
+- Distinguer dans l'interface « choc atypique détecté » de « rupture structurelle confirmée ».
+
+Aucun changement algorithmique n'a été appliqué dans cette étape : les corrections portent sur la précision méthodologique et la transparence des affirmations. Les tests n'ont pas été exécutés.
