@@ -223,7 +223,6 @@ def moving_block_bootstrap_ci(
                 }
 
             valid_starts: list[int] = []
-            date_to_pos = {date: i for i, date in enumerate(uniq_dates)}
             for run in runs:
                 if len(run) >= b_len:
                     valid_starts.extend(int(run[offset]) for offset in range(len(run) - b_len + 1))
