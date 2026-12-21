@@ -34,9 +34,9 @@ Ce document décrit le protocole scientifique du module `09 — Prévisions et i
    - **Train** : apprentissage initial.
    - **Validation** : sélection des hyperparamètres et choix du modèle gagnant.
    - **Test final intact** : évaluation hors échantillon stricte, jamais consultée pendant le tuning.
-2. **Rolling-Origin Backtesting (`TimeSeriesSplit` expansif)** : jusqu'à 4 fenêtres chronologiques glissantes dans le périmètre pré-test afin de mesurer la stabilité (`Backtest std MASE`) et calibrer l'échelle d'erreur hors échantillon.
+2. **Rolling-Origin Backtesting (fenêtre expansive)** : jusqu'à 4 origines pré-test ; les dates doivent être régulières, uniques et sans lacune. Ce backtesting est un diagnostic de stabilité pré-test, mais il n'est pas indépendant du tuning actuel : les hyperparamètres sont réglés sur Validation avant que les folds Train + Validation soient calculés. Il ne doit donc pas être présenté comme une validation imbriquée indépendante.
 3. **Métriques calculées (`src/forecasting/evaluation.py`)** :
-   - `MAE`, `RMSE`, `MAPE` (désactivé si valeurs nulles), `sMAPE`, **`MASE`** (rapport MAE / MAE naïve en échantillon ; $\text{MASE} < 1,0$ démontre un gain par rapport au naïf), `R²` (complémentaire) et **couverture empirique des intervalles de prévision** (`PICP 80 %`, `PICP 95 %`).
+   - `MAE`, `RMSE`, `MAPE` (désactivé si valeurs nulles), `sMAPE`, **`MASE`** (rapport MAE / échelle naïve saisonnière en échantillon lorsque la fréquence est mensuelle, avec un lag de 12 ; lag 1 sinon), `R²` (complémentaire) et **couverture empirique des intervalles de prévision** (`PICP 80 %`, `PICP 95 %`).
 4. **Règle de parcimonie** : si un modèle complexe améliore le meilleur modèle de référence simple de moins de 2 % sur la Validation, le modèle simple est automatiquement privilégié.
 
 ---
