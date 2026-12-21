@@ -262,7 +262,14 @@ def run_rolling_origin_backtest(
         if retune_each_origin:
             inner_val_len = min(h_eff, max(2, len(y_tr) // 5))
             inner_train_end = len(y_tr) - inner_val_len
-            min_inner_train = 24 if frequency == "MS" else 4
+            if frequency == "YS":
+                min_inner_train = 4
+            elif model_key in ("sarima", "sarimax"):
+                min_inner_train = 30
+            elif model_key in ("random_forest", "xgboost"):
+                min_inner_train = 24
+            else:
+                min_inner_train = 12
             if inner_train_end < min_inner_train:
                 # Ne jamais réutiliser un réglage appris sur une Validation future.
                 skipped_folds += 1
