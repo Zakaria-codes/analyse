@@ -59,6 +59,19 @@ def test_series_eligibility_and_complex_model_guards(real_df: pd.DataFrame) -> N
     assert "xgboost" in ipc.eligible_models
     assert ipc.projection_2030_justified is True
 
+    # Même série tronquée à environ 36 mois : l'horizon jusqu'en 2030 dépasse l'historique.
+    ipc_short = real_df[
+        (real_df["Segment"] == "Contexte_Economique_IPC")
+        & (real_df["Zone"] == "Casablanca")
+        & (real_df["Date"] >= "2023-09")
+    ].copy()
+    short_prep = prepare_forecast_series(
+        ipc_short, "ipc_transport", segment="Contexte_Economique_IPC", zone="Casablanca"
+    )
+    assert short_prep.n_observed < 52
+    assert short_prep.projection_2030_justified is False
+    assert "horizon" in short_prep.projection_2030_reason.lower()
+
     # Audit global du catalogue
     audit = audit_forecastable_series(real_df)
     assert len(audit) >= 10
