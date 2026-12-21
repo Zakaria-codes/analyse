@@ -286,3 +286,16 @@ L'ancien seuil autorisait une projection 2030 dès 36 observations mensuelles (o
 - Exemple : pour une série mensuelle terminant en août 2026, il reste 52 mois à extrapoler ; 36 observations ne suffisent plus. Une série dont l'historique couvre au moins 52 mois peut passer ce garde-fou, sous réserve des autres conditions d'éligibilité.
 
 Ce garde-fou évite de présenter une extrapolation plus longue que l'expérience temporelle disponible comme une projection 2030 statistiquement justifiée. Il ne garantit pas la stabilité des régimes ni la qualité du modèle.
+
+
+## 16. Validation des entrées au point d'entraînement des modèles
+
+Le garde-fou temporel du backtesting ne suffisait pas : `fit_and_forecast` est aussi appelée directement par le pipeline de prévision, les outils de sensibilité et des scripts. La fonction valide maintenant elle-même :
+
+- fréquence strictement mensuelle (`MS`) ou annuelle (`YS`) ;
+- horizon entier strictement positif ;
+- cible unidimensionnelle, avec au moins deux valeurs, toutes finies ;
+- égalité des longueurs dates/cible ;
+- dates valides, uniques, croissantes et sans période calendaire manquante.
+
+Des tests de régression couvrent horizon nul, longueurs incohérentes, lacune mensuelle et valeur infinie. Cela empêche qu'un appel direct hors du pipeline principal produise une prévision à partir d'une série temporelle irrégulière.
