@@ -376,7 +376,7 @@ Une nouvelle série de tests de régression a été ajoutée à la branche afin 
 - `tests/test_forecasting_visualization.py` : séparation visuelle Train/Validation/Test, intervalles futurs, comparaisons MASE, folds de backtesting, projections annuelles et résidus.
 - `tests/test_statistical_visualization.py` : histogramme/KDE, ECDF, quantiles, matrice de corrélation, nuage de points, moyennes mobiles, heatmap annuelle et profil saisonnier.
 
-Au total, **44 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
+Au total, **47 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
 
 Une formulation du pied de page UI a également été corrigée : « 18 sources officielles » devient « 18 références documentaires », cohérent avec l'audit de provenance qui constate que les pièces primaires tabulaires ne sont pas archivées dans le dépôt.
 
@@ -396,4 +396,4 @@ La revue de `src/reconstruction/comparison.py` a révélé que le critère « CS
 - En l'absence de chemin vérifiable, le critère est explicitement faux ; la comparaison de deux DataFrames ne peut pas prouver l'intégrité du fichier source.
 - Le pipeline transmet le chemin d'entrée et l'empreinte déjà vérifiée à la comparaison.
 
-Deux tests ciblés couvrent l'absence de preuve et le cas où le hash correspond. Ils sont ajoutés mais restent non exécutés tant qu'aucun run CI/local n'est disponible.
+Deux tests ciblés couvrent l'absence de preuve et le cas où le hash correspond. Une seconde valeur codée en dur a également été repérée dans le critère « estimations non validées conservées et identifiées » ; elle est maintenant calculée à partir des métadonnées. Les cellules non validées doivent être soit inchangées, soit explicitement identifiées comme ajustements dérivés cohérents, et leur statut candidat doit rester identique au statut original. Le libellé de métadonnées a été corrigé pour distinguer ces deux situations. Trois tests supplémentaires vérifient ces règles. Tous ces tests sont ajoutés mais restent non exécutés tant qu'aucun run CI/local n'est disponible.
