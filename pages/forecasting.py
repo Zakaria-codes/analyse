@@ -240,7 +240,7 @@ def render_page() -> None:
                 f"Projection exploratoire — série à {rec_pct_series:.1f} % reconstruite",
                 f"{vintage_audit.get('evaluation_regime', '')}. Les métriques de test mesurent l'adéquation sur des "
                 "valeurs mensuelles reconstruites (et non des relevés mensuels directs). La règle de parcimonie privilégie "
-                "les baselines robustes lorsqu'aucun modèle complexe ne démontre de gain net en backtesting.",
+                "les baselines robustes lorsqu'aucun modèle complexe ne démontre de gain net sur la Validation.",
                 warning=True,
             )
         last_hist_val = float(hist_df["value"].iloc[-1])
@@ -261,7 +261,7 @@ def render_page() -> None:
                 {
                     "label": "Test MASE (intact)",
                     "value": format_number(t_met["mase"], 3),
-                    "unit": "< 1 = bat Naïf",
+                    "unit": "< 1 = bat naïf saisonnier (échelle Train)",
                     "period": f"Test : {split_meta['test_start']} → {split_meta['test_end']}",
                     "tone": "success" if (t_met["mase"] is not None and t_met["mase"] < 1.0) else "amber",
                 },
@@ -456,6 +456,11 @@ def render_page() -> None:
         )
         bt_art = pipe["models"][bt_model]
         bt_data = bt_art["backtest"]
+        st.caption(
+            f"Nested tuning par origine : {bt_data.get('n_folds_completed', 0)} fold(s) terminé(s) · "
+            f"{bt_data.get('n_folds_skipped', 0)} ignoré(s) pour historique insuffisant. "
+            "Chaque fold retune uniquement sur son passé ; les folds ignorés ne sont pas remplacés par un réglage futur."
+        )
 
         c_bt1, c_bt2 = st.columns([1.3, 1.0], gap="medium")
         with c_bt1:
@@ -480,7 +485,10 @@ def render_page() -> None:
                 key="fc_export_bt",
             )
         else:
-            st.info("Historique insuffisant pour découper plusieurs fenêtres de backtesting.")
+            st.info(
+                "Aucun fold imbriqué exploitable : l'historique antérieur est trop court pour retuner "
+                "sans utiliser d'information future. Le backtesting n'est pas interprété comme preuve de performance."
+            )
 
     # =========================================================================
     # ONGLET 5 : INCERTITUDE ET FIABILITÉ
