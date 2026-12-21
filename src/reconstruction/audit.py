@@ -40,6 +40,78 @@ def _format_md_table(rows: list[dict[str, Any]], columns: list[str]) -> str:
     return "\n".join([header, sep] + body) + "\n"
 
 
+def _calendar_aware_step_metrics(
+    dates: pd.Series | np.ndarray,
+    values: pd.Series | np.ndarray,
+) -> dict[str, float | int | None]:
+    """Calcule les variations mensuelles sans jamais franchir une lacune calendaire."""
+    date_values = pd.to_datetime(pd.Series(dates), errors="coerce")
+    numeric_values = pd.to_numeric(pd.Series(values), errors="coerce")
+    work = pd.DataFrame({"date": date_values, "value": numeric_values})
+    work = work.dropna(subset=["date", "value"])
+    work = work[np.isfinite(work["value"]) & (work["value"] > 0)].sort_values("date")
+    if work.empty:
+        return {
+            "n": 0,
+            "jan_mean_pct": None,
+            "other_mean_pct": None,
+            "jan_other_ratio": None,
+            "monthly_share_std": None,
+            "year_profile_corr": None,
+        }
+
+    work["_year"] = work["date"].dt.year
+    work["_month"] = work["date"].dt.month
+    work["_serial"] = work["_year"] * 12 + work["_month"]
+    serial = work["_serial"].to_numpy(dtype=int)
+    vals = work["value"].to_numpy(dtype=float)
+    consecutive = np.diff(serial) == 1
+    if consecutive.any():
+        changes = np.abs(vals[1:][consecutive] / vals[:-1][consecutive] - 1.0) * 100.0
+        current_months = work["_month"].to_numpy(dtype=int)[1:][consecutive]
+        jan = changes[current_months == 1]
+        other = changes[current_months != 1]
+    else:
+        jan = np.array([], dtype=float)
+        other = np.array([], dtype=float)
+
+    # Un profil annuel n'est comparable que si les 12 mois sont présents une seule fois.
+    pivot = work.pivot_table(index="_year", columns="_month", values="value", aggfunc="first")
+    pivot = pivot.reindex(columns=range(1, 13))
+    complete_years = pivot.dropna(axis=0, how="any")
+    complete_years = complete_years.loc[complete_years.sum(axis=1) > 0]
+    share_std = None
+    year_corr = None
+    if not complete_years.empty:
+        normalized = complete_years.div(complete_years.sum(axis=1), axis=0)
+        share_std = float(normalized.std(axis=0).mean())
+        correlations = []
+        years = normalized.index.to_numpy(dtype=int)
+        for i in range(len(normalized) - 1):
+            if years[i + 1] == years[i] + 1:
+                corr = normalized.iloc[i].corr(normalized.iloc[i + 1])
+                if np.isfinite(corr):
+                    correlations.append(float(corr))
+        if correlations:
+            year_corr = float(np.mean(correlations))
+
+    jan_mean = float(np.mean(jan)) if len(jan) else None
+    other_mean = float(np.mean(other)) if len(other) else None
+    ratio = (
+        jan_mean / other_mean
+        if jan_mean is not None and other_mean is not None and other_mean > 1e-6
+        else None
+    )
+    return {
+        "n": int(len(work)),
+        "jan_mean_pct": jan_mean,
+        "other_mean_pct": other_mean,
+        "jan_other_ratio": ratio,
+        "monthly_share_std": share_std,
+        "year_profile_corr": year_corr,
+    }
+
+
 def run_baseline_audit(
     df: pd.DataFrame,
     csv_path: str | Path = "mobilite_casa_settat_final.csv",
@@ -146,35 +218,25 @@ def run_baseline_audit(
     for seg, zone, col in step_targets:
         sub = df[(df["Segment"] == seg) & (df["Zone"] == zone)].sort_values("Date").copy()
         sub["_v"] = pd.to_numeric(sub[col], errors="coerce")
-        sub = sub[sub["_v"].notna() & (sub["_v"] > 0)].copy()
-        if len(sub) < 14:
+        metrics = _calendar_aware_step_metrics(sub["Date"], sub["_v"])
+        if metrics["n"] < 14:
             continue
-        sub["abs_mom"] = sub["_v"].pct_change().abs() * 100.0
-        jan_mom = sub[sub["Mois"] == 1]["abs_mom"].dropna()
-        other_mom = sub[sub["Mois"] != 1]["abs_mom"].dropna()
-
-        # Mesurer aussi la répétition identique du profil saisonnier (std moyenne des parts mensuelles)
-        piv = sub.pivot_table(index="Annee", columns="Mois", values="_v").dropna()
-        share_std = np.nan
-        yoy_corr = np.nan
-        if len(piv) >= 2:
-            norm = piv.div(piv.sum(axis=1), axis=0)
-            share_std = float(norm.std(axis=0).mean())
-            corrs = [norm.iloc[i].corr(norm.iloc[i + 1]) for i in range(len(norm) - 1)]
-            yoy_corr = float(np.nanmean(corrs))
-
-        ratio = float(jan_mom.mean() / max(1e-6, other_mom.mean())) if len(jan_mom) > 0 and len(other_mom) > 0 else np.nan
+        jan_mean = metrics["jan_mean_pct"]
+        other_mean = metrics["other_mean_pct"]
+        ratio = metrics["jan_other_ratio"]
+        share_std = metrics["monthly_share_std"]
+        yoy_corr = metrics["year_profile_corr"]
         step_jump_rows.append(
             {
                 "Segment": seg,
                 "Zone": zone,
                 "Indicateur": col,
-                "n": int(len(sub)),
-                "|MoM| Jan (%)": round(float(jan_mom.mean()), 2) if len(jan_mom) else np.nan,
-                "|MoM| Fév–Déc (%)": round(float(other_mom.mean()), 2) if len(other_mom) else np.nan,
-                "Ratio Jan/Autres": round(ratio, 2) if np.isfinite(ratio) else np.nan,
-                "Écart-type parts mens.": round(share_std, 5) if np.isfinite(share_std) else np.nan,
-                "Corr. profil N/N+1": round(yoy_corr, 4) if np.isfinite(yoy_corr) else np.nan,
+                "n": int(metrics["n"]),
+                "|MoM| Jan (%)": round(jan_mean, 2) if jan_mean is not None else np.nan,
+                "|MoM| Fév–Déc (%)": round(other_mean, 2) if other_mean is not None else np.nan,
+                "Ratio Jan/Autres": round(ratio, 2) if ratio is not None else np.nan,
+                "Écart-type parts mens.": round(share_std, 5) if share_std is not None else np.nan,
+                "Corr. profil N/N+1": round(yoy_corr, 4) if yoy_corr is not None else np.nan,
             }
         )
 
