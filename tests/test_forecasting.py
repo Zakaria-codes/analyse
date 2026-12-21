@@ -367,3 +367,23 @@ def test_rolling_origin_backtest_retunes_inside_each_fold() -> None:
     assert result["n_folds_skipped"] >= 0
     assert result["folds_df"]["Tuning imbriqué"].all()
     assert len(result["residuals"]) == len(result["predictions_df"])
+
+
+def test_fit_and_forecast_rejects_irregular_or_non_finite_inputs() -> None:
+    dates = pd.Series(pd.date_range("2020-01-01", periods=24, freq="MS"))
+    values = np.linspace(10.0, 30.0, 24)
+
+    with pytest.raises(ValueError, match="horizon"):
+        fit_and_forecast("naive", dates, values, horizon=0)
+
+    with pytest.raises(ValueError, match="Longueurs incompatibles"):
+        fit_and_forecast("naive", dates, values[:-1], horizon=3)
+
+    with pytest.raises(ValueError, match="sans lacune"):
+        fit_and_forecast("naive", dates.drop(index=12).reset_index(drop=True),
+                         np.delete(values, 12), horizon=3)
+
+    invalid = values.copy()
+    invalid[4] = np.inf
+    with pytest.raises(ValueError, match="valeurs finies"):
+        fit_and_forecast("naive", dates, invalid, horizon=3)
