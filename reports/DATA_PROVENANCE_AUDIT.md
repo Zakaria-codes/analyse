@@ -442,3 +442,19 @@ Trois tests supplémentaires couvrent la correspondance du journal, les bornes i
 Le validateur UI analysait d'abord les dates au format `%Y-%m`, puis utilisait un parsing sans format explicite pour les valeurs restantes. Ce fallback déclenchait un avertissement pandas « Could not infer format » et rendait le comportement dépendant de l'inférence dateutil.
 
 Le fallback utilise maintenant `format="mixed"`, disponible dans la version minimale pandas 2.2 du projet. Les dates hétérogènes sont ainsi interprétées explicitement ligne par ligne, tandis que les dates réellement invalides restent mises en quarantaine. Trois tests couvrent les formats mixtes, les valeurs numériques infinies/hors bornes et les clés dupliquées ou colonnes obligatoires absentes. Ils sont ajoutés mais non exécutés.
+
+## 28. Sélection des méthodes de désagrégation annuelle — contraintes réellement bloquantes
+
+La revue de `src/reconstruction/method_selection.py` a révélé un écart entre la documentation de la fonction et son comportement : le respect de la contrainte de réconciliation annuelle était annoncé comme critère de sélection, mais les méthodes étaient initialement classées uniquement par sMAPE.
+
+### Correction appliquée
+
+- Pour `annual_disaggregation`, une méthode n'est désormais admissible que si l'erreur de réconciliation est mesurée et strictement inférieure à 0,05 %.
+- L'agrégation retient le pire écart absolu parmi les scénarios d'une méthode ; une moyenne ne peut donc plus masquer un scénario qui viole la contrainte.
+- Une valeur manquante ne vaut jamais preuve de réconciliation.
+- Si la baseline habituelle n'est pas admissible, le rapport identifie une baseline réellement admissible et n'annonce pas artificiellement une adoption par rapport à une méthode exclue.
+
+Trois tests ciblés couvrent la violation de contrainte, l'absence de preuve et le cas où un seul scénario viole la contrainte. Les métriques de reconstruction valident aussi maintenant les dimensions, longueurs, masques, calendriers et types de contrainte avant calcul, avec des tests négatifs associés.
+
+**Statut :** changements publiés sur la branche d'audit. Leur exécution reste à confirmer ; aucun résultat de test n'est revendiqué pour ces nouveaux cas.
+
