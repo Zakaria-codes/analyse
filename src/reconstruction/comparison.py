@@ -276,10 +276,10 @@ def compare_original_vs_candidate(
 
     # 4. Vérification des 14 critères d'acceptation (Phase 15)
     criteria = [
-        ("1. Observations officielles inchangées (462/462)", pres["passed"]),
+        ("1. Observations officielles inchangées (valeurs et positions)", pres["passed"]),
         ("2. CSV original intact (SHA-256 vérifié)", bool(original_file_check["immutable"])),
-        ("3. Schéma 48 colonnes identique", list(original_df.columns) == list(candidate_df.columns)),
-        ("4. Clés d'observation préservées (6 724)", len(original_df) == len(candidate_df) and original_df[["Date", "Segment", "Zone"]].equals(candidate_df[["Date", "Segment", "Zone"]])),
+        ("3. Schéma identique entre original et candidat", list(original_df.columns) == list(candidate_df.columns)),
+        ("4. Clés d'observation préservées (Date, Segment, Zone)", len(original_df) == len(candidate_df) and original_df[["Date", "Segment", "Zone"]].equals(candidate_df[["Date", "Segment", "Zone"]])),
         ("5. Bilans officiels & TCSP 2025 respectés", (phys_cand["tcsp_2025_max_monthly_error"] or 0.0) < 1e-6 and phys_cand["sr_non_integer_annual_sums"] == 0),
         ("6. Contraintes physiques 100 % conformes (0 décimale interdite, 0 négatif)", phys_cand["all_passed"]),
         ("7. Cellules modifiées reliées à une méthode et une justification", _check_change_log_traceability(metadata_df, change_log_df)),
