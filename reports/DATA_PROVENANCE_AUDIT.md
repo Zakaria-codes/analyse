@@ -474,3 +474,11 @@ La sensibilité des trajectoires reconstruites par rapport à l'IPC carburants a
 
 **Statut :** corrections et tests publiés ; exécution à confirmer par CI ou dans l'environnement local.
 
+## 31. Trajectoires de sensibilité — intégrité des calendriers et des corrélations différenciées
+
+La génération des trajectoires réconciliées vérifie maintenant que les séries, années et mois ont des dimensions et longueurs cohérentes, que les dates calendaires sont valides et que les valeurs centrales sont finies. La réconciliation annuelle est limitée aux années contenant exactement les douze mois distincts ; un groupe de douze lignes avec un mois dupliqué n'est plus traité comme une année complète.
+
+Les corrélations différenciées entre trajectoires et IPC carburants excluent également les transitions qui traversent des lacunes. Si le nombre de transitions consécutives ou la variabilité est insuffisant, la métrique est explicitement déclarée non calculable plutôt que de produire une corrélation artificielle.
+
+Deux tests couvrent les calendriers dupliqués et les longueurs incohérentes. Tests ajoutés, exécution à confirmer.
+
