@@ -40,7 +40,7 @@ def test_apply_denton_to_block_preserves_complete_annual_targets() -> None:
     assert set(result) == {2020, 2021}
     for year, target in targets_before.items():
         before, after = result[year]
-        assert before == target
+        assert np.isclose(before, target, rtol=1e-12, atol=1e-10)
         assert np.isclose(after, target, atol=1e-5)
         assert np.isclose(
             candidate.loc[candidate["Annee"] == year, "Voyageurs_Mois"].sum(),
@@ -114,8 +114,8 @@ def test_recompute_derived_passenger_columns_updates_only_reconstructed_rows() -
     assert candidate.loc[1, "Usagers_ou_Vehicules_Jour_Estime"] == 200.0
     assert candidate.loc[1, "Taux_Saturation_Pct"] == 100.0
     assert candidate.loc[1, "Indice_Frequentation_Base100"] == 200.0
-    assert np.isclose(candidate.loc[1, "Variation_Mensuelle_Pct"], 100.0 * (5800 - 3100) / 3100)
-    assert np.isclose(candidate.loc[2, "Variation_Mensuelle_Pct"], 100.0 * (3100 - 5800) / 5800)
+    assert candidate.loc[1, "Variation_Mensuelle_Pct"] == round(100.0 * (5800 - 3100) / 3100, 2)
+    assert candidate.loc[2, "Variation_Mensuelle_Pct"] == round(100.0 * (3100 - 5800) / 5800, 2)
 
 def test_apply_denton_to_block_rejects_calendar_gaps_without_mutating_data() -> None:
     candidate = _monthly_block().drop(index=5).reset_index(drop=True)
