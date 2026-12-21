@@ -1,6 +1,6 @@
 # Mise à jour QA — 21 décembre 2026
 
-> Dernière exécution complète rapportée localement par l'utilisatrice, **avant les deux nouveaux tests de provenance/reconstruction de ce commit** : **215 passed, 0 failed, 25 warnings**, couverture **67 %**, Python 3.12.16, pytest 9.2.0, durée 181,79 s. Cette exécution n'est pas une validation du présent commit ; relancer la suite complète après synchronisation et régénération des métadonnées. Aucun résultat GitHub Actions n'est revendiqué ici.
+> Dernière exécution complète rapportée localement le 21/12/2026, après régénération des métadonnées : **217 passed, 0 failed, 25 warnings**, couverture globale **67 %**, durée **163,62 s**. Les 25 avertissements restent à classifier à partir du détail `pytest -ra` ; ils ne sont pas assimilés à des échecs. Aucun résultat GitHub Actions n'est revendiqué : aucune exécution `push` n'a été retournée pour le commit audité.
 
 Les deux nouveaux tests ajoutés vérifient les ancres RGPH 2014/2024 contre les tableaux HCP et empêchent les lacunes de 48/60 mois d'être présentées comme directement validées.
 
