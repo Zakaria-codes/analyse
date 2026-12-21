@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from src.reconstruction.comparison import (
     _check_change_log_traceability,
+    _check_tcsp_sr_integrity,
+    _count_physical_observations,
     _check_uncertainty_metadata,
     _check_unvalidated_metadata,
     compare_original_vs_candidate,
@@ -185,3 +188,45 @@ def test_uncertainty_metadata_rejects_arbitrary_fixed_width_intervals() -> None:
     )
 
     assert _check_uncertainty_metadata(metadata) is False
+
+
+def test_tcsp_sr_criterion_requires_complete_monthly_coverage_and_sr_data() -> None:
+    months = pd.date_range("2025-01-01", periods=12, freq="MS")
+    rows = []
+    for segment in ("Tramway_Casa", "Busway_Casa", "TCSP_Casa_Combine"):
+        for date in months:
+            rows.append(
+                {
+                    "Segment": segment,
+                    "Annee": 2025,
+                    "Mois": date.month,
+                    "Voyageurs_Mois": 100.0,
+                }
+            )
+    rows.append(
+        {
+            "Segment": "Securite_Routiere",
+            "Annee": 2020,
+            "Mois": 1,
+            "Voyageurs_Mois": np.nan,
+            "Nombre_Accidents": 10,
+        }
+    )
+    frame = pd.DataFrame(rows)
+    physical = {"tcsp_2025_max_monthly_error": 0.0, "sr_non_integer_annual_sums": 0}
+
+    assert _check_tcsp_sr_integrity(frame, physical) is True
+    assert _check_tcsp_sr_integrity(frame.iloc[:-1], physical) is False
+    assert _check_tcsp_sr_integrity(frame, {"tcsp_2025_max_monthly_error": None, "sr_non_integer_annual_sums": 0}) is False
+
+
+def test_physical_observation_counter_uses_native_indicator_rows() -> None:
+    frame = pd.DataFrame(
+        {
+            "Segment": ["Tramway_Casa", "Bus_Casa"],
+            "Voyageurs_Mois": [100.0, 200.0],
+        }
+    )
+
+    assert _count_physical_observations(frame) >= 1
+    assert _count_physical_observations(pd.DataFrame()) == 0
