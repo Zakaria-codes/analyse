@@ -23,7 +23,7 @@ import pandas as pd
 
 from src.reconstruction.indicator_registry import RECONSTRUCTION_SPECS
 from src.reconstruction.method_selection import select_best_methods_from_validation
-from src.reconstruction.provenance import verify_official_rows_preserved
+from src.reconstruction.provenance import verify_official_rows_preserved, verify_original_dataset_immutability
 from src.reconstruction.reconciliation import verify_physical_constraints
 
 
@@ -58,9 +58,23 @@ def compare_original_vs_candidate(
     metadata_df: pd.DataFrame,
     change_log_df: pd.DataFrame,
     validation_out: dict[str, Any],
+    original_csv_path: str | Path | None = None,
+    expected_original_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Produit la comparaison complète Original vs Candidat (Phase 9)."""
+    """Produit la comparaison complète Original vs Candidat (Phase 9).
+
+    Le critère d'intégrité du CSV n'est validé que si un fichier est fourni et son SHA-256
+    vérifié explicitement ; la comparaison de DataFrames seule ne peut pas prouver son intégrité.
+    """
     pres = verify_official_rows_preserved(original_df, candidate_df)
+    original_file_check = (
+        verify_original_dataset_immutability(
+            original_csv_path,
+            expected_sha256=expected_original_sha256 or ORIGINAL_CSV_SHA256,
+        )
+        if original_csv_path is not None and Path(original_csv_path).is_file()
+        else {"immutable": False, "path": str(original_csv_path) if original_csv_path is not None else None}
+    )
     phys_orig = verify_physical_constraints(original_df)
     phys_cand = verify_physical_constraints(candidate_df)
     decisions = select_best_methods_from_validation(validation_out["results_df"])
@@ -150,7 +164,7 @@ def compare_original_vs_candidate(
     # 4. Vérification des 14 critères d'acceptation (Phase 15)
     criteria = [
         ("1. Observations officielles inchangées (462/462)", pres["passed"]),
-        ("2. CSV original intact (SHA-256 vérifié)", True),
+        ("2. CSV original intact (SHA-256 vérifié)", bool(original_file_check["immutable"])),
         ("3. Schéma 48 colonnes identique", list(original_df.columns) == list(candidate_df.columns)),
         ("4. Clés d'observation préservées (6 724)", len(original_df) == len(candidate_df) and original_df[["Date", "Segment", "Zone"]].equals(candidate_df[["Date", "Segment", "Zone"]])),
         ("5. Bilans officiels & TCSP 2025 respectés", (phys_cand["tcsp_2025_max_monthly_error"] or 0.0) < 1e-6 and phys_cand["sr_non_integer_annual_sums"] == 0),
@@ -170,6 +184,7 @@ def compare_original_vs_candidate(
     return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "preservation": pres,
+        "original_file_check": original_file_check,
         "physical_original": phys_orig,
         "physical_candidate": phys_cand,
         "step_jumps": step_rows,
