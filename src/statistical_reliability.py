@@ -250,14 +250,24 @@ def moving_block_bootstrap_ci(
                 for dt in uniq_dates
             ]
             rng = np.random.default_rng(seed)
-            n_blocks_draw = int(np.ceil(n_t / b_len))
+            date_bucket_sizes = [len(bucket) for bucket in date_buckets]
             boot_stats = np.empty(n_boot, dtype=float)
+            bootstrap_sample_sizes = np.empty(n_boot, dtype=int)
             for i in range(n_boot):
-                starts = rng.choice(valid_starts, size=n_blocks_draw, replace=True)
                 sampled_dates: list[np.ndarray] = []
-                for start_pos in starts:
-                    sampled_dates.extend(date_buckets[start_pos : start_pos + b_len])
-                sample = np.concatenate(sampled_dates)[: len(panel)]
+                sampled_rows = 0
+                # Tirer des blocs complets jusqu'à atteindre l'effectif cible.
+                # Ne jamais tronquer le dernier cluster-date : le panel peut être déséquilibré.
+                while sampled_rows < len(panel):
+                    start_pos = int(rng.choice(valid_starts))
+                    for date_pos in range(start_pos, start_pos + b_len):
+                        bucket = date_buckets[date_pos]
+                        sampled_dates.append(bucket)
+                        sampled_rows += len(bucket)
+                        if sampled_rows >= len(panel):
+                            break
+                sample = np.concatenate(sampled_dates)
+                bootstrap_sample_sizes[i] = len(sample)
                 boot_stats[i] = float(statistic_fn(sample))
 
             alpha = 1.0 - confidence
@@ -272,6 +282,8 @@ def moving_block_bootstrap_ci(
                 "resampling_mode": "date_cluster_block",
                 "valid_block_starts": int(len(valid_starts)),
                 "max_contiguous_run": int(max_run),
+                "bootstrap_sample_size_min": int(bootstrap_sample_sizes.min()),
+                "bootstrap_sample_size_max": int(bootstrap_sample_sizes.max()),
                 "note": (
                     f"Bootstrap par clusters de dates : blocs de {b_len} périodes contiguës, "
                     f"{len(valid_starts)} départs admissibles, {n_t} dates et "
