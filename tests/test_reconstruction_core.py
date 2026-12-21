@@ -171,3 +171,58 @@ def test_gap_masks_create_interior_blocks_of_requested_lengths() -> None:
 
 def test_gap_mask_builder_returns_no_scenarios_for_short_series() -> None:
     assert _build_gap_masks(11, ["isolated_random", "block_3"]) == []
+
+def test_annual_method_selection_rejects_method_violating_reconciliation() -> None:
+    rows = pd.DataFrame(
+        [
+            {
+                "family": "passenger_demand",
+                "experiment_type": "annual_disaggregation",
+                "method": "proportional_disaggregation",
+                "n_eval": 24,
+                "smape_pct": 10.0,
+                "rmse": 10.0,
+                "annual_reconcil_err_pct": 0.01,
+                "jan_step_ratio": 1.8,
+                "growth_distortion_pp": 2.0,
+            },
+            {
+                "family": "passenger_demand",
+                "experiment_type": "annual_disaggregation",
+                "method": "pchip",
+                "n_eval": 24,
+                "smape_pct": 2.0,
+                "rmse": 2.0,
+                "annual_reconcil_err_pct": 0.08,
+                "jan_step_ratio": 1.0,
+                "growth_distortion_pp": 0.2,
+            },
+        ]
+    )
+
+    decision = select_best_methods_from_validation(rows)[
+        ("passenger_demand", "annual_disaggregation")
+    ]
+    assert decision.selected_method == "proportional_disaggregation"
+    assert decision.adopt_change is False
+
+
+def test_annual_method_selection_rejects_missing_reconciliation_evidence() -> None:
+    rows = pd.DataFrame(
+        [
+            {
+                "family": "passenger_demand",
+                "experiment_type": "annual_disaggregation",
+                "method": "proportional_disaggregation",
+                "n_eval": 24,
+                "smape_pct": 10.0,
+                "rmse": 10.0,
+                "annual_reconcil_err_pct": np.nan,
+                "jan_step_ratio": 1.8,
+                "growth_distortion_pp": 2.0,
+            }
+        ]
+    )
+
+    assert select_best_methods_from_validation(rows) == {}
+
