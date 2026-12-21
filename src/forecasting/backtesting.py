@@ -395,31 +395,46 @@ def build_annual_2030_projection(
             return float(vals.sum())
         return float(vals.mean())
 
-    # MI-052 : simulations jointes corrélées (AR(1) rho=0.7 sur résidus mensuels) pour bornes annuelles
-    # lorsque des mois projetés sont agrégés en cumul ou moyenne pondérée annuelle
+    # MI-052 : dépendance mensuelle inconnue -> sensibilité des bornes annuelles à rho.
+    # rho=0.70 reste le scénario central historique ; 0.00 et 0.90 encadrent des hypothèses plausibles.
     rng_annual = np.random.default_rng(2025)
     n_sim = 500
     fut_mask_all = combined["type"] == "Projection"
-    sim_paths = None
+    sim_paths_by_rho: dict[float, pd.DataFrame] = {}
     if prepared.frequency == "MS" and fut_mask_all.any() and (is_additive_flow or is_daily_rate):
         n_fut = int(fut_mask_all.sum())
         fut_slice = combined.loc[fut_mask_all].sort_values("date")
-        # Reconstituer les demi-largeurs 95% marginales par horizon
         half_95 = np.maximum(
             0.0,
             (fut_slice["upper_95"].to_numpy(dtype=float) - fut_slice["lower_95"].to_numpy(dtype=float)) / 2.0,
         )
         sd_h = half_95 / 1.959963984540054
-        rho = 0.70
-        z = np.zeros((n_sim, n_fut), dtype=float)
-        eps = rng_annual.standard_normal((n_sim, n_fut))
-        for t in range(n_fut):
-            z[:, t] = eps[:, t] if t == 0 else (rho * z[:, t - 1] + np.sqrt(1.0 - rho ** 2) * eps[:, t])
         pt = fut_slice["value"].to_numpy(dtype=float)
-        sim_fut = pt[None, :] + z * sd_h[None, :]
-        if allow_non_negative:
-            sim_fut = np.maximum(0.0, sim_fut)
-        sim_paths = pd.DataFrame(sim_fut.T, index=fut_slice.index)
+        # Nombres aléatoires communs : les écarts entre rho ne dépendent pas d'un tirage différent.
+        eps = rng_annual.standard_normal((n_sim, n_fut))
+        for rho in (0.0, 0.70, 0.90):
+            z = np.zeros((n_sim, n_fut), dtype=float)
+            for t in range(n_fut):
+                z[:, t] = eps[:, t] if t == 0 else (
+                    rho * z[:, t - 1] + np.sqrt(1.0 - rho ** 2) * eps[:, t]
+                )
+            sim_fut = pt[None, :] + z * sd_h[None, :]
+            if allow_non_negative:
+                sim_fut = np.maximum(0.0, sim_fut)
+            sim_paths_by_rho[rho] = pd.DataFrame(sim_fut.T, index=fut_slice.index)
+
+    def _annual_simulations(g_df: pd.DataFrame, paths: pd.DataFrame) -> np.ndarray:
+        days_g = pd.to_datetime(g_df["date"]).dt.days_in_month.to_numpy(dtype=float)
+        ann_sims = np.zeros(n_sim, dtype=float)
+        for idx_row, row_g in g_df.iterrows():
+            weight = float(pd.Timestamp(row_g["date"]).days_in_month) if is_daily_rate else 1.0
+            if row_g["type"] == "Projection" and idx_row in paths.index:
+                ann_sims += paths.loc[idx_row].to_numpy(dtype=float) * weight
+            else:
+                ann_sims += float(row_g["value"]) * weight
+        if is_daily_rate and float(np.sum(days_g)) > 0:
+            ann_sims = ann_sims / float(np.sum(days_g))
+        return ann_sims
 
     rows = []
     for yr, g in combined.sort_values("date").groupby("Annee", sort=True):
@@ -428,22 +443,32 @@ def build_annual_2030_projection(
             continue
         is_proj = "Projection" in g["type"].values
         val = _agg_series_col(g, "value")
-        if is_proj and sim_paths is not None and (g["type"] == "Projection").any():
-            days_g = pd.to_datetime(g["date"]).dt.days_in_month.to_numpy(dtype=float)
-            ann_sims = np.zeros(n_sim, dtype=float)
-            for idx_row, row_g in g.iterrows():
-                w_row = float(pd.Timestamp(row_g["date"]).days_in_month) if is_daily_rate else 1.0
-                if row_g["type"] == "Projection" and idx_row in sim_paths.index:
-                    ann_sims += sim_paths.loc[idx_row].to_numpy(dtype=float) * w_row
-                else:
-                    ann_sims += float(row_g["value"]) * w_row
-            if is_daily_rate and float(np.sum(days_g)) > 0:
-                ann_sims = ann_sims / float(np.sum(days_g))
-            lo80 = float(np.quantile(ann_sims, 0.10))
-            hi80 = float(np.quantile(ann_sims, 0.90))
-            lo95 = float(np.quantile(ann_sims, 0.025))
-            hi95 = float(np.quantile(ann_sims, 0.975))
-            interval_basis = "Simulation jointe corrélée (heuristique, ρ=0,70)"
+        rho0_bounds = (np.nan, np.nan)
+        rho90_bounds = (np.nan, np.nan)
+        rho_width_sensitivity = np.nan
+        if is_proj and sim_paths_by_rho:
+            sims_by_rho = {
+                rho: _annual_simulations(g, paths)
+                for rho, paths in sim_paths_by_rho.items()
+            }
+            central_sims = sims_by_rho[0.70]
+            lo80 = float(np.quantile(central_sims, 0.10))
+            hi80 = float(np.quantile(central_sims, 0.90))
+            lo95 = float(np.quantile(central_sims, 0.025))
+            hi95 = float(np.quantile(central_sims, 0.975))
+            rho0_bounds = (
+                float(np.quantile(sims_by_rho[0.0], 0.025)),
+                float(np.quantile(sims_by_rho[0.0], 0.975)),
+            )
+            rho90_bounds = (
+                float(np.quantile(sims_by_rho[0.90], 0.025)),
+                float(np.quantile(sims_by_rho[0.90], 0.975)),
+            )
+            width0 = rho0_bounds[1] - rho0_bounds[0]
+            width90 = rho90_bounds[1] - rho90_bounds[0]
+            if width0 > 1e-12:
+                rho_width_sensitivity = float((width90 / width0 - 1.0) * 100.0)
+            interval_basis = "Simulation jointe heuristique (rho central=0,70 ; sensibilité 0,00–0,90)"
         elif is_proj:
             lo80 = _agg_series_col(g, "lower_80")
             hi80 = _agg_series_col(g, "upper_80")
@@ -463,6 +488,11 @@ def build_annual_2030_projection(
                 "IC 80 % haut": round(hi80, 2),
                 "IC 95 % bas": round(lo95, 2),
                 "IC 95 % haut": round(hi95, 2),
+                "IC 95 % bas (rho=0,00)": round(rho0_bounds[0], 2) if np.isfinite(rho0_bounds[0]) else np.nan,
+                "IC 95 % haut (rho=0,00)": round(rho0_bounds[1], 2) if np.isfinite(rho0_bounds[1]) else np.nan,
+                "IC 95 % bas (rho=0,90)": round(rho90_bounds[0], 2) if np.isfinite(rho90_bounds[0]) else np.nan,
+                "IC 95 % haut (rho=0,90)": round(rho90_bounds[1], 2) if np.isfinite(rho90_bounds[1]) else np.nan,
+                "Élargissement IC95 rho 0→0,9 (%)": round(rho_width_sensitivity, 1) if np.isfinite(rho_width_sensitivity) else np.nan,
                 "Base intervalles": interval_basis,
             }
         )
