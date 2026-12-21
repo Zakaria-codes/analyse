@@ -211,3 +211,22 @@ L'inspection de `build_annual_2030_projection` révèle une hypothèse suppléme
 Par ailleurs, l'autorisation d'une projection jusqu'en 2030 repose principalement sur la date de fin et un seuil minimal de longueur historique. Le résultat reste une extrapolation conditionnelle du modèle choisi ; le code ne construit pas de scénarios externes (démographie, offre de transport, politiques publiques, capacité, chocs) ni d'ensemble de modèles pour quantifier l'incertitude structurelle.
 
 **Améliorations recommandées :** estimer ou faire varier $\rho$ à partir de résidus hors échantillon, présenter une analyse de sensibilité des bornes annuelles (par exemple plusieurs valeurs de corrélation), et distinguer explicitement l'incertitude statistique de l'incertitude de scénario. Ne pas présenter la projection 2030 comme un scénario causal ou une prévision probabiliste garantie.
+
+
+## 12. Comparaison des modèles — correction de l'indépendance du score
+
+### Constat
+
+Le score de sélection mélangeait 50 % de MASE Validation et 50 % de MASE rolling-origin, avec une pénalité de dispersion. Or les hyperparamètres étaient d'abord réglés sur la Validation globale, puis réutilisés dans les folds calculés sur Train + Validation. Les folds pouvaient donc contenir comme cibles des observations déjà utilisées pour choisir les hyperparamètres. Ce score combiné donnait au backtesting un poids de sélection supérieur à son indépendance réelle.
+
+### Correction appliquée
+
+- `select_best_model` classe désormais les modèles uniquement sur la métrique de Validation disponible (MASE prioritaire, sMAPE en repli).
+- Le principe de parcimonie demeure, mais sa marge est appliquée au score Validation seulement.
+- Les scores rolling-origin et leur dispersion restent visibles comme diagnostics, sans influencer la sélection.
+- La comparaison Test inclut désormais deux benchmarks calculés sur exactement la même fenêtre Test : naïf persistant et naïf saisonnier. Les ratios MAE correspondants permettent d'identifier si un modèle bat réellement chacune de ces références hors échantillon, sans confondre MASE (échelle calculée sur Train) et performance sur Test.
+- Tests ajoutés : modifier artificiellement les colonnes Backtest MASE/dispersion ne doit plus changer le modèle sélectionné ; le pipeline doit exposer les deux ratios de référence.
+
+### Limites restantes
+
+Le backtesting n'est pas encore un nested rolling-origin CV : les hyperparamètres restent fixes à ceux du tuning global pendant les folds. Il doit être présenté comme descriptif et non indépendant. La prochaine amélioration algorithmique consiste à retuner les hyperparamètres uniquement sur le passé disponible à chaque origine, puis à comparer les folds avec ce protocole imbriqué. Les métriques Test ne doivent jamais servir à choisir le modèle.
