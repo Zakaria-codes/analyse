@@ -369,12 +369,13 @@ Un test de régression construit deux blocs séparés par une lacune et vérifie
 Une nouvelle série de tests de régression a été ajoutée à la branche afin de couvrir plusieurs modules auparavant peu ou pas couverts par la suite existante :
 
 - `tests/test_reconstruction_core.py` : sélection empirique des méthodes, règle de parcimonie pour les séries économiques, préférence Denton–Cholette lorsque les scores sont proches, métriques de reconstruction, masques de validation déterministes et lacunes intérieures.
+- `tests/test_reconstruction_pipeline_helpers.py` : conservation des totaux annuels Denton–Cholette, refus de modifier un bloc contenant des lignes officielles ou sans année complète, recalcul cohérent des colonnes dérivées du transport.
 - `tests/test_ui_filters.py` : bornes temporelles, presets, initialisation et réinitialisation de l'état persistant, synchronisation widgets/persistance, composition des filtres et résumé des filtres actifs.
 - `tests/test_ui_components.py` : échappement HTML des contenus dynamiques, composants KPI/insight, calcul des parts de fiabilité, export CSV UTF-8 avec BOM et statistiques d'en-tête.
 - `tests/test_forecasting_visualization.py` : séparation visuelle Train/Validation/Test, intervalles futurs, comparaisons MASE, folds de backtesting, projections annuelles et résidus.
 - `tests/test_statistical_visualization.py` : histogramme/KDE, ECDF, quantiles, matrice de corrélation, nuage de points, moyennes mobiles, heatmap annuelle et profil saisonnier.
 
-Au total, **38 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
+Au total, **42 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
 
 Une formulation du pied de page UI a également été corrigée : « 18 sources officielles » devient « 18 références documentaires », cohérent avec l'audit de provenance qui constate que les pièces primaires tabulaires ne sont pas archivées dans le dépôt.
 
