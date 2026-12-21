@@ -158,3 +158,9 @@ HCP (RGPH, IPC Base 2017), Casa Transports / RATP Dev Casablanca, ONCF / AMMC, A
 ## Contexte académique & licence
 
 Projet académique de Data Engineering, Data Science et Business Intelligence dédié à l'analyse de la mobilité urbaine et territoriale dans la région Casablanca–Settat. Les données géographiques OpenStreetMap sont soumises à la licence **ODbL 1.0** (`© OpenStreetMap contributors`). Le code source est distribué sous licence **MIT** (à usage académique et démonstratif).
+
+---
+
+## Audit final de complétion
+
+Un état de livraison fondé sur les preuves disponibles, les limites de provenance, les tests rapportés et les validations encore nécessaires est disponible dans le [rapport d'audit de complétion](reports/PROJECT_COMPLETION_AUDIT.md). Ce rapport distingue explicitement les résultats exécutés localement des validations CI distantes non confirmées.
