@@ -419,7 +419,7 @@ def test_annual_2030_projection_exposes_correlation_sensitivity(real_df: pd.Data
         "IC 95 % haut (rho=0,00)",
         "IC 95 % bas (rho=0,90)",
         "IC 95 % haut (rho=0,90)",
-        "Élargissement IC95 rho 0→0,9 (%)",
+        "Variation largeur IC95 rho 0→0,9 (%)",
     ]
     assert set(required).issubset(projection.columns)
     assert future[required[:4]].notna().all().all()
