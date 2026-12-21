@@ -454,3 +454,31 @@ def test_out_of_sample_residual_diagnostics_handle_short_and_autocorrelated_samp
     assert diag["ljung_box_pvalue"] is not None
     assert diag["arch_pvalue"] is not None
     assert diag["jarque_bera_pvalue"] is not None
+
+
+def test_future_exogenous_observations_are_scoring_only_not_model_inputs() -> None:
+    dates = pd.Series(pd.date_range("2019-01-01", periods=60, freq="MS"))
+    t = np.arange(60, dtype=float)
+    y = 100.0 + 0.4 * t + 5.0 * np.sin(2.0 * np.pi * t / 12.0)
+    exog_a = pd.DataFrame({"date": dates, "driver": 50.0 + 0.2 * t})
+    exog_b = exog_a.copy()
+    exog_b.loc[30:, "driver"] += 1000.0
+
+    result_a = run_rolling_origin_backtest(
+        "random_forest", dates, y, exog_a, frequency="MS",
+        n_splits=1, horizon=6, retune_each_origin=True,
+    )
+    result_b = run_rolling_origin_backtest(
+        "random_forest", dates, y, exog_b, frequency="MS",
+        n_splits=1, horizon=6, retune_each_origin=True,
+    )
+
+    # Les exogènes réelles futures changent le score exogène, jamais les prévisions du fold.
+    np.testing.assert_allclose(
+        result_a["predictions_df"]["predicted"].to_numpy(),
+        result_b["predictions_df"]["predicted"].to_numpy(),
+    )
+    assert not np.isclose(
+        result_a["exogenous_forecast_df"]["sMAPE (%)"].mean(),
+        result_b["exogenous_forecast_df"]["sMAPE (%)"].mean(),
+    )
