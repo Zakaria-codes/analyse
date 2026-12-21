@@ -7,6 +7,8 @@ et couverture empirique des intervalles de prévision à 80 % et 95 % (PICP).
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 from scipy.stats import jarque_bera
