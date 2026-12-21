@@ -370,13 +370,30 @@ Une nouvelle série de tests de régression a été ajoutée à la branche afin 
 
 - `tests/test_reconstruction_core.py` : sélection empirique des méthodes, règle de parcimonie pour les séries économiques, préférence Denton–Cholette lorsque les scores sont proches, métriques de reconstruction, masques de validation déterministes et lacunes intérieures.
 - `tests/test_reconstruction_pipeline_helpers.py` : conservation des totaux annuels Denton–Cholette, refus de modifier un bloc contenant des lignes officielles ou sans année complète, recalcul cohérent des colonnes dérivées du transport.
+- `tests/test_comparison_integrity.py` : le critère d'intégrité du CSV échoue sans preuve de hash et ne passe qu'après vérification SHA-256.
 - `tests/test_ui_filters.py` : bornes temporelles, presets, initialisation et réinitialisation de l'état persistant, synchronisation widgets/persistance, composition des filtres et résumé des filtres actifs.
 - `tests/test_ui_components.py` : échappement HTML des contenus dynamiques, composants KPI/insight, calcul des parts de fiabilité, export CSV UTF-8 avec BOM et statistiques d'en-tête.
 - `tests/test_forecasting_visualization.py` : séparation visuelle Train/Validation/Test, intervalles futurs, comparaisons MASE, folds de backtesting, projections annuelles et résidus.
 - `tests/test_statistical_visualization.py` : histogramme/KDE, ECDF, quantiles, matrice de corrélation, nuage de points, moyennes mobiles, heatmap annuelle et profil saisonnier.
 
-Au total, **42 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
+Au total, **44 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
 
 Une formulation du pied de page UI a également été corrigée : « 18 sources officielles » devient « 18 références documentaires », cohérent avec l'audit de provenance qui constate que les pièces primaires tabulaires ne sont pas archivées dans le dépôt.
 
 **Statut d'exécution :** les commits sont publiés sur `audit/data-provenance-clarity`, mais GitHub ne retourne toujours aucun workflow run ni status check pour cette branche. Les 38 nouveaux cas sont donc **ajoutés, non exécutés et non déclarés passants**. Le dernier résultat local précédemment communiqué (137 tests passés) concerne l'état antérieur à ces ajouts ; il ne valide pas ces nouveaux tests.
+
+
+
+## 23. Critère d'intégrité du CSV dans le rapport de comparaison
+
+La revue de `src/reconstruction/comparison.py` a révélé que le critère « CSV original intact (SHA-256 vérifié) » était initialisé à `True` sans vérification effectuée par cette fonction. Le pipeline principal vérifiait déjà le fichier à son entrée et à sa sortie, mais un appel direct à la fonction de comparaison pouvait produire un critère positif injustifié.
+
+### Correction appliquée
+
+- La fonction accepte maintenant le chemin du CSV original et l'empreinte attendue.
+- Elle appelle `verify_original_dataset_immutability` et conserve le résultat dans `original_file_check`.
+- Le critère d'intégrité n'est validé que si le fichier existe et que son SHA-256 correspond.
+- En l'absence de chemin vérifiable, le critère est explicitement faux ; la comparaison de deux DataFrames ne peut pas prouver l'intégrité du fichier source.
+- Le pipeline transmet le chemin d'entrée et l'empreinte déjà vérifiée à la comparaison.
+
+Deux tests ciblés couvrent l'absence de preuve et le cas où le hash correspond. Ils sont ajoutés mais restent non exécutés tant qu'aucun run CI/local n'est disponible.
