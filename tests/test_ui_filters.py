@@ -18,7 +18,7 @@ def sample_df() -> pd.DataFrame:
             "Zone": ["Casa", "Casa", "Settat", "Settat", "Berrechid"],
             "Statut_Label": ["Officielle", "Mixte", "Officielle", "Estimée", "Officielle"],
             "Mois": [1, 2, 3, 4, 5],
-            "Est_Benchmark_National": [False, False, True, False, True],
+            "Est_Benchmark_National": [False, False, False, False, True],
         }
     )
 
@@ -98,7 +98,7 @@ def test_apply_global_filters_combines_all_dimensions_without_mutating_source(sa
 
 def test_apply_global_filters_reads_persisted_state_and_handles_empty_inputs(monkeypatch, sample_df) -> None:
     state = {
-        "_gf_year_range": (2022, 2024),
+        "_gf_year_range": (2023, 2024),
         "_gf_modes": ["Train"],
         "_gf_exclude_national": True,
     }
