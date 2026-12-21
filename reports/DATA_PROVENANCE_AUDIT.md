@@ -197,3 +197,17 @@ L'inspection de `src/forecasting/features.py`, `src/forecasting/models.py`, `src
 - Distinguer dans l'interface « choc atypique détecté » de « rupture structurelle confirmée ».
 
 Aucun changement algorithmique n'a été appliqué dans cette étape : les corrections portent sur la précision méthodologique et la transparence des affirmations. Les tests n'ont pas été exécutés.
+
+
+### 11.4 Projection annuelle 2030 et incertitude agrégée
+
+L'inspection de `build_annual_2030_projection` révèle une hypothèse supplémentaire pour les flux mensuels et débits journaliers :
+
+- Les bornes annuelles sont obtenues à partir de 500 simulations de trajectoires mensuelles.
+- La dépendance entre erreurs mensuelles est imposée par un processus AR(1) avec $\rho=0,70$, fixé dans le code.
+- Ce coefficient n'est pas estimé à partir des résidus de la série ni sélectionné par validation. Il représente une hypothèse de simulation, pas une propriété observée.
+- Les bornes annuelles agrégées dépendent donc sensiblement de cette hypothèse de corrélation. Elles doivent rester étiquetées comme heuristiques, même si la simulation respecte l'agrégation flux/débit.
+
+Par ailleurs, l'autorisation d'une projection jusqu'en 2030 repose principalement sur la date de fin et un seuil minimal de longueur historique. Le résultat reste une extrapolation conditionnelle du modèle choisi ; le code ne construit pas de scénarios externes (démographie, offre de transport, politiques publiques, capacité, chocs) ni d'ensemble de modèles pour quantifier l'incertitude structurelle.
+
+**Améliorations recommandées :** estimer ou faire varier $\rho$ à partir de résidus hors échantillon, présenter une analyse de sensibilité des bornes annuelles (par exemple plusieurs valeurs de corrélation), et distinguer explicitement l'incertitude statistique de l'incertitude de scénario. Ne pas présenter la projection 2030 comme un scénario causal ou une prévision probabiliste garantie.
