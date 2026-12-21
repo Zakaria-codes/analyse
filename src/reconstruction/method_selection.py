@@ -51,13 +51,14 @@ def select_best_methods_from_validation(results_df: pd.DataFrame) -> dict[tuple[
         # Agréger par méthode (moyenne pondérée par n_eval sur tous les scénarios de ce type)
         summary_rows = []
         for meth, mg in grp.groupby("method"):
-            w = mg["n_eval"].to_numpy(dtype=float)
-            smape_vals = mg["smape_pct"].to_numpy(dtype=float)
-            valid = np.isfinite(smape_vals) & (w > 0)
+            w = pd.to_numeric(mg["n_eval"], errors="coerce").to_numpy(dtype=float)
+            smape_vals = pd.to_numeric(mg["smape_pct"], errors="coerce").to_numpy(dtype=float)
+            valid = np.isfinite(smape_vals) & np.isfinite(w) & (w > 0)
             mean_smape = float(np.average(smape_vals[valid], weights=w[valid])) if np.any(valid) else np.nan
-            rmse_vals = mg["rmse"].to_numpy(dtype=float)
-            valid_r = np.isfinite(rmse_vals) & (w > 0)
+            rmse_vals = pd.to_numeric(mg["rmse"], errors="coerce").to_numpy(dtype=float)
+            valid_r = np.isfinite(rmse_vals) & np.isfinite(w) & (w > 0)
             mean_rmse = float(np.average(rmse_vals[valid_r], weights=w[valid_r])) if np.any(valid_r) else np.nan
+            validation_n = int(np.sum(w[valid])) if np.any(valid) else 0
             ann_values = pd.to_numeric(mg["annual_reconcil_err_pct"], errors="coerce").to_numpy(dtype=float)
             ann_values = ann_values[np.isfinite(ann_values)]
             # Retenir le pire scénario : une moyenne pourrait masquer une violation isolée.
@@ -67,7 +68,7 @@ def select_best_methods_from_validation(results_df: pd.DataFrame) -> dict[tuple[
             summary_rows.append(
                 {
                     "method": str(meth),
-                    "n_eval": int(mg["n_eval"].sum()),
+                    "n_eval": validation_n,
                     "smape": mean_smape,
                     "rmse": mean_rmse,
                     "ann_err": float(ann_err),
