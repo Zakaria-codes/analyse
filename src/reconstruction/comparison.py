@@ -326,7 +326,7 @@ def compare_original_vs_candidate(
         ("3. Schéma identique entre original et candidat", list(original_df.columns) == list(candidate_df.columns)),
         ("4. Clés d'observation préservées (Date, Segment, Zone)", len(original_df) == len(candidate_df) and original_df[["Date", "Segment", "Zone"]].equals(candidate_df[["Date", "Segment", "Zone"]])),
         ("5. Bilans TCSP 2025 complets et sécurité routière contrôlée", tcsp_sr_integrity),
-        ("6. Contraintes physiques conformes sur les observations disponibles", physical_observations_checked > 0 and bool(phys_cand["all_passed"]),
+        ("6. Contraintes physiques conformes sur les observations disponibles", physical_observations_checked > 0 and bool(phys_cand["all_passed"])),
         ("7. Cellules modifiées reliées à une méthode et une justification", _check_change_log_traceability(metadata_df, change_log_df)),
         ("8. Estimations non validées conservées et identifiées", _check_unvalidated_metadata(metadata_df)),
         ("9. Traçabilité intégrale (métadonnées + journal des changements)", n_meta_total > 0 and len(change_log_df) > 0),
