@@ -707,12 +707,16 @@ def _extract_longest_contiguous_block(series: pd.Series) -> tuple[pd.Series, dic
     if total_valid == 0:
         return s.iloc[0:0], {"had_gaps": False, "omitted_valid": 0, "n_gaps": 0, "block_len": 0}
 
-    # Si l'index est un DatetimeIndex irrégulier (ex: mois filtrés comme Janvier seul), reindexer sur grille mensuelle
+    # Reconstituer la grille calendaire mensuelle OU annuelle avant de rechercher les blocs.
+    # Sans cette étape, deux années séparées par un trou pourraient être considérées adjacentes.
     if isinstance(s.index, pd.DatetimeIndex) and len(s) >= 2:
         diffs = pd.Series(s.index).diff().dropna().dt.days
         min_step = int(diffs.min()) if not diffs.empty else 30
         if 25 <= min_step <= 35:
             full_idx = pd.date_range(s.index.min(), s.index.max(), freq="MS")
+            s = s.reindex(full_idx)
+        elif 300 <= min_step <= 400:
+            full_idx = pd.date_range(s.index.min(), s.index.max(), freq="YS")
             s = s.reindex(full_idx)
 
     is_valid = s.notna().to_numpy()
