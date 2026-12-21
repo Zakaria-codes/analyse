@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from scipy.stats import jarque_bera
+from statsmodels.stats.diagnostic import acorr_ljungbox, het_arch
 
 from src.forecasting.uncertainty import compute_interval_coverage
 
@@ -158,3 +160,63 @@ def select_best_model(
         "Le jeu de test final est resté strictement intact jusqu'à l'évaluation finale."
     )
     return best_key, rationale
+
+
+
+def compute_residual_diagnostics(residuals: np.ndarray | pd.Series) -> dict[str, Any]:
+    """
+    Diagnostics descriptifs des résidus hors échantillon :
+    Ljung–Box (autocorrélation), ARCH LM (hétéroscédasticité conditionnelle)
+    et Jarque–Bera (normalité). Ne constituent pas des preuves d'hypothèses.
+    """
+    arr = np.asarray(residuals, dtype=float)
+    if arr.ndim != 1:
+        raise ValueError("residuals doit être un vecteur 1D.")
+    arr = arr[np.isfinite(arr)]
+    n = int(len(arr))
+    result: dict[str, Any] = {
+        "n": n,
+        "mean_bias": None,
+        "std": None,
+        "ljung_box_lag": None,
+        "ljung_box_pvalue": None,
+        "arch_lag": None,
+        "arch_pvalue": None,
+        "jarque_bera_pvalue": None,
+        "status": "Effectif insuffisant pour les diagnostics résiduels (n < 12).",
+    }
+    if n < 12 or np.isclose(np.std(arr), 0.0):
+        return result
+
+    result["mean_bias"] = float(np.mean(arr))
+    result["std"] = float(np.std(arr, ddof=1))
+    lb_lag = min(10, max(1, n // 5), n - 1)
+    arch_lag = min(5, max(1, n // 5), n // 4)
+    try:
+        lb = acorr_ljungbox(arr, lags=[lb_lag], return_df=True)
+        result["ljung_box_lag"] = int(lb_lag)
+        result["ljung_box_pvalue"] = float(lb["lb_pvalue"].iloc[-1])
+    except Exception:
+        pass
+    try:
+        if n > arch_lag + 5:
+            arch = het_arch(arr, nlags=arch_lag)
+            result["arch_lag"] = int(arch_lag)
+            result["arch_pvalue"] = float(arch[1])
+    except Exception:
+        pass
+    try:
+        jb = jarque_bera(arr)
+        result["jarque_bera_pvalue"] = float(jb.pvalue)
+    except Exception:
+        pass
+
+    available = [
+        result[k] for k in ("ljung_box_pvalue", "arch_pvalue", "jarque_bera_pvalue")
+        if result[k] is not None and np.isfinite(result[k])
+    ]
+    result["status"] = (
+        "Diagnostics calculés à titre descriptif ; p-values sensibles au faible effectif et à la dépendance des folds."
+        if available else "Diagnostics non calculables sur cet échantillon."
+    )
+    return result
