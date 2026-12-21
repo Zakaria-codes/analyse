@@ -114,16 +114,26 @@ def _check_change_log_traceability(
     if metadata_df.duplicated(subset=keys).any() or change_log_df.duplicated(subset=keys).any():
         return False
 
-    meta_keys = set(map(tuple, metadata_df[keys].astype(str).to_numpy()))
-    change_keys = set(map(tuple, change_log_df[keys].astype(str).to_numpy()))
-    documented = (
-        change_log_df["Method"].fillna("").astype(str).str.strip().ne("").all()
-        and change_log_df["Reason"].fillna("").astype(str).str.strip().ne("").all()
-        and metadata_df["Reconstruction_Method"].fillna("").astype(str).str.strip().ne("").all()
-        and metadata_df["Change_Reason"].fillna("").astype(str).str.strip().ne("").all()
+    matched = change_log_df.merge(
+        metadata_df[keys + ["Reconstruction_Method", "Change_Reason"]],
+        on=keys,
+        how="left",
+        validate="one_to_one",
+        indicator=True,
     )
-    return bool(documented and change_keys.issubset(meta_keys))
+    if not matched["_merge"].eq("both").all():
+        return False
 
+    change_method = matched["Method"].fillna("").astype(str).str.strip()
+    metadata_method = matched["Reconstruction_Method"].fillna("").astype(str).str.strip()
+    change_reason = matched["Reason"].fillna("").astype(str).str.strip()
+    metadata_reason = matched["Change_Reason"].fillna("").astype(str).str.strip()
+    return bool(
+        change_method.ne("").all()
+        and change_reason.ne("").all()
+        and change_method.eq(metadata_method).all()
+        and change_reason.eq(metadata_reason).all()
+    )
 
 def _check_uncertainty_metadata(metadata_df: pd.DataFrame) -> bool:
     """Vérifie que les intervalles affichés sont ordonnés, documentés et non arbitraires."""
