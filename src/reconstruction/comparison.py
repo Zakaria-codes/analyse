@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from src.reconstruction.indicator_registry import RECONSTRUCTION_SPECS
@@ -54,6 +55,48 @@ def _step_jump_metrics(df: pd.DataFrame, seg: str, zone: str, col: str) -> tuple
     jm = float(jan.mean())
     om = float(oth.mean())
     return round(jm, 2), round(om, 2), round(jm / max(1e-6, om), 2)
+
+
+def _check_unvalidated_metadata(metadata_df: pd.DataFrame) -> bool:
+    """Vérifie que les cellules non validées sont explicitement conservées ou justifiées."""
+    required = {
+        "Original_Value",
+        "Reconstructed_Value",
+        "Original_Status",
+        "Candidate_Status",
+        "Validation_Status",
+        "Change_Reason",
+    }
+    if metadata_df is None or metadata_df.empty or not required.issubset(metadata_df.columns):
+        return False
+
+    status = metadata_df["Validation_Status"].fillna("").astype(str)
+    non_validated = status.str.startswith("Non validée")
+    if not non_validated.any():
+        return False
+
+    preserved = status.eq("Non validée — valeur originale conservée")
+    derived = status.eq("Non validée — ajustement dérivé cohérent")
+    if not bool((preserved | derived).loc[non_validated].all()):
+        return False
+
+    original = pd.to_numeric(metadata_df.loc[preserved, "Original_Value"], errors="coerce").to_numpy(dtype=float)
+    reconstructed = pd.to_numeric(metadata_df.loc[preserved, "Reconstructed_Value"], errors="coerce").to_numpy(dtype=float)
+    if not np.allclose(original, reconstructed, rtol=0.0, atol=1e-9, equal_nan=True):
+        return False
+
+    if not bool(
+        metadata_df.loc[derived, "Change_Reason"]
+        .fillna("")
+        .astype(str)
+        .str.contains("Ajustement dérivé cohérent", regex=False)
+        .all()
+    ):
+        return False
+
+    original_status = metadata_df["Original_Status"].fillna("").astype(str)
+    candidate_status = metadata_df["Candidate_Status"].fillna("").astype(str)
+    return bool(original_status.eq(candidate_status).all())
 
 
 def compare_original_vs_candidate(
@@ -174,7 +217,7 @@ def compare_original_vs_candidate(
         ("5. Bilans officiels & TCSP 2025 respectés", (phys_cand["tcsp_2025_max_monthly_error"] or 0.0) < 1e-6 and phys_cand["sr_non_integer_annual_sums"] == 0),
         ("6. Contraintes physiques 100 % conformes (0 décimale interdite, 0 négatif)", phys_cand["all_passed"]),
         ("7. Améliorations empiriquement démontrées sur familles modifiées", len(change_log_df) > 0),
-        ("8. Estimations non validées conservées et identifiées", True),
+        ("8. Estimations non validées conservées et identifiées", _check_unvalidated_metadata(metadata_df)),
         ("9. Traçabilité intégrale (métadonnées + journal des changements)", n_meta_total > 0 and len(change_log_df) > 0),
         ("10. Incertitude calibrée uniquement sur preuves empiriques (pas de ±10 % arbitraire)", n_meta_unc > 0),
     ]
@@ -189,6 +232,7 @@ def compare_original_vs_candidate(
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "preservation": pres,
         "original_file_check": original_file_check,
+        "unvalidated_metadata_integrity": _check_unvalidated_metadata(metadata_df),
         "physical_original": phys_orig,
         "physical_candidate": phys_cand,
         "step_jumps": step_rows,
