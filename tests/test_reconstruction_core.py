@@ -382,3 +382,34 @@ def test_reconciled_trajectories_reject_mismatched_calendar_lengths() -> None:
             np.array([0.01, -0.01, 0.02, -0.02]),
         )
 
+def test_reconciled_trajectories_preserve_targets_with_sparse_residuals() -> None:
+    from src.reconstruction.uncertainty import generate_reconciled_trajectories
+
+    years = np.full(12, 2020)
+    months = np.arange(1, 13)
+    central = np.arange(1.0, 13.0)
+    trajectories = generate_reconciled_trajectories(
+        central,
+        years,
+        months,
+        np.array([0.01, -0.01, 0.02]),
+        annual_targets={2020: 120.0},
+        n_trajectories=3,
+    )
+
+    assert trajectories.shape == (3, 12)
+    assert np.allclose(trajectories.sum(axis=1), 120.0, atol=1e-8)
+
+
+def test_reconciled_trajectories_reject_non_integer_trajectory_count() -> None:
+    from src.reconstruction.uncertainty import generate_reconciled_trajectories
+
+    with pytest.raises(ValueError, match="n_trajectories"):
+        generate_reconciled_trajectories(
+            np.array([1.0]),
+            np.array([2020]),
+            np.array([1]),
+            np.array([0.01, -0.01, 0.02, -0.02]),
+            n_trajectories=1.5,
+        )
+
