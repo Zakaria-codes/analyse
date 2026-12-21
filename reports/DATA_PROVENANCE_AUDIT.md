@@ -378,7 +378,7 @@ Une nouvelle série de tests de régression a été ajoutée à la branche afin 
 - `tests/test_forecasting_visualization.py` : séparation visuelle Train/Validation/Test, intervalles futurs, comparaisons MASE, folds de backtesting, projections annuelles et résidus.
 - `tests/test_statistical_visualization.py` : histogramme/KDE, ECDF, quantiles, matrice de corrélation, nuage de points, moyennes mobiles, heatmap annuelle et profil saisonnier.
 
-Au total, **51 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
+Au total, **54 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
 
 Une formulation du pied de page UI a également été corrigée : « 18 sources officielles » devient « 18 références documentaires », cohérent avec l'audit de provenance qui constate que les pièces primaires tabulaires ne sont pas archivées dans le dépôt.
 
@@ -398,7 +398,7 @@ La revue de `src/reconstruction/comparison.py` a révélé que le critère « CS
 - En l'absence de chemin vérifiable, le critère est explicitement faux ; la comparaison de deux DataFrames ne peut pas prouver l'intégrité du fichier source.
 - Le pipeline transmet le chemin d'entrée et l'empreinte déjà vérifiée à la comparaison.
 
-Deux tests ciblés couvrent l'absence de preuve et le cas où le hash correspond. Une seconde valeur codée en dur a également été repérée dans le critère « estimations non validées conservées et identifiées » ; elle est maintenant calculée à partir des métadonnées. Les cellules non validées doivent être soit inchangées, soit explicitement identifiées comme ajustements dérivés cohérents, et leur statut candidat doit rester identique au statut original. Le libellé de métadonnées a été corrigé pour distinguer ces deux situations. Trois tests supplémentaires vérifient ces règles. Tous ces tests sont ajoutés mais restent non exécutés tant qu'aucun run CI/local n'est disponible.
+Deux tests ciblés couvrent l'absence de preuve et le cas où le hash correspond. Une seconde valeur codée en dur a également été repérée dans le critère « estimations non validées conservées et identifiées » ; elle est maintenant calculée à partir des métadonnées. Les cellules non validées doivent être soit inchangées, soit explicitement identifiées comme ajustements dérivés cohérents, et leur statut candidat doit rester identique au statut original. Le libellé de métadonnées a été corrigé pour distinguer ces deux situations. Trois tests supplémentaires vérifient ces règles. Les critères de journalisation des modifications et de validité des intervalles sont également calculés à partir des clés, justifications, bornes et méthodes réellement présentes, au lieu de simples tests de non-vacuité. Tous ces tests sont ajoutés mais restent non exécutés tant qu'aucun run CI/local n'est disponible.
 
 
 
@@ -421,3 +421,15 @@ Cette correction évite de mélanger des variations multi-mois avec des variatio
 Le pipeline autorise explicitement un CSV original v1.0.0 archivé si son empreinte correspond à `ARCHIVED_ORIGINAL_CSV_SHA256`. La vérification finale utilisait toutefois l'empreinte par défaut v1.1.0, ce qui pouvait rejeter à tort une entrée v1.0.0 pourtant acceptée au démarrage.
 
 La vérification de fin de pipeline utilise maintenant exactement l'empreinte retenue et vérifiée à l'entrée (`immut["expected_sha256"]`). Deux tests unitaires couvrent l'acceptation d'une empreinte explicite et le rejet d'un fichier modifié sous la même empreinte. Ils sont ajoutés mais non exécutés à ce stade.
+
+
+
+## 26. Renforcement des critères de traçabilité et d'incertitude
+
+Deux critères de la comparaison étaient trop faibles : la traçabilité des modifications était considérée comme satisfaite dès qu'un journal non vide existait, et l'incertitude dès qu'au moins une borne inférieure était renseignée.
+
+Les critères sont désormais vérifiés sur les éléments observables :
+- chaque modification doit avoir une clé unique, une méthode et une justification non vides, et correspondre à une ligne de métadonnées ;
+- chaque intervalle déclaré doit avoir des bornes finies et ordonnées autour de la valeur centrale, ainsi qu'une méthode documentée ; les libellés d'intervalle arbitraire fixe (par exemple ±10 %) sont refusés.
+
+Trois tests supplémentaires couvrent la correspondance du journal, les bornes inversées, les méthodes indisponibles et les intervalles fixes arbitraires. Les critères 7 et 10 du rapport ne reposent donc plus sur la seule présence de lignes. Les tests restent non exécutés à ce stade.
