@@ -20,11 +20,12 @@ Ce document décrit le protocole scientifique du module `09 — Prévisions et i
 
 ---
 
-## 2. Prévention absolue du Data Leakage
+## 2. Contrôles temporels et limites des variables exogènes
 
-- **Variables explicatives causales (`src/forecasting/features.py`)** : les lags (`lag_1, 2, 3, 6, 12`), moyennes/écarts-types mobiles (`3, 6, 12`), indicateurs de croissance (`growth_1_lag1`, `growth_yoy_lag1`) et encodages cycliques mensuels pour prédire $t$ utilisent uniquement les observations $\le t - 1$.
+- **Lags de la cible** : les lags (`lag_1, 2, 3, 6, 12`), moyennes/écarts-types mobiles (`3, 6, 12`), indicateurs de croissance et variables calendaires sont construits à partir de l'historique de la cible disponible avant la date à prédire.
+- **Variables exogènes historiques — nuance importante** : les lignes supervisées ML et la régression exogène SARIMAX utilisent les valeurs observées des prédicteurs à la même date que la cible historique. Pour les dates futures, ces valeurs ne sont pas connues et sont remplacées par des projections causales calculées uniquement à partir de l'historique transmis au modèle. Le pipeline filtre les exogènes sur les dates d'entraînement avant chaque ajustement, ce qui évite d'injecter directement les valeurs exogènes des fenêtres futures dans un fold ; toutefois, l'entraînement sur exogènes observées et la prévision sur exogènes projetées créent un décalage d'information et une source d'erreur supplémentaire. Il ne faut donc pas qualifier l'ensemble des features de strictement disponibles à $t-1$.
 - **Prévision récursive multi-pas** : pour les modèles ML (`Random Forest`, `XGBoost/GBDT`), la prévision $\hat{y}_{T+1}$ est réinjectée comme lag pour prédire $T+2$, et ainsi de suite.
-- **Variables exogènes futures** : les prédicteurs macroéconomiques/démographiques (`IPC Carburants`, `IPC Transport`, `Chômage`, `Population`) ne sont jamais lus dans le futur ; ils sont projetés indépendamment par lissage exponentiel à tendance amortie ($\phi = 0,85$) calibré uniquement sur le passé d'entraînement.
+- **Exogènes futures** : les prédicteurs macroéconomiques/démographiques (`IPC Carburants`, `IPC Transport`, `Chômage`, `Population`) sont projetés par lissage exponentiel à tendance amortie ($\phi = 0,85$), calibré sur les observations exogènes disponibles dans l'échantillon d'entraînement. La qualité de ces projections n'est pas évaluée séparément dans le protocole actuel.
 
 ---
 
@@ -48,3 +49,11 @@ Ce document décrit le protocole scientifique du module `09 — Prévisions et i
 - **Sensibilité aux données reconstruites** : comparaison systématique entre les modes `1. Officielles uniquement`, `2. Officielles + Mixtes` et `3. Toutes observations`.
 - **Projections annuelles 2030** : autorisées uniquement si la série se termine $\ge 2022$ et dispose d'un historique suffisant ($n \ge 36$ mois ou $\ge 6$ ans), avec agrégation stricte **Flux (`sum`) vs Stock (`last`) vs Taux/Indice (`mean`)**.
 - **Portabilité Windows / Linux** : les algorithmes utilisent nativement `xgboost`/`prophet` lorsqu'ils sont installés et autorisés par la politique système, et disposent d'implémentations mathématiques exactes en NumPy/SciPy pur lorsque des extensions Cython sont bloquées.
+
+
+## 5. Stationnarité et ruptures structurelles — portée réelle des contrôles
+
+- **Pas de test ADF/KPSS dans le pipeline audité** : l'ordre de différenciation d'ARIMA est fixé dans les candidats de tuning (principalement $d=1$). SARIMA compare une différenciation saisonnière ($D=1$) à une différenciation première ($d=1$) par erreur de Validation. Ces choix ne constituent pas un diagnostic formel de stationnarité.
+- **Pas de preuve de stationnarité des séries** : les résultats ARIMA/SARIMA doivent être interprétés comme des modèles avec transformations prédéfinies, et non comme des modèles dont les hypothèses ont été confirmées par tests statistiques. Aucun résultat de stationnarité ne doit être affirmé dans les graphiques ou rapports sans analyse complémentaire.
+- **Détection de chocs, pas test formel de rupture** : `detect_structural_breaks` repère les variations premières dont le Z-score robuste dépasse un seuil MAD. C'est un détecteur de mouvements atypiques ponctuels ; il ne réalise ni test de rupture de moyenne/variance, ni segmentation multiple, ni estimation statistique de dates de changement.
+- **Amélioration recommandée** : ajouter ADF et KPSS avec interprétation prudente, diagnostics des résidus (ACF/PACF, autocorrélation et hétéroscédasticité), et une méthode de détection de ruptures adaptée aux petits échantillons. Les tests doivent être recalculés dans chaque fenêtre d'entraînement pour éviter toute fuite temporelle.
