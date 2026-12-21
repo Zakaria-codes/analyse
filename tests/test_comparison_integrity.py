@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.reconstruction.comparison import compare_original_vs_candidate
+from src.reconstruction.comparison import _check_unvalidated_metadata, compare_original_vs_candidate
 from src.reconstruction.provenance import ORIGINAL_CSV_SHA256
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,3 +46,62 @@ def test_comparison_passes_csv_integrity_only_after_matching_sha256(production_d
 
     assert result["original_file_check"]["immutable"] is True
     assert _integrity_criterion(result) is True
+
+
+def test_unvalidated_metadata_requires_explicit_preservation_or_derived_reason() -> None:
+    metadata = pd.DataFrame(
+        [
+            {
+                "Original_Value": 100.0,
+                "Reconstructed_Value": 100.0,
+                "Original_Status": "Interpolee",
+                "Candidate_Status": "Interpolee",
+                "Validation_Status": "Non validée — valeur originale conservée",
+                "Change_Reason": "Conservée à l'identique",
+            },
+            {
+                "Original_Value": 200.0,
+                "Reconstructed_Value": 220.0,
+                "Original_Status": "Mixte_Reelle_Estimee",
+                "Candidate_Status": "Mixte_Reelle_Estimee",
+                "Validation_Status": "Non validée — ajustement dérivé cohérent",
+                "Change_Reason": "Ajustement dérivé cohérent avec le flux primaire réconcilié",
+            },
+        ]
+    )
+
+    assert _check_unvalidated_metadata(metadata) is True
+
+
+def test_unvalidated_metadata_rejects_unjustified_value_changes() -> None:
+    metadata = pd.DataFrame(
+        [
+            {
+                "Original_Value": 100.0,
+                "Reconstructed_Value": 110.0,
+                "Original_Status": "Interpolee",
+                "Candidate_Status": "Interpolee",
+                "Validation_Status": "Non validée — valeur originale conservée",
+                "Change_Reason": "Aucune justification",
+            }
+        ]
+    )
+
+    assert _check_unvalidated_metadata(metadata) is False
+
+
+def test_unvalidated_metadata_rejects_status_promotion() -> None:
+    metadata = pd.DataFrame(
+        [
+            {
+                "Original_Value": 100.0,
+                "Reconstructed_Value": 100.0,
+                "Original_Status": "Interpolee",
+                "Candidate_Status": "Reelle_Officielle",
+                "Validation_Status": "Non validée — valeur originale conservée",
+                "Change_Reason": "Conservée à l'identique",
+            }
+        ]
+    )
+
+    assert _check_unvalidated_metadata(metadata) is False
