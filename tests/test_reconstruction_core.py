@@ -227,6 +227,51 @@ def test_annual_method_selection_rejects_missing_reconciliation_evidence() -> No
 
     assert select_best_methods_from_validation(rows) == {}
 
+def test_annual_method_selection_rejects_partial_reconciliation_evidence() -> None:
+    rows = pd.DataFrame(
+        [
+            {
+                "family": "passenger_demand",
+                "experiment_type": "annual_disaggregation",
+                "method": "proportional_disaggregation",
+                "n_eval": 12,
+                "smape_pct": 2.0,
+                "rmse": 2.0,
+                "annual_reconcil_err_pct": 0.01,
+                "jan_step_ratio": 1.0,
+                "growth_distortion_pp": 0.2,
+            },
+            {
+                "family": "passenger_demand",
+                "experiment_type": "annual_disaggregation",
+                "method": "proportional_disaggregation",
+                "n_eval": 12,
+                "smape_pct": 2.0,
+                "rmse": 2.0,
+                "annual_reconcil_err_pct": np.nan,
+                "jan_step_ratio": 1.0,
+                "growth_distortion_pp": 0.2,
+            },
+            {
+                "family": "passenger_demand",
+                "experiment_type": "annual_disaggregation",
+                "method": "uniform_baseline",
+                "n_eval": 24,
+                "smape_pct": 8.0,
+                "rmse": 8.0,
+                "annual_reconcil_err_pct": 0.01,
+                "jan_step_ratio": 1.2,
+                "growth_distortion_pp": 0.5,
+            },
+        ]
+    )
+
+    decision = select_best_methods_from_validation(rows)[
+        ("passenger_demand", "annual_disaggregation")
+    ]
+    assert decision.selected_method == "uniform_baseline"
+
+
 def test_annual_method_selection_uses_worst_reconciliation_scenario() -> None:
     rows = pd.DataFrame(
         [
