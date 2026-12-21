@@ -55,7 +55,7 @@ def test_validate_dataframe_quarantines_infinite_and_overflow_numeric_values() -
 
 def test_validate_dataframe_rejects_missing_required_columns_and_duplicate_keys() -> None:
     missing = _minimal_frame(["2020-01"]).drop(columns=["Zone"])
-    with pytest.raises(ValueError, match="colonne\(s\) obligatoire\(s\) absente"):
+    with pytest.raises(ValueError, match="Schéma CSV invalide"):
         validate_mobility_dataframe(missing)
 
     duplicate = _minimal_frame(["2020-01", "2020-01"])
