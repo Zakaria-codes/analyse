@@ -631,6 +631,12 @@ def run_full_forecasting_pipeline(
         )
 
         residual_diagnostics = compute_residual_diagnostics(bt["residuals"])
+        exog_diag_df = bt.get("exogenous_forecast_df", pd.DataFrame())
+        exog_mean_smape = (
+            float(exog_diag_df["sMAPE (%)"].dropna().mean())
+            if not exog_diag_df.empty and exog_diag_df["sMAPE (%)"].notna().any()
+            else None
+        )
 
         # MI-043 : Couverture pré-test sur la fenêtre Validation calibrée STRICTEMENT sur Train uniquement
         # (zéro chevauchement avec y_val dans les résidus utilisés pour estimer sigma_val_check)
@@ -767,6 +773,7 @@ def run_full_forecasting_pipeline(
                 "ARCH LM p (résidus)": residual_diagnostics["arch_pvalue"],
                 "Jarque-Bera p (résidus)": residual_diagnostics["jarque_bera_pvalue"],
                 "Biais résidus backtest": residual_diagnostics["mean_bias"],
+                "Backtest exog sMAPE (%)": round(exog_mean_smape, 2) if exog_mean_smape is not None else None,
                 "Test MAE": te_met["mae"],
                 "Test RMSE": te_met["rmse"],
                 "Test MAPE (%)": te_met["mape"],
