@@ -310,3 +310,17 @@ Le moteur ne présente plus uniquement l'hypothèse centrale $\rho=0,70$ pour le
 - La colonne « Élargissement IC95 rho 0→0,9 (%) » quantifie la sensibilité de la largeur d'intervalle à l'hypothèse de corrélation.
 
 Cette analyse ne transforme pas les intervalles heuristiques en intervalles calibrés : elle rend visible une source importante d'incertitude structurelle et permet de voir si l'agrégation annuelle dépend fortement de la corrélation supposée.
+
+
+## 18. Diagnostics des résidus hors échantillon
+
+Le pipeline calcule désormais, à partir des résidus des folds rolling-origin imbriqués :
+
+- **Ljung–Box** : test de l'autocorrélation résiduelle jusqu'à un nombre de retards adapté à l'effectif ;
+- **ARCH LM** : recherche d'hétéroscédasticité conditionnelle ;
+- **Jarque–Bera** : diagnostic de normalité ;
+- biais moyen et écart-type des résidus.
+
+Les résultats sont joints à chaque modèle et affichés dans la page Forecasting ainsi que dans le tableau de comparaison. Si le nombre de résidus est inférieur à 12 ou si la série est constante, les tests sont explicitement non calculés.
+
+Ces diagnostics ne participent pas au choix du modèle et ne transforment pas les p-values en preuve : les échantillons peuvent être petits, les folds peu nombreux et les hypothèses de tests imparfaites sur des résidus multi-origines. Ils servent à signaler des défauts possibles dans les erreurs de prévision et à guider l'interprétation des intervalles heuristiques.
