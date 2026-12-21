@@ -29,7 +29,32 @@ L'absence des pièces dans Git ne prouve pas que les valeurs sont fausses. Elle 
 
 Ces valeurs reprennent les chiffres du manifeste et de la documentation ; cet audit n'a pas recalculé les 6 724 observations à partir du CSV.
 
-## 3. Conséquence pour l'interprétation
+## 3. Couverture temporelle : la période globale n'est pas une série continue
+
+Le CSV a une enveloppe globale de dates allant de 1960-01 à 2026-08, mais chaque segment possède sa propre période et sa propre maille. Le contrôle direct des 6 724 lignes donne notamment :
+
+| Segment | Lignes | Période observée | Zones |
+|---|---:|---|---:|
+| Contexte démographique | 2 568 | 1960-01 → 2024-12 | 10 |
+| Parc automobile | 2 052 | 1965-01 → 2023-12 | 14 |
+| Sécurité routière | 468 | 2007-01 → 2020-12 | 12 |
+| Bus urbain | 312 | 1997-01 → 2022-12 | 1 |
+| Réseau routier terrestre | 240 | 2017-01 → 2024-12 | 10 |
+| Contexte économique / IPC | 232 | 2017-01 → 2026-08 | 2 |
+| Tramway | 168 | 2012-01 → 2025-12 | 1 |
+| Taxi | 120 | 2003-01 → 2014-12 | 2 |
+| Autoroute A3–A31 | 108 | 2017-01 → 2025-12 | 1 |
+| Trafic routier — postes permanents | 84 | 2018-01 → 2024-12 | 1 |
+| Autoroutes nationales (benchmark) | 84 | 2019-01 → 2025-12 | 1 |
+| TNR Casa–Settat | 84 | 2019-01 → 2025-12 | 1 |
+| Train national (benchmark) | 84 | 2019-01 → 2025-12 | 1 |
+| Busway | 60 | 2021-01 → 2025-12 | 1 |
+| Train régional ONCF | 36 | 2023-01 → 2023-12 | 3 |
+| TCSP combiné | 24 | 2024-01 → 2025-12 | 1 |
+
+Les plages indiquées sont les bornes minimales et maximales présentes dans le CSV ; elles ne garantissent pas que chaque mois intermédiaire soit observé, ni que chaque zone ait la même couverture. Les années manquantes, les périodes pré-ouverture, les ruptures de source et les changements de périmètre doivent être traités au niveau de chaque série (segment × zone × indicateur), jamais comblés pour donner artificiellement l'apparence d'une couverture 1960–2026 continue.
+
+## 4. Conséquence pour l'interprétation
 
 Le taux de 6,87 % mesure la part des lignes portant les statuts internes `Reelle_Officielle` ou `Calculee_Donnees_Reelles`. Il ne doit pas être présenté comme un taux de vérification documentaire indépendante tant que les pièces primaires ne sont pas archivées et reliées aux observations.
 
