@@ -352,3 +352,33 @@ def test_reconstruction_annual_error_reports_worst_complete_year() -> None:
 
     assert metrics["annual_reconcil_err_pct"] == 100.0
 
+def test_reconciled_trajectories_do_not_reconcile_duplicate_month_years() -> None:
+    from src.reconstruction.uncertainty import generate_reconciled_trajectories
+
+    years = np.full(12, 2020)
+    months = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11])
+    central = np.arange(1.0, 13.0)
+    trajectories = generate_reconciled_trajectories(
+        central,
+        years,
+        months,
+        np.array([0.01, -0.01, 0.02, -0.02]),
+        annual_targets={2020: 1000.0},
+        n_trajectories=3,
+    )
+
+    assert trajectories.shape == (3, 12)
+    assert not np.allclose(trajectories.sum(axis=1), 1000.0)
+
+
+def test_reconciled_trajectories_reject_mismatched_calendar_lengths() -> None:
+    from src.reconstruction.uncertainty import generate_reconciled_trajectories
+
+    with pytest.raises(ValueError, match="même longueur"):
+        generate_reconciled_trajectories(
+            np.array([1.0, 2.0]),
+            np.array([2020]),
+            np.array([1, 2]),
+            np.array([0.01, -0.01, 0.02, -0.02]),
+        )
+
