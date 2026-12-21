@@ -66,11 +66,11 @@ MODE_COLORS = {
 }
 
 STATUS_COLORS = {
-    "Réelle officielle": "#0F766E",
-    "Calculée sur données réelles": "#2E8B57",
-    "Mixte (bilan réel + désagrégation)": "#236B8E",
-    "Interpolée (intercensitaire / série)": "#C97A1D",
-    "Estimée par modèle calibré": "#C2553E",
+    "Réelle officielle": "#246A83",
+    "Calculée sur données réelles": "#48A6A6",
+    "Mixte (bilan réel + désagrégation)": "#6B7FA3",
+    "Interpolée (intercensitaire / série)": "#D69E36",
+    "Estimée par modèle calibré": "#9A789A",
     "Non renseigné": "#7D919E",
 }
 
