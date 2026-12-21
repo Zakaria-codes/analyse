@@ -324,3 +324,16 @@ def test_method_selection_validation_n_excludes_unscored_rows() -> None:
     assert decision.selected_method == "pchip"
     assert decision.validation_n == 20
 
+def test_reconstruction_annual_metrics_require_each_calendar_month_once() -> None:
+    years = np.full(12, 2020)
+    months = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11])
+    metrics = compute_reconstruction_metrics(
+        np.ones(12),
+        np.full(12, 2.0),
+        years=years,
+        months=months,
+    )
+
+    assert metrics["annual_reconcil_err_pct"] is None
+    assert metrics["seasonal_distortion_pp"] is None
+
