@@ -83,8 +83,9 @@ def test_reliability_banner_returns_consistent_status_shares(monkeypatch) -> Non
         "estimated_pct": 33.3,
         "anchored_pct": 50.0,
     }
-    assert "6 obs." in rendered[0]
-    assert "3 source(s)" in rendered[0]
+    normalized_html = " ".join(rendered[0].split())
+    assert "<strong>6</strong> obs." in normalized_html
+    assert "<strong>3</strong> source(s)" in normalized_html
     assert "&lt;note&gt;" in rendered[0]
 
 
