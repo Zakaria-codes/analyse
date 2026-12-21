@@ -113,6 +113,6 @@ def test_fdr_does_not_label_iid_invalid_correlations_as_significant() -> None:
     pair = result["ranked_pairs"].iloc[0]
 
     assert pair["p-value brute"] < 0.05
-    assert pair["p-value iid exploitable"] is False
+    assert not pair["p-value iid exploitable"]
     assert pd.isna(pair["p-value FDR (BH)"])
     assert pair["Significatif (FDR)"] == "Non testable (hypothèses iid)"
