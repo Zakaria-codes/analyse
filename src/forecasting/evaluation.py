@@ -100,7 +100,7 @@ def select_best_model(
 ) -> tuple[str, str]:
     """
     Sélectionne le modèle exclusivement sur la métrique de Validation, sans utiliser
-    les scores de Test ni le backtesting non imbriqué. La parcimonie favorise une baseline
+    les scores de Test ni les scores de backtesting. La parcimonie favorise une baseline
     lorsque son score de Validation est proche de celui du meilleur modèle complexe.
     """
     if comparison_df is None or comparison_df.empty:
@@ -114,8 +114,7 @@ def select_best_model(
         return first_key, "Scores de validation indisponibles ; premier modèle éligible retenu."
 
     # Sélection du modèle fondée uniquement sur Validation.
-    # Le backtesting actuel réutilise des hyperparamètres réglés sur la Validation globale ;
-    # ses scores restent donc des diagnostics descriptifs et ne sont pas indépendants.
+    # Le backtesting imbriqué reste un diagnostic de stabilité ; il n'entre pas dans la sélection.
     work["_selection_score"] = pd.to_numeric(work[score_col], errors="coerce").astype(float)
 
     work = work.sort_values("_selection_score", ascending=True).reset_index(drop=True)
@@ -152,9 +151,9 @@ def select_best_model(
     if "Val MASE" in top_row and pd.notna(top_row["Val MASE"]):
         val_mase = float(top_row["Val MASE"])
         beats_naive = (
-            f" (MASE validation = {val_mase:.3f} < 1,0 : surpasse la référence naïve)"
+            f" (MASE validation = {val_mase:.3f} < 1,0 : erreur inférieure à l'échelle naïve d'entraînement)"
             if val_mase < 1.0
-            else f" (MASE validation = {val_mase:.3f} ≥ 1,0 : prévisibilité limitée sur cette série)"
+            else f" (MASE validation = {val_mase:.3f} ≥ 1,0 : ne bat pas l'échelle naïve d'entraînement)"
         )
     rationale = (
         f"« {top_row['Modèle']} » sélectionné automatiquement sur la validation chronologique "
