@@ -230,3 +230,24 @@ Le score de sélection mélangeait 50 % de MASE Validation et 50 % de MASE rolli
 ### Limites restantes
 
 Le backtesting n'est pas encore un nested rolling-origin CV : les hyperparamètres restent fixes à ceux du tuning global pendant les folds. Il doit être présenté comme descriptif et non indépendant. La prochaine amélioration algorithmique consiste à retuner les hyperparamètres uniquement sur le passé disponible à chaque origine, puis à comparer les folds avec ce protocole imbriqué. Les métriques Test ne doivent jamais servir à choisir le modèle.
+
+
+## 13. Diagnostics temporels — tests de stationnarité et chocs sur séries discontinues
+
+### Constat
+
+Le dépôt disposait déjà de tests ADF/KPSS et ACF/PACF dans `src/time_series_analysis.py`, contrairement à l'impression donnée par l'absence de ces appels dans le moteur de prévision. Ces diagnostics sont toutefois séparés du pipeline forecasting : ils ne conditionnent pas automatiquement l'ajustement ARIMA/SARIMA et ne sont pas recalculés à chaque origine de prévision.
+
+Une faiblesse a été identifiée dans `detect_structural_breaks` : la fonction supprimait les valeurs manquantes avant de calculer les différences. Deux observations séparées par plusieurs mois pouvaient ainsi être adjacentes après `dropna`, créant un faux choc au passage d'une lacune. La fonction n'était pas non plus explicitement limitée aux séries mensuelles/annuelles régulières.
+
+### Correction appliquée
+
+- Les variations et moyennes mobiles sont maintenant calculées séparément à l'intérieur de chaque bloc calendaire mensuel ou annuel contigu.
+- Les lacunes et les dates dupliquées ne sont pas comprimées ; les dates irrégulières non prises en charge sont refusées explicitement par un résultat vide.
+- Les entrées invalides (`z_threshold`, `window`) sont contrôlées.
+- `compute_stationarity_tests` valide maintenant le niveau alpha et renvoie `success=False` si ADF et KPSS n'ont fourni aucun résultat exploitable.
+- Tests de régression ajoutés pour le faux choc potentiel au passage d'une lacune et la validation de alpha.
+
+### Limites
+
+Les tests ADF/KPSS restent des diagnostics ponctuels sur le plus long bloc continu, et non une preuve de stationnarité ou un choix automatique de différenciation. La détection robuste des chocs reste descriptive et ne remplace pas un test formel de ruptures multiples.
