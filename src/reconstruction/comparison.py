@@ -165,6 +165,49 @@ def _check_uncertainty_metadata(metadata_df: pd.DataFrame) -> bool:
     )
 
 
+def _count_physical_observations(df: pd.DataFrame) -> int:
+    """Compte les valeurs numériques disponibles dans les colonnes d'indicateurs natifs."""
+    if df is None or df.empty or "Segment" not in df.columns:
+        return 0
+    total = 0
+    for column, spec in RECONSTRUCTION_SPECS.items():
+        if column in df.columns:
+            native = df.loc[df["Segment"].isin(spec.native_segments), column]
+            total += int(pd.to_numeric(native, errors="coerce").notna().sum())
+    return total
+
+
+def _check_tcsp_sr_integrity(df: pd.DataFrame, physical: dict[str, Any]) -> bool:
+    """Exige une couverture mensuelle TCSP 2025 et des observations sécurité routière."""
+    required = {"Segment", "Annee", "Mois", "Voyageurs_Mois"}
+    if df is None or not required.issubset(df.columns):
+        return False
+
+    for segment in ("Tramway_Casa", "Busway_Casa", "TCSP_Casa_Combine"):
+        subset = df[(df["Segment"] == segment) & (pd.to_numeric(df["Annee"], errors="coerce") == 2025)]
+        months = pd.to_numeric(subset["Mois"], errors="coerce")
+        values = pd.to_numeric(subset["Voyageurs_Mois"], errors="coerce")
+        if len(subset) != 12 or set(months.dropna().astype(int)) != set(range(1, 13)) or values.notna().sum() != 12:
+            return False
+
+    sr_columns = ["Nombre_Accidents", "Nombre_Deces", "Nombre_Blesses_Graves", "Nombre_Blesses_Legers"]
+    if "Securite_Routiere" not in set(df["Segment"].astype(str)):
+        return False
+    available_sr = [column for column in sr_columns if column in df.columns]
+    if not available_sr or not df.loc[df["Segment"] == "Securite_Routiere", available_sr].notna().any().any():
+        return False
+
+    error = physical.get("tcsp_2025_max_monthly_error")
+    sr_non_integer = physical.get("sr_non_integer_annual_sums")
+    return bool(
+        error is not None
+        and np.isfinite(float(error))
+        and float(error) < 1e-6
+        and sr_non_integer is not None
+        and int(sr_non_integer) == 0
+    )
+
+
 def compare_original_vs_candidate(
     original_df: pd.DataFrame,
     candidate_df: pd.DataFrame,
@@ -274,14 +317,16 @@ def compare_original_vs_candidate(
     n_meta_rec = n_meta_total - n_meta_off
     unc_cov_pct = round(100.0 * n_meta_unc / max(1, n_meta_rec), 1)
 
-    # 4. Vérification des 14 critères d'acceptation (Phase 15)
+    # 4. Vérification des critères d'acceptation (Phase 15)
+    physical_observations_checked = _count_physical_observations(candidate_df)
+    tcsp_sr_integrity = _check_tcsp_sr_integrity(candidate_df, phys_cand)
     criteria = [
         ("1. Observations officielles inchangées (valeurs et positions)", pres["passed"]),
         ("2. CSV original intact (SHA-256 vérifié)", bool(original_file_check["immutable"])),
         ("3. Schéma identique entre original et candidat", list(original_df.columns) == list(candidate_df.columns)),
         ("4. Clés d'observation préservées (Date, Segment, Zone)", len(original_df) == len(candidate_df) and original_df[["Date", "Segment", "Zone"]].equals(candidate_df[["Date", "Segment", "Zone"]])),
-        ("5. Bilans officiels & TCSP 2025 respectés", (phys_cand["tcsp_2025_max_monthly_error"] or 0.0) < 1e-6 and phys_cand["sr_non_integer_annual_sums"] == 0),
-        ("6. Contraintes physiques 100 % conformes (0 décimale interdite, 0 négatif)", phys_cand["all_passed"]),
+        ("5. Bilans TCSP 2025 complets et sécurité routière contrôlée", tcsp_sr_integrity),
+        ("6. Contraintes physiques conformes sur les observations disponibles", physical_observations_checked > 0 and bool(phys_cand["all_passed"]),
         ("7. Cellules modifiées reliées à une méthode et une justification", _check_change_log_traceability(metadata_df, change_log_df)),
         ("8. Estimations non validées conservées et identifiées", _check_unvalidated_metadata(metadata_df)),
         ("9. Traçabilité intégrale (métadonnées + journal des changements)", n_meta_total > 0 and len(change_log_df) > 0),
@@ -301,6 +346,8 @@ def compare_original_vs_candidate(
         "unvalidated_metadata_integrity": _check_unvalidated_metadata(metadata_df),
         "change_log_traceability": _check_change_log_traceability(metadata_df, change_log_df),
         "uncertainty_metadata_integrity": _check_uncertainty_metadata(metadata_df),
+        "physical_observations_checked": physical_observations_checked,
+        "tcsp_sr_integrity": tcsp_sr_integrity,
         "physical_original": phys_orig,
         "physical_candidate": phys_cand,
         "step_jumps": step_rows,
