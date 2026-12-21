@@ -482,3 +482,9 @@ Les corrélations différenciées entre trajectoires et IPC carburants excluent 
 
 Deux tests couvrent les calendriers dupliqués et les longueurs incohérentes. Tests ajoutés, exécution à confirmer.
 
+## 32. Trajectoires réconciliées — contrainte annuelle en cas de résidus insuffisants
+
+La génération de trajectoires retournait auparavant immédiatement des copies de la série centrale lorsque moins de quatre résidus empiriques étaient disponibles. Ce raccourci pouvait contourner la réconciliation annuelle pourtant annoncée par la fonction.
+
+Le comportement est maintenant conservateur : en l'absence d'un échantillon de résidus suffisant, la série centrale est conservée sans perturbation aléatoire, mais les contraintes annuelles mesurables sont tout de même appliquées. Le nombre de trajectoires demandé est également validé comme entier strictement positif. Deux tests couvrent la conservation des totaux avec peu de résidus et le rejet d'un nombre de trajectoires non entier. Tests ajoutés, exécution à confirmer.
+
