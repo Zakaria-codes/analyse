@@ -6,12 +6,17 @@ Run from the repository root:
 from __future__ import annotations
 
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
-from src.reconstruction.pipeline import run_reconstruction_pipeline
-
 ROOT = Path(__file__).resolve().parents[1]
+# When executed as `python scripts/...py`, Python adds scripts/ (not the repo root)
+# to sys.path. Add the project root so the `src` package is importable.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.reconstruction.pipeline import run_reconstruction_pipeline
 
 
 def main() -> None:
