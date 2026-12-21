@@ -60,3 +60,5 @@ A draft pull request was opened against `main` to request a fresh validation wit
 After opening the draft PR, the GitHub integration returned no workflow runs for the head SHA and no commit status checks. Therefore, CI has **not been verified as triggered**. This report does not infer whether Actions are disabled, restricted by repository settings, or delayed. A repository maintainer should inspect the Actions tab and repository Actions permissions.
 
 The draft PR is intentionally not merged. Its mergeability was reported as false at creation; resolve branch conflicts/review requirements only after inspecting GitHub's PR page and CI state.
+
+- CI workflow follow-up: added a `workflow_dispatch` trigger and a 45-minute job timeout in `.github/workflows/ci.yml`. This enables a maintainer to start the same validation manually from the GitHub Actions tab if repository Actions are enabled. It does not itself prove that a run has executed.
