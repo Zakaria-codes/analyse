@@ -439,7 +439,6 @@ def test_out_of_sample_residual_diagnostics_handle_short_and_autocorrelated_samp
     assert short["status"].startswith("Effectif insuffisant")
 
     rng = np.random.default_rng(41)
-    white_noise = rng.normal(0.0, 1.0, 120)
     ar_residuals = np.zeros(120, dtype=float)
     eps = rng.normal(0.0, 1.0, 120)
     for i in range(1, len(ar_residuals)):
