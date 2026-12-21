@@ -251,3 +251,25 @@ Une faiblesse a été identifiée dans `detect_structural_breaks` : la fonction 
 ### Limites
 
 Les tests ADF/KPSS restent des diagnostics ponctuels sur le plus long bloc continu, et non une preuve de stationnarité ou un choix automatique de différenciation. La détection robuste des chocs reste descriptive et ne remplace pas un test formel de ruptures multiples.
+
+
+## 14. Nested rolling-origin backtesting — correction du look-ahead hyperparamétrique
+
+### Correction algorithmique
+
+Le backtesting du pipeline utilise maintenant `retune_each_origin=True`. Pour chaque origine :
+1. Le passé disponible est divisé en sous-ensemble d'entraînement interne et validation interne chronologique.
+2. Les candidats d'hyperparamètres sont comparés uniquement sur cette validation interne.
+3. Le modèle est réajusté sur tout le passé de l'origine avec les paramètres retenus.
+4. La fenêtre de test du fold est prédite sans avoir servi au tuning.
+5. Si l'entraînement interne minimal ne peut pas être constitué (24 mois en mensuel, 4 années en annuel), le fold est ignoré plutôt que d'utiliser des hyperparamètres provenant d'une validation future.
+
+Les sorties exposent `Tuning imbriqué`, `n_folds_requested`, `n_folds_completed` et `n_folds_skipped`. Le backtesting du pipeline principal et celui utilisé pour la calibration pré-Validation appliquent ce protocole.
+
+### Sélection et rôle du Test
+
+Le choix final du modèle reste basé sur la Validation globale et la parcimonie. Les scores du backtesting imbriqué sont conservés comme diagnostics de stabilité, sans entrer dans le score de sélection. Le Test final n'est jamais utilisé pour le tuning ni la sélection ; il mesure la performance du modèle retenu.
+
+### Limites
+
+Les folds disponibles peuvent être moins nombreux que demandé, en particulier pour les séries courtes ou annuelles. Une absence de fold imbriqué doit être signalée comme absence d'évidence indépendante, pas remplacée silencieusement par des scores non imbriqués. Le protocole imbriqué augmente le coût de calcul, surtout pour les modèles ML.
