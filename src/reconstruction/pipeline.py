@@ -861,6 +861,8 @@ def run_reconstruction_pipeline(
             meta_df,
             chg_df,
             outputs["validation"],
+            original_csv_path=original_csv,
+            expected_original_sha256=immut["expected_sha256"],
         )
         comp_path = write_comparison_report(comp, rep_dir / "DATASET_COMPARISON.md")
         outputs["comparison"] = comp
