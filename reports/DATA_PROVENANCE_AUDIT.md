@@ -362,3 +362,20 @@ La définition redondante a été supprimée. La fonction active est désormais 
 - refuse les dates dupliquées et les fréquences non reconnues.
 
 Un test de régression construit deux blocs séparés par une lacune et vérifie que le changement de niveau au début du second bloc n'est pas signalé comme un choc. Le test est ajouté au dépôt, mais son exécution reste à confirmer par CI ou localement.
+
+
+## 22. Extension ciblée des tests — reconstruction, visualisations et interface
+
+Une nouvelle série de tests de régression a été ajoutée à la branche afin de couvrir plusieurs modules auparavant peu ou pas couverts par la suite existante :
+
+- `tests/test_reconstruction_core.py` : sélection empirique des méthodes, règle de parcimonie pour les séries économiques, préférence Denton–Cholette lorsque les scores sont proches, métriques de reconstruction, masques de validation déterministes et lacunes intérieures.
+- `tests/test_ui_filters.py` : bornes temporelles, presets, initialisation et réinitialisation de l'état persistant, synchronisation widgets/persistance, composition des filtres et résumé des filtres actifs.
+- `tests/test_ui_components.py` : échappement HTML des contenus dynamiques, composants KPI/insight, calcul des parts de fiabilité, export CSV UTF-8 avec BOM et statistiques d'en-tête.
+- `tests/test_forecasting_visualization.py` : séparation visuelle Train/Validation/Test, intervalles futurs, comparaisons MASE, folds de backtesting, projections annuelles et résidus.
+- `tests/test_statistical_visualization.py` : histogramme/KDE, ECDF, quantiles, matrice de corrélation, nuage de points, moyennes mobiles, heatmap annuelle et profil saisonnier.
+
+Au total, **38 cas de test ciblés** sont ajoutés. Ils complètent la suite existante sans modifier les observations du CSV de production.
+
+Une formulation du pied de page UI a également été corrigée : « 18 sources officielles » devient « 18 références documentaires », cohérent avec l'audit de provenance qui constate que les pièces primaires tabulaires ne sont pas archivées dans le dépôt.
+
+**Statut d'exécution :** les commits sont publiés sur `audit/data-provenance-clarity`, mais GitHub ne retourne toujours aucun workflow run ni status check pour cette branche. Les 38 nouveaux cas sont donc **ajoutés, non exécutés et non déclarés passants**. Le dernier résultat local précédemment communiqué (137 tests passés) concerne l'état antérieur à ces ajouts ; il ne valide pas ces nouveaux tests.
