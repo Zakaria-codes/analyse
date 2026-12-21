@@ -116,3 +116,29 @@ Ne pas transformer automatiquement les références en statut « vérifié » sa
 - **Hors périmètre :** l'extrait géographique OpenStreetMap/Geofabrik, qui dispose d'un registre de sources et de fichiers locaux séparés.
 
 **Conclusion :** la priorité scientifique à court terme n'est pas d'ajouter de nouveaux modèles, mais d'améliorer la preuve de provenance des données et de maintenir une distinction visible entre observation directe, donnée reconstruite et source documentaire vérifiée.
+
+
+## 9. Audit du protocole de prévision — backtesting et indépendance du tuning
+
+L'inspection de `src/forecasting/backtesting.py`, `src/forecasting/evaluation.py` et `tests/test_forecasting.py` a révélé deux points à distinguer :
+
+1. **Risque d'entrée temporelle irrégulière dans le backtesting.** La fonction `run_rolling_origin_backtest` découpait les observations par position sans vérifier que les dates étaient consécutives. Une série transmise directement avec un mois manquant pouvait donc être traitée comme une séquence régulière, même si le préparateur standard sélectionne normalement un bloc continu.
+2. **Backtesting non indépendant du tuning.** Le pipeline règle d'abord les hyperparamètres sur Validation, puis calcule les folds sur Train + Validation et utilise ces scores dans la sélection du modèle. Les observations de Validation peuvent ainsi participer au tuning puis réapparaître comme cibles de folds. Le Test final reste isolé, mais le score de backtesting ne constitue pas une validation indépendante du processus de sélection.
+
+### Correction et garde-fous appliqués
+
+`run_rolling_origin_backtest` vérifie désormais :
+- la fréquence attendue (`MS` ou `YS`) ;
+- l'égalité des longueurs dates/valeurs ;
+- des dates valides, uniques et strictement croissantes ;
+- l'absence de lacunes mensuelles ou annuelles ;
+- des valeurs numériques toutes finies ;
+- des paramètres `n_splits` et `horizon` strictement positifs.
+
+Les entrées irrégulières sont refusées explicitement au lieu de produire des folds temporellement trompeurs. Un test de régression couvre les dates avec lacune, les longueurs incompatibles, l'ordre inversé et les valeurs non finies.
+
+### Limite méthodologique à conserver
+
+Le backtesting actuel doit être décrit comme un diagnostic de stabilité **pré-test**, non comme une validation indépendante du tuning. Pour obtenir une estimation indépendante, il faudra une validation temporelle imbriquée : chaque origine de backtest devra refaire le réglage uniquement sur son propre passé, sans utiliser la fenêtre Validation globale. Cette refonte n'est pas appliquée ici afin de ne pas modifier silencieusement le protocole de sélection et ses résultats.
+
+**Limite d'exécution :** les tests ajoutés n'ont pas été exécutés dans un environnement Python/CI au moment de cette mise à jour.
