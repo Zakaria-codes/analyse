@@ -338,3 +338,19 @@ def test_model_selection_ignores_non_nested_backtest_scores() -> None:
     selected_a, _ = select_best_model(base)
     selected_b, _ = select_best_model(changed_backtest)
     assert selected_a == selected_b == "xgboost"
+
+
+def test_rolling_origin_backtest_retunes_inside_each_fold() -> None:
+    dates = pd.Series(pd.date_range("2017-01-01", periods=72, freq="MS"))
+    values = 100.0 + 0.5 * np.arange(72, dtype=float) + 8.0 * np.sin(
+        2.0 * np.pi * np.arange(72, dtype=float) / 12.0
+    )
+    result = run_rolling_origin_backtest(
+        "naive", dates, values, exog_df=None, frequency="MS",
+        n_splits=4, horizon=6, retune_each_origin=True,
+    )
+    assert result["nested_tuning"] is True
+    assert result["n_folds_completed"] >= 1
+    assert result["n_folds_skipped"] >= 0
+    assert result["folds_df"]["Tuning imbriqué"].all()
+    assert len(result["residuals"]) == len(result["predictions_df"])
