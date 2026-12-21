@@ -18,12 +18,12 @@ STYLES_PATH = BASE_DIR / "assets" / "styles.css"
 COLORS = {
     "navy": "#132F3E",
     "navy_soft": "#1B4154",
-    "teal": "#0F766E",
-    "teal_hover": "#0B5C56",
-    "teal_soft": "#E7F4F2",
-    "amber": "#C97A1D",
-    "amber_soft": "#FDF5EA",
-    "amber_border": "#EBD0AC",
+    "teal": "#246A83",
+    "teal_hover": "#1D566A",
+    "teal_soft": "#EAF3F6",
+    "amber": "#D69E36",
+    "amber_soft": "#FBF6E9",
+    "amber_border": "#E8D7AA",
     "canvas": "#F4F7F6",
     "surface": "#FFFFFF",
     "surface_subtle": "#F8FBFA",
@@ -35,8 +35,8 @@ COLORS = {
     "coral": "#C2553E",
     "success": "#2E8B57",
     "emerald": "#2E8B57",
-    "steel": "#236B8E",
-    "plum": "#6D5499",
+    "steel": "#6B7FA3",
+    "plum": "#9A789A",
     "slate": "#5B6F7D",
     "slate_light": "#7D919E",
     "grid": "#E6EEEC",
@@ -75,20 +75,20 @@ STATUS_COLORS = {
 }
 
 PALETTE_CATEGORICAL = [
-    "#0F766E",
-    "#236B8E",
-    "#C97A1D",
+    "#246A83",
+    "#48A6A6",
+    "#D69E36",
+    "#6B7FA3",
+    "#9A789A",
+    "#2E8B57",
     "#C2553E",
     "#132F3E",
-    "#2E8B57",
-    "#6D5499",
+    "#7D919E",
     "#B87D14",
-    "#2D5A82",
-    "#5B6F7D",
 ]
 
-PALETTE_SEQUENTIAL = ["#E7F4F2", "#99D5CE", "#43A89E", "#0F766E", "#132F3E"]
-PALETTE_DIVERGING = [[0.0, "#C2553E"], [0.5, "#F8FAFC"], [1.0, "#0F766E"]]
+PALETTE_SEQUENTIAL = ["#EAF3F6", "#B8D6E0", "#78B6C5", "#246A83", "#132F3E"]
+PALETTE_DIVERGING = [[0.0, "#C2553E"], [0.5, "#F8FAFC"], [1.0, "#246A83"]]
 
 TYPOGRAPHY = {
     "font_family": "DM Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif",
