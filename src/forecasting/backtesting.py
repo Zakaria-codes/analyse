@@ -127,6 +127,8 @@ def _score_exogenous_forecast(
     work = exog_df.copy()
     work["date"] = pd.to_datetime(work["date"], errors="coerce")
     work = work.dropna(subset=["date"]).sort_values("date")
+    if work["date"].duplicated().any():
+        work = work.drop_duplicates(subset=["date"], keep="last")
     train = work[work["date"].isin(pd.to_datetime(train_dates))].copy()
     actual = work[work["date"].isin(pd.to_datetime(test_dates))].copy()
     future_dates = pd.DatetimeIndex(pd.to_datetime(test_dates))
