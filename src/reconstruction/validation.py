@@ -143,7 +143,7 @@ def compute_reconstruction_metrics(
         rel_errs = []
         for yr in np.unique(yrs):
             idx = np.where((yrs == yr) & both_ok)[0]
-            if len(idx) == 12:
+            if len(idx) == 12 and np.array_equal(np.sort(mos[idx]), np.arange(1, 13)):
                 if constraint_type == "sum":
                     t_agg = float(np.sum(yt_full[idx]))
                     p_agg = float(np.sum(yp_full[idx]))
@@ -182,7 +182,7 @@ def compute_reconstruction_metrics(
         shares_p = []
         for yr in np.unique(yrs):
             idx = np.where((yrs == yr) & both_ok)[0]
-            if len(idx) == 12 and float(np.sum(yt_full[idx])) > 1e-9 and float(np.sum(yp_full[idx])) > 1e-9:
+            if len(idx) == 12 and np.array_equal(np.sort(mos[idx]), np.arange(1, 13)) and float(np.sum(yt_full[idx])) > 1e-9 and float(np.sum(yp_full[idx])) > 1e-9:
                 shares_t.append(100.0 * yt_full[idx] / float(np.sum(yt_full[idx])))
                 shares_p.append(100.0 * yp_full[idx] / float(np.sum(yp_full[idx])))
         if shares_t:
@@ -345,7 +345,7 @@ def _run_disaggregation_benchmark_on_series(
     annual_targets: dict[int, float] = {}
     for yr in np.unique(years):
         idx = np.where(years == yr)[0]
-        if len(idx) == 12:
+        if len(idx) == 12 and np.array_equal(np.sort(mos[idx]), np.arange(1, 13)):
             if constraint_type == "sum":
                 annual_targets[int(yr)] = float(np.sum(y_true[idx]))
             elif constraint_type == "calendar_weighted_mean":
@@ -392,7 +392,7 @@ def _run_disaggregation_benchmark_on_series(
         if integer_valued and constraint_type == "sum":
             for yr, tgt in annual_targets.items():
                 idx = np.where(years == yr)[0]
-                if len(idx) == 12 and np.all(np.isfinite(yh[idx])):
+                if len(idx) == 12 and np.array_equal(np.sort(months[idx]), np.arange(1, 13)) and np.all(np.isfinite(yh[idx])):
                     yh[idx] = hamilton_integer_round(yh[idx], target_sum=int(round(tgt))).astype(float)
 
         met = compute_reconstruction_metrics(
