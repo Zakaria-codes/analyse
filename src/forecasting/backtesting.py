@@ -267,7 +267,13 @@ def run_rolling_origin_backtest(
             )
         )
 
-    folds_df = pd.DataFrame(fold_rows)
+    folds_df = pd.DataFrame(
+        fold_rows,
+        columns=[
+            "Fold", "Fin Train", "Fenêtre Test", "MAE", "RMSE",
+            "sMAPE (%)", "MASE", "Tuning imbriqué",
+        ],
+    )
     preds_df = pd.concat(pred_frames, ignore_index=True) if pred_frames else pd.DataFrame()
     resids_all = np.concatenate(all_resids) if all_resids else np.array([], dtype=float)
     mase_vals = folds_df["MASE"].dropna()
