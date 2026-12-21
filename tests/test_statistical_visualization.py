@@ -33,7 +33,7 @@ def test_histogram_kde_and_ecdf_render_expected_traces() -> None:
         "min",
     )
     assert len(ecdf.data) == 1
-    assert list(ecdf.data[0].y) == [100 / 3, 200 / 3, 100.0]
+    assert np.allclose(np.asarray(ecdf.data[0].y, dtype=float), [100 / 3, 200 / 3, 100.0], rtol=1e-12, atol=1e-12)
 
 
 def test_quantile_chart_omits_unavailable_percentiles() -> None:
