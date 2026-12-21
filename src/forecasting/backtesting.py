@@ -134,6 +134,29 @@ def run_rolling_origin_backtest(
     intra-annuelle liée au total annuel officiel.
     """
     n = len(y)
+    if frequency not in ("MS", "YS"):
+        raise ValueError("frequency doit être 'MS' (mensuelle) ou 'YS' (annuelle).")
+    if n_splits < 1 or horizon < 1:
+        raise ValueError("n_splits et horizon doivent être des entiers strictement positifs.")
+    if len(dates) != n:
+        raise ValueError(f"Longueurs incompatibles : len(dates)={len(dates)} et len(y)={n}.")
+
+    dt = pd.Series(pd.to_datetime(dates, errors="coerce")).reset_index(drop=True)
+    if dt.isna().any():
+        raise ValueError("Les dates du backtesting contiennent des valeurs invalides.")
+    if dt.duplicated().any() or not dt.is_monotonic_increasing:
+        raise ValueError("Les dates du backtesting doivent être uniques et strictement croissantes.")
+    period_freq = "M" if frequency == "MS" else "Y"
+    periods = pd.PeriodIndex(dt, freq=period_freq)
+    if len(periods) > 1 and not np.all(np.diff(periods.asi8) == 1):
+        raise ValueError(
+            "Le backtesting exige une série temporelle régulière sans lacune ; "
+            "préparer d'abord un bloc continu ou segmenter la série."
+        )
+    y = np.asarray(y, dtype=float)
+    if not np.isfinite(y).all():
+        raise ValueError("Les valeurs de la série de backtesting doivent être finies.")
+    dates = dt
     season = 12 if frequency == "MS" else 1
     min_train = max(12 if frequency == "MS" else 4, n // 2)
     h_eff = max(2, min(horizon, max(2, (n - min_train) // max(1, n_splits))))
