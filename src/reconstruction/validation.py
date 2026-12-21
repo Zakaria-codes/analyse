@@ -795,6 +795,22 @@ Toutes les expériences ci-dessous reposent **exclusivement sur les observations
 | **Indices économiques (`IPC_Transport`, `IPC_Carburants`)** | 232 mois officiels (Casablanca & Settat) | **100 % officiel (non modifié)** — non transférable à la demande de mobilité | Une méthode performante sur l'IPC ne garantit pas sa validité sur la fréquentation TC ou les accidents. |
 | **Immatriculations (`Immatriculations_Nouvelles`)** | Aucun mois officiel direct dans le CSV | **Transférée / faiblement validée** (bilan annuel NARSA contraint) | Aucune validation mensuelle directe disponible : seules les contraintes annuelles et la continuité interannuelle (Denton-Cholette) sont garanties. |
 | **Tarifs, infrastructures, opérationnels (`Tarif_Moyen_MAD`, `Temps_Trajet`, `Frequence`, `Recettes`, `Parc_Auto`, `PIB_Regional_MDH`)** | Paliers discrets / constants | **Non validé — conservé à l'identique** | Aucune variabilité mensuelle artificielle n'est fabriquée. |
+
+---
+
+## 6. Limites explicites des lacunes longues et des ancres RGPH
+
+Le banc empirique masque des lacunes intérieures jusqu'à **24 mois**. Il ne valide donc pas directement les lacunes de production plus longues :
+
+| Série | Lacune de production | Horizon du banc de référence | Statut |
+| --- | ---: | ---: | --- |
+| Bus_Casa, Grand Casablanca (2014–2018) | 60 mois | 12 mois | Validation extrapolée, non validation directe sur 60 mois. |
+| Sécurité routière, Grand Casablanca (2008–2011) | 48 mois | 6 mois | Validation extrapolée, non validation directe sur 48 mois. |
+
+Les intervalles issus de la variance a posteriori de Kalman sur ces longues lacunes ne démontrent pas une couverture empirique sur 48 ou 60 mois.
+
+Les neuf ancres provinciales HCP contrôlées au mois du recensement totalisent **6 861 739** habitants en 2014-09 et **7 688 967** en 2024-09. Le tableau national détaillé RGPH 2024 concorde avec le CSV ; une page régionale HCP affiche séparément **7 866 967**, écart de 178 000 documenté en attente de clarification. Le fichier de métadonnées doit être régénéré après cette mise à jour du pipeline.
+
 """
     r_path.write_text(md, encoding="utf-8")
     return r_path, c_path
