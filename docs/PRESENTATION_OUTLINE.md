@@ -14,7 +14,7 @@
 8. **Analyse statistique ciblée (Page 06)** : 4 modules directs ; exemple clé `Immatriculations ↔ Accidents` sur les 3 années réellement communes (`2016, 2017, 2020` : brut `+0,868`, $\Delta_1$ `+0,356`, intra-territoire `+0,027`) et sensibilité Tramway honnêtement qualifiée *non concluante*.
 9. **Prévisions chronologiques sans fuite (Page 07)** : 6 modèles MS / 5 YS exposés sur 7 séries cibles (sur 10 modèles / 13 séries du moteur), **qualification dynamique en 6 statuts** liée au modèle affiché et à l'horizon.
 10. **Honnêteté prédictive multi-périodes** : contre-épreuve 4 fenêtres IPC Transport (`1,402`, `2,292`, `1,000`, `0,994` → ratio agrégé `1,252`, statut **Scénario exploratoire**), séries reconstruites en **Scénario rétrospectif conditionnel**, `0` série annuelle qualifiée.
-11. **Qualité logicielle, CI & validation E2E** : **172 / 172 tests Pytest** verts (couverture combinée > **87 %**), **0 erreur `ruff check .`**, CI GitHub Actions Python 3.11 & 3.12 réparée, **8/8 pages** et **7/7 viewports** (`1920` à `360 px`) validés à `0 px` de débordement dans Chromium.
+11. **Qualité logicielle, CI & validation E2E** : **202 / 202 tests Pytest** verts (couverture combinée **88,27 %**), **0 erreur `ruff check .`**, CI GitHub Actions Python 3.11 & 3.12 verte, **8/8 pages** et **7/7 viewports** (`1920` à `360 px`) validés à `0 px` de débordement dans Chromium.
 12. **Audit indépendant avant/après, limites scientifiques assumées & perspectives**.
 
 ## 2. Scénario de démonstration en direct (5 minutes)

@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **INSTANTANÉ HISTORIQUE ARCHIVÉ (`AUD-066`) — REMPLACÉ PAR `RAPPORT_CORRECTIONS.md` ET `CORRECTION_STATUS.csv`.**  
-> Ce document reflète l'évaluation historique datée du `2026-12-15` sur la révision v1.1.0 initiale. Un audit indépendant ultérieur (66 constats `AUD-001` à `AUD-066`) a mis en évidence des écarts non couverts par cette grille initiale (dont 5 P0 et le socle minimal Streamlit 1.36.0). Ne pas utiliser ce document seul comme attestation de mise en production ; se référer à [`RAPPORT_CORRECTIONS.md`](./RAPPORT_CORRECTIONS.md) et [`CORRECTION_STATUS.csv`](../../CORRECTION_STATUS.csv).
+> Ce document reflète l'évaluation historique datée du `2026-12-15` sur la révision v1.1.0 initiale. Un audit indépendant ultérieur (66 constats `AUD-001` à `AUD-066`) a mis en évidence des écarts non couverts par cette grille initiale (dont 5 P0 et le socle minimal Streamlit 1.36.0). Ne pas utiliser ce document seul comme attestation de mise en production ; se référer à [`RAPPORT_CORRECTIONS.md`](./RAPPORT_CORRECTIONS.md) et [`CORRECTION_STATUS.csv`](./CORRECTION_STATUS.csv).
 
 > **Date d'audit initial :** 2026-12-15 · **Branche initiale :** `feature/final-consolidated-release`  
 > **Verdict historique (obsolète) :** PRÊT POUR VALIDATION UTILISATEUR & PUBLICATION v1.1.0 (révisé par l'audit ultérieur `AUD-001`–`AUD-066`).

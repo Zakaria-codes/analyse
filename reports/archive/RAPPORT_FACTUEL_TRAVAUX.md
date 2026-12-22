@@ -59,7 +59,7 @@ Pour respecter la traçabilité historique, les travaux sont distingués selon t
 ### 2.3 Actions ou décisions dont l’auteur ne peut pas être déterminé
 
 - **Attribution individuelle des commits** : les 37 commits de l’historique portent tous la même identité Git configurée localement (`Zakaria-codes <zakaria.bachar.70@edu.uiz.ac.ma>`). L’historique Git ne permet pas de distinguer de manière vérifiable la répartition exacte des contributions entre plusieurs membres éventuels d’un groupe académique, ni la proportion exacte de code rédigé manuellement par rapport à une assistance automatisée (`à confirmer`).
-- **Identité des membres du groupe et encadrement** : la page [pages/about.py](../../pages/about.py) contient un espace réservé aux contributions du groupe mais ne mentionne aucun nom d’étudiant, d’encadrant ni d’établissement (`à confirmer`).
+- **Identité des membres du groupe et encadrement** : l'ancienne page `pages/about.py` (retirée lors de la consolidation en 8 pages, remplacée par [pages/data_explorer.py](../../pages/data_explorer.py)) contenait un espace réservé aux contributions du groupe mais ne mentionnait aucun nom d’étudiant, d’encadrant ni d’établissement (`à confirmer`).
 - **Origine de la modification non commitée de `app.py`** : effectuée le `2026-12-15 19:49:39`, postérieurement au dernier push (`12:21 UTC`), sans trace d’auteur ou d’intention (`à confirmer`).
 - **Construction initiale du CSV v1.0.0 (`46af447`)** : les scripts amont ayant assemblé le fichier initial `mobilite_casa_settat_final.csv` ne figurent pas dans le dépôt (`à confirmer`).
 
@@ -73,7 +73,7 @@ Entre le commit initial `46af447` (3 fichiers) et `HEAD` `309cb81` (137 fichiers
 
 | Emplacement | Statut (vs `46af447`) | Contenu principal |
 | --- | --- | --- |
-| Racine | 3 modifiés, 9 ajoutés | [app.py](../../app.py) (`M`, + diff local non commité), [mobilite_casa_settat_final.csv](../../mobilite_casa_settat_final.csv) (`M`), [requirements.txt](../../requirements.txt) (`M`), [README.md](../../README.md), [CHANGELOG.md](../../CHANGELOG.md), [RELEASE_NOTES_v1.0.0.md](../../docs/releases/RELEASE_NOTES_v1.0.0.md), [RELEASE_NOTES_v1.1.0.md](../../docs/releases/RELEASE_NOTES_v1.1.0.md), [CONTRACT.md](../../CONTRACT.md), [GEOGRAPHIC_MODULE.md](../../docs/GIS_METHODOLOGY.md), `requirements-backend.txt`, [.gitignore](../../.gitignore) |
+| Racine | 3 modifiés, 9 ajoutés | [app.py](../../app.py) (`M`, + diff local non commité), [mobilite_casa_settat_final.csv](../../mobilite_casa_settat_final.csv) (`M`), [requirements.txt](../../requirements.txt) (`M`), [README.md](../../README.md), [CHANGELOG.md](../../CHANGELOG.md), [RELEASE_NOTES_v1.0.0.md](../../docs/releases/RELEASE_NOTES_v1.0.0.md), [RELEASE_NOTES_v1.1.0.md](../../docs/releases/RELEASE_NOTES_v1.1.0.md), [CONTRACT.md](../../docs/CONTRACT.md), [GEOGRAPHIC_MODULE.md](../../docs/GIS_METHODOLOGY.md), `requirements-backend.txt`, [.gitignore](../../.gitignore) |
 | `pages/` | 14 ajoutés | `strategic_dashboard.py`, `territorial_analysis.py`, `temporal_dynamics.py`, `network_performance.py`, `historical_trends.py`, `road_safety.py`, `economic_context.py`, `statistical_intelligence.py`, `forecasting.py`, `analytical_summary.py`, `data_quality.py`, `data_explorer.py`, `methodology.py`, `about.py` |
 | `ui/` & `assets/` | 14 ajoutés | Design system (`theme.py`, `components.py`, `chart_theme.py`, `navigation.py`, `filters.py`, `layouts.py`, `data_context.py`), feuille [assets/styles.css](../../assets/styles.css) et 5 captures PNG dans `assets/images/` |
 | `src/` | 39 ajoutés | 5 modules SIG (`geo_*.py`, `section_09_territorial.py`), 13 modules statistiques (`indicator_registry.py`, `descriptive_statistics.py`, `correlation_analysis.py`, `time_series_analysis.py`, `seasonality_analysis.py`, `hypothesis_testing.py`, `regression_analysis.py`, `multivariate_analysis.py`, `statistical_*.py`), 8 modules prévision (`src/forecasting/*.py`), 13 modules reconstruction (`src/reconstruction/*.py`) |
@@ -152,7 +152,7 @@ Entre le commit initial `46af447` (3 fichiers) et `HEAD` `309cb81` (137 fichiers
 - **CI GitHub Actions distante & couverture de code** : vérifier sur GitHub l’issue réelle du workflow [.github/workflows/ci.yml](../../.github/workflows/ci.yml) sur `main` (`309cb81`) et récupérer les pourcentages `pytest-cov` (`à confirmer`).
 - **Tag de version et déploiement** : aucun tag Git (`v1.0.0` / `v1.1.0`) n’existe actuellement (`git tag -l` vide) ; l’état d’un éventuel déploiement sur Streamlit Community Cloud reste `à confirmer`.
 - **Hygiène du dépôt et branches locales** : 7 branches de travail locales et un worktree secondaire (`C:/Users/PREDATOR/Desktop/analyse-codex` sur `feature/data-science`) subsistent localement ; de même, `requirements-backend.txt` coexiste avec [requirements.txt](../../requirements.txt) (héritage de la phase statistique).
-- **Espace groupe ([pages/about.py](../../pages/about.py))** : les noms des membres du groupe, leurs contributions nominatives et d’éventuels documents académiques restent à renseigner (`à confirmer`).
+- **Espace groupe (`pages/about.py`, consolidée dans [pages/data_explorer.py](../../pages/data_explorer.py))** : les noms des membres du groupe, leurs contributions nominatives et d’éventuels documents académiques restent à renseigner (`à confirmer`).
 
 ---
 

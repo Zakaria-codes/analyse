@@ -1,6 +1,6 @@
 # Audit du Moteur de Prévision Après Correction — Mobility Insights Casablanca–Settat
 
-> **Périmètre audité et corrigé :** `src/forecasting/` (`evaluation.py`, `uncertainty.py`, `backtesting.py`, `visualization.py`), Page 07 ([pages/forecasting.py](../../pages/forecasting.py)), suite de tests ([tests/test_forecasting_validation.py](../../tests/test_forecasting_validation.py)) et méthodologie ([docs/METHODOLOGIE_PREVISIONS.md](../../docs/METHODOLOGIE_PREVISIONS.md)).  
+> **Périmètre audité et corrigé :** `src/forecasting/` (`evaluation.py`, `uncertainty.py`, `backtesting.py`, `visualization.py`), Page 07 ([pages/forecasting.py](../../pages/forecasting.py)), suite de tests ([tests/test_forecasting_validation.py](../../tests/test_forecasting_validation.py)) et méthodologie unifiée ([docs/FORECASTING_METHODOLOGY.md](../../docs/FORECASTING_METHODOLOGY.md)).  
 > **Environnement de validation :** Python `3.12.10`, Streamlit `1.69.0`, Pytest `9.2.0`, Playwright Chromium headless (`1440 × 900` et `390 × 844`).  
 > **Intégrité du CSV brut :** `mobilite_casa_settat_final.csv` strictement inchangé (`6 724 × 48`, empreinte SHA-256 LF `77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c`).
 
@@ -137,7 +137,7 @@ Détail complet sur les `360` configurations évaluables dans [VALIDATION_INTERV
 | Livrable | Emplacement | Contenu vérifié |
 | --- | --- | --- |
 | Rapport d'audit après correction | [reports/audits/AUDIT_PREVISIONS_APRES_CORRECTION.md](AUDIT_PREVISIONS_APRES_CORRECTION.md) | Ce document (synthèse avant/après, reproduction Phase 10, résultats, tests) |
-| Méthodologie de prévision | [docs/METHODOLOGIE_PREVISIONS.md](../../docs/METHODOLOGIE_PREVISIONS.md) | Protocole rolling-origin, métriques exactes, calibration conforme, grille 6 statuts |
+| Méthodologie de prévision | [docs/FORECASTING_METHODOLOGY.md](../../docs/FORECASTING_METHODOLOGY.md) | Méthodologie unifiée : backend vs UI, rolling-origin, métriques exactes, calibration conforme, grille 6 statuts |
 | Benchmark par horizon | [reports/benchmarks/BENCHMARK_PREVISIONS_PAR_HORIZON.csv](../benchmarks/BENCHMARK_PREVISIONS_PAR_HORIZON.csv) | `364` lignes (`7` séries × `MS`/`YS` × tous horizons × modèles fixes & auto) |
 | Benchmark par modèle | [reports/benchmarks/BENCHMARK_PREVISIONS_PAR_MODELE.csv](../benchmarks/BENCHMARK_PREVISIONS_PAR_MODELE.csv) | `360` lignes évaluables triées par série, fréquence, modèle et horizon |
 | Backtesting multi-périodes | [reports/benchmarks/BACKTEST_MULTI_PERIODES.csv](../benchmarks/BACKTEST_MULTI_PERIODES.csv) | `1 281` évaluations détaillées (rolling-origin + 4 fenêtres référence IPC) |

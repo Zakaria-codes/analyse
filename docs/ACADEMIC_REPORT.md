@@ -57,7 +57,7 @@ La Page `07` expose **6 modèles statistiques mensuels / 5 annuels** sur **7 sé
 
 ## 9. Validation logicielle, tests & limites scientifiques
 
-- **Tests & lint** : **172 passed, 0 failed, 0 skipped**, couverture combinée `src/ui/pages` > **87 %**, **0 erreur `ruff check .`**, `pip check` propre, **17/17 invariants KPI** conformes ([VALIDATION_KPI.csv](../reports/validation/VALIDATION_KPI.csv)), **7/7 contrôles d'export** conformes ([VALIDATION_EXPORTS.csv](../reports/validation/VALIDATION_EXPORTS.csv)).
+- **Tests & lint** : **202 passed, 0 failed, 0 skipped**, couverture combinée `src/ui/pages` **88,27 %**, **0 erreur `ruff check .`**, `pip check` propre, **17/17 invariants KPI** conformes ([VALIDATION_KPI.csv](../reports/validation/VALIDATION_KPI.csv)), **10/10 contrôles d'export** conformes ([VALIDATION_EXPORTS.csv](../reports/validation/VALIDATION_EXPORTS.csv)), **29/29 extrêmes & Tukey** conformes ([VALIDATION_STATISTIQUES_EXTREMES.csv](../reports/validation/VALIDATION_STATISTIQUES_EXTREMES.csv)).
 - **Browser E2E Playwright Chromium** : **8/8 pages** validées desktop (`1440×900`) et mobile (`390×844`), **7/7 viewports** (`1920` à `360 px`) à `0 px` de débordement, téléchargements CSV réels vérifiés et mode SIG hors ligne validé à `0` erreur JS.
 - **Limites scientifiques restantes** : part structurelle de `93,13 %` de séries non directes (accès mensuel primaire opérateurs non ouvert), pouvoir prédictif limité des séries IPC face à la persistance sur plusieurs régimes, calibration d'incertitude limitée à `20,49 %` des cellules reconstruites, géométries OSM statiques 2026 et tampons euclidiens sans graphe piéton.
 

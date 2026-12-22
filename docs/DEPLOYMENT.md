@@ -71,7 +71,7 @@ Exécuté automatiquement sur chaque `push` et `pull_request` (Ubuntu + matrice 
 1. Installation de `requirements.txt` + `requirements-dev.txt` et vérification `python -m pip check`.
 2. Vérification statique complète `python -m ruff check .` (alignée sur `pyproject.toml` : `E9,F63,F7,F82,F841,F401,B023`) et compilation AST de tous les modules Python.
 3. Contrôle d'intégrité SHA-256 LF-canonique du dataset brut (`77b59f0d...`, `6 724 × 48`, 0 doublon) et de la couche dérivée `data/derived/`.
-4. Exécution complète `pytest` (**172 passed, 0 failed, 0 skipped**, couverture combinée > **87 %**) avec `--cov=src --cov=ui --cov=pages --cov-fail-under=70`.
+4. Exécution complète `pytest` (**202 passed, 0 failed, 0 skipped**, couverture combinée **88,27 %**) avec `--cov=src --cov=ui --cov=pages --cov-fail-under=70`.
 5. Smoke test complet : contrôle des **8 pages uniques / 4 catégories / 1 page par défaut / 8 scripts existants**, invariant `Busway + 2021 == 0 réseau en service`, exécution réelle `AppTest.from_file("app.py")`, 12 couches SIG et `scripts/extract_from_geofabrik.py --dry-run`.
 
 ---

@@ -545,14 +545,6 @@ def registry_as_dataframe() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _parse_kpi_flag_tokens(cell_value: Any) -> set[str]:
-    """Extrait les noms de colonnes listés dans `KPI_Estimes` ou `KPI_Calcules`."""
-    if pd.isna(cell_value):
-        return set()
-    tokens = [tok.strip() for tok in str(cell_value).split(";") if tok.strip()]
-    return {tok.split("(")[0].strip() for tok in tokens if tok.split("(")[0].strip()}
-
-
 def classify_cell_provenance(
     df: pd.DataFrame,
     column: str,

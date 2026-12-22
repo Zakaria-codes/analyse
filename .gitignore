@@ -17,11 +17,16 @@ env/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.hypothesis/
+.cache/
 .ipynb_checkpoints/
 .coverage
 .coverage.*
 coverage.xml
 htmlcov/
+playwright-report/
+test-results/
+*.egg
 
 # Temporary, staging & log artifacts
 *.part
