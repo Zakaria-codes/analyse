@@ -11,3 +11,7 @@ htmlcov/
 .streamlit/secrets.toml
 .DS_Store
 Thumbs.db
+
+# Local caches and backup archives
+cache/
+reconstruction_metadata_backup.zip

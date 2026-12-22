@@ -51,7 +51,9 @@ def test_paired_tests_and_insufficient_samples() -> None:
     res = compare_two_groups(after, before, "Après", "Avant", paired=True, is_time_series=True)
     assert res["success"] is True
     assert res["test_code"] in ("paired_t", "wilcoxon")
-    assert res["reject_h0"] is True
+    assert res["nominal_reject_h0"] is True
+    assert res["reject_h0"] is None
+    assert res["p_value_valid"] is False
     assert any("causal" in w.lower() for w in res["warnings"])
 
     tiny = compare_two_groups([1.0, 2.0], [3.0, 4.0])
@@ -151,3 +153,59 @@ def test_multiple_group_and_chi_square_failure_and_warning_paths() -> None:
     result = run_chi_square_independence(sparse, "a", "b")
     assert result["success"] is True
     assert result["warnings"]
+
+
+def test_effect_sizes_follow_test_design_and_group_direction() -> None:
+    high = np.array([10.0, 11.0, 12.0, 13.0])
+    low = np.array([1.0, 2.0, 3.0, 4.0])
+    u_stat = 16.0
+    independent = compute_effect_sizes_two_sample(high, low, u_stat=u_stat)
+    assert independent["rank_biserial_r"] == pytest.approx(1.0)
+
+    rank_test = compare_two_groups(
+        high, low, test_override="mann_whitney"
+    )
+    assert rank_test["effect_sizes"]["primary_effect_name"] == "Corrélation rang-bisériale"
+    assert rank_test["effect_sizes"]["primary_effect_size"] == pytest.approx(1.0)
+
+    paired_a = np.array([10.0, 12.0, 15.0, 18.0, 22.0])
+    paired_b = np.array([1.0, 4.0, 8.0, 10.0, 13.0])
+    paired_rank = compare_two_groups(
+        paired_a, paired_b, paired=True, test_override="wilcoxon"
+    )
+    assert paired_rank["effect_sizes"]["rank_biserial_r"] == pytest.approx(1.0)
+    paired_t = compare_two_groups(
+        paired_a, paired_b, paired=True, test_override="paired_t"
+    )
+    assert paired_t["effect_sizes"]["primary_effect_name"] == "Hedges' gᶻ (apparié)"
+    assert paired_t["effect_sizes"]["primary_effect_size"] > 0
+
+    wrong_design = compare_two_groups(
+        paired_a, paired_b, paired=True, test_override="student_t"
+    )
+    assert wrong_design["success"] is False
+
+
+def test_dependent_or_reconstructed_tests_have_no_confirmatory_decision() -> None:
+    groups = {
+        "A": [1.0, 2.0, 3.0, 4.0],
+        "B": [2.0, 3.0, 4.0, 5.0],
+        "C": [10.0, 11.0, 12.0, 13.0],
+    }
+    multi = compare_multiple_groups(groups, is_time_series=True)
+    assert multi["success"] is True
+    assert multi["p_value_valid"] is False
+    assert multi["reject_h0"] is None
+    assert multi["nominal_reject_h0"] is True
+    assert "aucune décision confirmatoire" in multi["interpretation_fr"].lower()
+
+    categorical = pd.DataFrame(
+        {"a": ["x"] * 20 + ["y"] * 20, "b": ["u"] * 20 + ["v"] * 20}
+    )
+    chi = run_chi_square_independence(
+        categorical, "a", "b", is_repeated_panel=True
+    )
+    assert chi["success"] is True
+    assert chi["p_value_valid"] is False
+    assert chi["reject_h0"] is None
+    assert chi["nominal_reject_h0"] is True

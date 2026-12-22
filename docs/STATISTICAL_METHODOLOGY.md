@@ -62,6 +62,8 @@ Ce document détaille le cadre scientifique, les méthodes statistiques, les gar
   - Catégoriel : Khi-deux ($\chi^2$) avec contrôle de la règle des effectifs théoriques ($\ge 5$) et V de Cramér.
 - **Tailles d'effet obligatoires** : Cohen's $d$, Hedges' $g$, corrélation rang-bisériale, $\eta^2$ (ANOVA), $\epsilon^2$ (Kruskal–Wallis), V de Cramér.
 - **Avertissement temporel** : toute comparaison avant/après sur série temporelle signale le biais d'autocorrélation et rappelle l'impossibilité de conclure à un effet causal d'une infrastructure.
+- **Portée des p-values** : lorsqu'un test porte sur des observations temporellement dépendantes, reconstruites ou issues du panel répété du dataset, la p-value classique est signalée comme nominale et aucune décision confirmatoire de rejet de $H_0$ n'est affichée. Une inférence temporelle ou groupée adaptée reste nécessaire.
+- **Tailles d'effet selon le plan** : Mann–Whitney rapporte une corrélation rang-bisériale orientée selon le groupe A; Wilcoxon rapporte la version appariée; le t apparié rapporte Hedges' $g_z$ calculé sur les différences. Ces effets sont descriptifs lorsque les hypothèses d'inférence ne sont pas satisfaites.
 
 ---
 
@@ -69,7 +71,7 @@ Ce document détaille le cadre scientifique, les méthodes statistiques, les gar
 
 - **Modèles** : MCO simple/multiple (`statsmodels.OLS`), polynomiale (degré 2–3 sur 1 prédicteur centré-réduit sur Train), robuste (`RLM` HuberT), régularisée (`RidgeCV`, `LassoCV`).
 - **Validation chronologique anti-leakage** : séparation stricte 80 % passé (Train) / 20 % récent (Test) ; la standardisation et les transformations polynomiales sont ajustées uniquement sur Train.
-- **Diagnostics** : $R^2$, $R^2$ ajusté, MAE, RMSE (Train et Test), **VIF** (multicolinéarité), **Breusch–Pagan** (hétéroscédasticité), **Durbin–Watson** & **Ljung–Box** (autocorrélation résiduelle), distance de **Cook** (observations influentes), et détection du surapprentissage.
+- **Diagnostics** : $R^2$, $R^2$ ajusté (uniquement OLS et polynomiale non pénalisée), MAE, RMSE (Train et Test), **VIF** (multicolinéarité), **Breusch–Pagan** (hétéroscédasticité), **Durbin–Watson** & **Ljung–Box** (autocorrélation résiduelle), distance de **Cook** (observations influentes), et détection du surapprentissage. L'inférence OLS classique n'est pas corrigée HAC; une autocorrélation résiduelle ou une reconstruction peut invalider ses erreurs-types et p-values.
 
 ---
 

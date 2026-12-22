@@ -84,6 +84,19 @@ def _effect_size_label_d(d: float | None) -> str:
     return "Négligeable"
 
 
+def _effect_size_label_rank(r: float | None) -> str:
+    if r is None or np.isnan(r):
+        return "Non calculable"
+    magnitude = abs(r)
+    if magnitude >= 0.50:
+        return "Fort"
+    if magnitude >= 0.30:
+        return "Modéré"
+    if magnitude >= 0.10:
+        return "Faible"
+    return "Négligeable"
+
+
 def _effect_size_label_eta(eta2: float | None) -> str:
     if eta2 is None or np.isnan(eta2):
         return "Non calculable"
@@ -94,6 +107,56 @@ def _effect_size_label_eta(eta2: float | None) -> str:
     if eta2 >= 0.01:
         return "Faible"
     return "Négligeable"
+
+
+def _compute_paired_effect_sizes(differences: np.ndarray, test_code: str) -> dict[str, Any]:
+    """Return a paired standardized mean effect or a signed-rank effect."""
+    n = len(differences)
+    base = {
+        "cohens_d": None,
+        "hedges_g": None,
+        "rank_biserial_r": None,
+        "magnitude_fr": "Non calculable",
+        "primary_effect_size": None,
+        "primary_effect_name": "Taille d'effet",
+        "primary_effect_magnitude": "Non calculable",
+    }
+
+    if test_code == "paired_t":
+        sd = float(np.std(differences, ddof=1)) if n > 1 else 0.0
+        if sd <= 1e-12:
+            return base
+        cohens_dz = float(np.mean(differences) / sd)
+        correction = 1.0 - 3.0 / (4.0 * n - 5.0) if n > 2 else 1.0
+        hedges_gz = cohens_dz * correction
+        magnitude = _effect_size_label_d(hedges_gz)
+        return {
+            **base,
+            "cohens_dz": cohens_dz,
+            "hedges_g_z": hedges_gz,
+            "magnitude_fr": magnitude,
+            "primary_effect_size": hedges_gz,
+            "primary_effect_name": "Hedges' gᶻ (apparié)",
+            "primary_effect_magnitude": magnitude,
+        }
+
+    nonzero = differences[differences != 0]
+    if len(nonzero):
+        ranks = stats.rankdata(np.abs(nonzero))
+        rank_biserial = float(
+            (np.sum(ranks[nonzero > 0]) - np.sum(ranks[nonzero < 0])) / np.sum(ranks)
+        )
+        magnitude = _effect_size_label_rank(rank_biserial)
+        return {
+            **base,
+            "rank_biserial_r": rank_biserial,
+            "rank_biserial_magnitude_fr": magnitude,
+            "magnitude_fr": magnitude,
+            "primary_effect_size": rank_biserial,
+            "primary_effect_name": "Corrélation rang-bisériale (appariée)",
+            "primary_effect_magnitude": magnitude,
+        }
+    return base
 
 
 def compute_effect_sizes_two_sample(g1: np.ndarray, g2: np.ndarray, u_stat: float | None = None) -> dict[str, Any]:
@@ -118,12 +181,13 @@ def compute_effect_sizes_two_sample(g1: np.ndarray, g2: np.ndarray, u_stat: floa
 
     rank_biserial = None
     if u_stat is not None and n1 > 0 and n2 > 0:
-        rank_biserial = float(1.0 - (2.0 * u_stat) / (n1 * n2))
+        rank_biserial = float((2.0 * u_stat) / (n1 * n2) - 1.0)
 
     return {
         "cohens_d": float(cohens_d) if cohens_d is not None else None,
         "hedges_g": float(hedges_g) if hedges_g is not None else None,
         "rank_biserial_r": rank_biserial,
+        "rank_biserial_magnitude_fr": _effect_size_label_rank(rank_biserial),
         "magnitude_fr": _effect_size_label_d(hedges_g if hedges_g is not None else cohens_d),
     }
 
@@ -202,6 +266,15 @@ def compare_two_groups(
             recommended = "mann_whitney"
 
     chosen = recommended if test_override == "auto" else test_override
+    paired_tests = {"paired_t", "wilcoxon"}
+    independent_tests = {"student_t", "welch_t", "mann_whitney"}
+    if chosen not in paired_tests | independent_tests:
+        return {"success": False, "message": f"Test inconnu : {chosen}"}
+    if paired != (chosen in paired_tests):
+        return {
+            "success": False,
+            "message": "Le test sélectionné ne correspond pas au plan apparié ou indépendant des données.",
+        }
 
     test_name_map = {
         "student_t": "Test t de Student (échantillons indépendants, variances égales)",
@@ -255,10 +328,23 @@ def compare_two_groups(
     else:
         return {"success": False, "message": f"Test inconnu : {chosen}"}
 
-    eff = compute_effect_sizes_two_sample(a, b, u_stat=u_stat_val)
+    if paired:
+        eff = _compute_paired_effect_sizes(a - b, chosen)
+    else:
+        eff = compute_effect_sizes_two_sample(a, b, u_stat=u_stat_val)
+        if chosen == "mann_whitney":
+            eff["primary_effect_size"] = eff["rank_biserial_r"]
+            eff["primary_effect_name"] = "Corrélation rang-bisériale"
+            eff["primary_effect_magnitude"] = eff["rank_biserial_magnitude_fr"]
+        else:
+            eff["primary_effect_size"] = eff["hedges_g"]
+            eff["primary_effect_name"] = "Hedges' g"
+            eff["primary_effect_magnitude"] = eff["magnitude_fr"]
     p_val = float(p_val)
     stat = float(stat)
-    reject_h0 = bool(p_val < alpha)
+    nominal_reject_h0 = bool(p_val < alpha)
+    p_value_valid = not (is_time_series or is_reconstructed)
+    reject_h0 = nominal_reject_h0 if p_value_valid else None
 
     h0 = (
         f"H0 : Aucune différence de distribution/moyenne entre « {label_a} » et « {label_b} »."
@@ -279,7 +365,19 @@ def compare_two_groups(
         )
 
     unit_str = f" {unit}" if unit else ""
-    if reject_h0:
+    if not p_value_valid:
+        reasons = []
+        if is_time_series:
+            reasons.append("dépendance temporelle possible")
+        if is_reconstructed:
+            reasons.append("données reconstruites ou estimées")
+        interp = (
+            f"Comparaison descriptive : écart de {diff_mean:+,.2f}{unit_str} en moyenne "
+            f"({diff_median:+,.2f}{unit_str} en médiane). La p-value nominale (p = {p_val:.4g}) "
+            f"n'est pas une base confirmatoire en raison de {', '.join(reasons)}; "
+            "aucune décision de rejet de H0 n'est fournie."
+        )
+    elif reject_h0:
         interp = (
             f"Au seuil α = {alpha:.2f}, le {test_name_map[chosen]} rejette H0 (p = {p_val:.4g}). "
             f"L'écart observé est de {diff_mean:+,.2f}{unit_str} en moyenne ({diff_median:+,.2f}{unit_str} en médiane) "
@@ -303,6 +401,8 @@ def compare_two_groups(
         "p_value": p_val,
         "alpha": alpha,
         "reject_h0": reject_h0,
+        "nominal_reject_h0": nominal_reject_h0,
+        "p_value_valid": p_value_valid,
         "n_a": int(len(a)),
         "n_b": int(len(b)),
         "mean_a": float(np.mean(a)),
@@ -388,7 +488,9 @@ def compare_multiple_groups(
             "success": False,
             "message": f"Le {test_name} est numériquement indéfini (statistique ou p-value non finie, ex. groupes constants).",
         }
-    reject_h0 = bool(p_val < alpha)
+    nominal_reject_h0 = bool(p_val < alpha)
+    p_value_valid = not (is_time_series or is_reconstructed)
+    reject_h0 = nominal_reject_h0 if p_value_valid else None
     magnitude = _effect_size_label_eta(eff_val)
 
     warnings_list: list[str] = []
@@ -411,11 +513,19 @@ def compare_multiple_groups(
         ]
     )
 
-    interp = (
-        f"Le {test_name} sur {k_groups} groupes (N = {n_total}) donne stat = {stat:.3f}, p = {p_val:.4g} "
-        f"({'rejet de H0' if reject_h0 else 'non-rejet de H0'} au seuil α = {alpha:.2f}). "
-        f"Taille d'effet {eff_name} = {eff_val:.3f} (effet « {magnitude} »)."
-    )
+    if p_value_valid:
+        interp = (
+            f"Le {test_name} sur {k_groups} groupes (N = {n_total}) donne stat = {stat:.3f}, p = {p_val:.4g} "
+            f"({'rejet de H0' if reject_h0 else 'non-rejet de H0'} au seuil α = {alpha:.2f}). "
+            f"Taille d'effet {eff_name} = {eff_val:.3f} (effet « {magnitude} »)."
+        )
+    else:
+        interp = (
+            f"Comparaison descriptive de {k_groups} groupes (N = {n_total}) : {test_name}, "
+            f"stat = {stat:.3f}, p nominale = {p_val:.4g}. Les données sont dépendantes dans le temps "
+            "ou partiellement reconstruites; aucune décision confirmatoire sur H0 n'est fournie. "
+            f"Taille d'effet descriptive {eff_name} = {eff_val:.3f}."
+        )
 
     return {
         "success": True,
@@ -428,6 +538,8 @@ def compare_multiple_groups(
         "p_value": p_val,
         "alpha": alpha,
         "reject_h0": reject_h0,
+        "nominal_reject_h0": nominal_reject_h0,
+        "p_value_valid": p_value_valid,
         "n_total": n_total,
         "k_groups": k_groups,
         "effect_size_name": eff_name,
@@ -445,6 +557,7 @@ def run_chi_square_independence(
     col_a: str,
     col_b: str,
     alpha: float = 0.05,
+    is_repeated_panel: bool = False,
 ) -> dict[str, Any]:
     """Teste l'indépendance entre deux variables catégorielles (Khi-deux + V de Cramér)."""
     if df.empty or col_a not in df.columns or col_b not in df.columns:
@@ -465,18 +578,31 @@ def run_chi_square_independence(
     pct_low_exp = float((expected < 5).mean() * 100.0)
 
     warnings_list = []
-    if pct_low_exp > 20.0:
+    if float(expected.min()) < 1.0 or pct_low_exp > 20.0:
         warnings_list.append(
-            f"{pct_low_exp:.1f} % des cellules ont un effectif théorique < 5 (seuil recommandé ≤ 20 %) : "
-            "l'approximation du Khi-deux peut être imprécise."
+            f"Effectif théorique minimal = {float(expected.min()):.2f}; {pct_low_exp:.1f} % des cellules sont < 5. "
+            "L'approximation du Khi-deux peut être imprécise (aucune cellule < 1 et au plus 20 % sous 5 sont recommandés)."
         )
 
-    reject_h0 = bool(p_val < alpha)
-    interp = (
-        f"Test d'indépendance du Khi-deux entre « {col_a} » et « {col_b} » (N = {n}, ddl = {dof}) : "
-        f"χ² = {chi2:.2f}, p = {p_val:.4g} ({'association statistiquement détectée' if reject_h0 else 'pas de preuve contre l’indépendance'}). "
-        f"Intensité de l'association : V de Cramér = {cramers_v:.3f}."
-    )
+    nominal_reject_h0 = bool(p_val < alpha)
+    p_value_valid = not is_repeated_panel
+    reject_h0 = nominal_reject_h0 if p_value_valid else None
+    if is_repeated_panel:
+        warnings_list.append(
+            "Observations issues d'un panel répété : le Khi-deux standard suppose des lignes indépendantes; "
+            "la p-value est nominale et aucune décision confirmatoire n'est fournie."
+        )
+        interp = (
+            f"Association descriptive entre « {col_a} » et « {col_b} » (N = {n}, ddl = {dof}) : "
+            f"χ² = {chi2:.2f}, p nominale = {p_val:.4g}; l'indépendance des lignes n'étant pas garantie, "
+            f"aucune décision confirmatoire n'est fournie. V de Cramér = {cramers_v:.3f}."
+        )
+    else:
+        interp = (
+            f"Test d'indépendance du Khi-deux entre « {col_a} » et « {col_b} » (N = {n}, ddl = {dof}) : "
+            f"χ² = {chi2:.2f}, p = {p_val:.4g} ({'association statistiquement détectée' if reject_h0 else 'pas de preuve contre l’indépendance'}). "
+            f"Intensité de l'association : V de Cramér = {cramers_v:.3f}."
+        )
 
     return {
         "success": True,
@@ -488,6 +614,8 @@ def run_chi_square_independence(
         "dof": int(dof),
         "alpha": alpha,
         "reject_h0": reject_h0,
+        "nominal_reject_h0": nominal_reject_h0,
+        "p_value_valid": p_value_valid,
         "n_total": n,
         "cramers_v": cramers_v,
         "pct_expected_below_5": round(pct_low_exp, 1),

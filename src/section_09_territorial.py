@@ -15,13 +15,21 @@ from collections.abc import Callable
 from pathlib import Path
 import html
 
+import folium
+import geopandas as gpd
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
 
 from src.pedestrian_accessibility import (
+    COVERAGE_INVALID,
+    COVERAGE_OUTSIDE,
+    COVERAGE_SUSPICIOUS,
+    COVERAGE_UNSUPPORTED,
+    COVERAGE_WITHIN,
     accessibility_methodology,
     compute_station_accessibility,
+    graph_coverage_perimeter,
     load_pedestrian_graph,
 )
 from src.geo_loader import (
@@ -49,6 +57,8 @@ from src.geo_visualization import (
     build_territory_ranking_chart,
 )
 
+SNAP_DISTANCE_REVIEW_THRESHOLD_M = 500.0
+
 MONTH_LABELS_FR = {
     0: "Tous les mois",
     1: "Janvier",
@@ -68,6 +78,281 @@ MONTH_LABELS_FR = {
 
 def _fmt_int(val: int | float) -> str:
     return f"{int(round(val)):,}".replace(",", " ")
+
+
+def _missing_station_layers(
+    station_layers: dict[str, gpd.GeoDataFrame | None],
+) -> list[str]:
+    return [
+        name for name, layer in station_layers.items()
+        if layer is None or layer.empty
+    ]
+
+
+def _station_coverage_counts(
+    accessibility_df: pd.DataFrame,
+    missing_layers: list[str],
+) -> pd.DataFrame:
+    layer_order = [
+        "tramway_stations",
+        "busway_stations",
+        "railway_stations",
+    ]
+    status_order = [
+        COVERAGE_WITHIN,
+        COVERAGE_SUSPICIOUS,
+        COVERAGE_OUTSIDE,
+        COVERAGE_INVALID,
+        COVERAGE_UNSUPPORTED,
+    ]
+    counts = (
+        accessibility_df.groupby(
+            ["transport_layer", "coverage_status"],
+            dropna=False,
+        )
+        .size()
+        .unstack(fill_value=0)
+        .reindex(index=layer_order, columns=status_order, fill_value=0)
+    )
+    absent_layers = [name for name in missing_layers if name in counts.index]
+    if absent_layers:
+        counts.loc[absent_layers, :] = pd.NA
+    counts["total"] = counts.sum(axis=1, min_count=1)
+    counts.index = ["Tramway", "Busway", "Railway"]
+    return counts.rename(
+        columns={
+            COVERAGE_WITHIN: "Dans enveloppe + snap ≤500 m",
+            COVERAGE_SUSPICIOUS: "Snap suspect",
+            COVERAGE_OUTSIDE: "Hors enveloppe (réseau N/D)",
+            COVERAGE_INVALID: "Géométrie invalide",
+            COVERAGE_UNSUPPORTED: "Non ponctuelle",
+            "total": "Total",
+        }
+    )
+
+
+def _build_station_coverage_map(
+    stations_gdf: gpd.GeoDataFrame,
+    coverage_perimeter,
+) -> folium.Map:
+    """Render every usable station with its graph-coverage status."""
+    stations_wgs84 = stations_gdf.to_crs("EPSG:4326")
+    valid_geometries = stations_wgs84[
+        stations_wgs84.geometry.notna()
+        & ~stations_wgs84.geometry.is_empty
+        & stations_wgs84.geometry.is_valid
+    ]
+    valid_points = valid_geometries[
+        valid_geometries.geometry.geom_type.eq("Point")
+    ]
+    if valid_geometries.empty:
+        center = [33.32, -7.62]
+        bounds = None
+    else:
+        min_x, min_y, max_x, max_y = valid_geometries.total_bounds
+        center = [(min_y + max_y) / 2, (min_x + max_x) / 2]
+        bounds = [[min_y, min_x], [max_y, max_x]]
+
+    coverage_wgs84 = gpd.GeoSeries(
+        [coverage_perimeter], crs=stations_gdf.crs
+    ).to_crs("EPSG:4326").iloc[0]
+    coverage_map = folium.Map(
+        location=center,
+        zoom_start=8,
+        tiles="OpenStreetMap",
+        control_scale=True,
+    )
+    folium.GeoJson(
+        coverage_wgs84.__geo_interface__,
+        name="Approximation : convex hull des nœuds + buffer 500 m",
+        style_function=lambda _feature: {
+            "color": "#334155",
+            "weight": 2,
+            "fillColor": "#94A3B8",
+            "fillOpacity": 0.08,
+        },
+    ).add_to(coverage_map)
+
+    status_styles = {
+        COVERAGE_OUTSIDE: ("Hors enveloppe du graphe local (résultat N/D)", "#DC2626"),
+        COVERAGE_SUSPICIOUS: ("Dans l'enveloppe + snap > 500 m (à vérifier)", "#D97706"),
+        COVERAGE_WITHIN: ("Dans l'enveloppe + snap ≤ 500 m (calcul possible)", "#16A34A"),
+        COVERAGE_INVALID: ("Géométrie invalide", "#64748B"),
+        COVERAGE_UNSUPPORTED: ("Géométrie non ponctuelle", "#64748B"),
+    }
+    for status, (label, color) in status_styles.items():
+        group = folium.FeatureGroup(name=label)
+        subset = valid_points[valid_points["coverage_status"] == status]
+        for _, row in subset.iterrows():
+            point = row.geometry
+            station_name = row.get("station_name")
+            if station_name is None or pd.isna(station_name) or not str(station_name).strip():
+                station_name = row.get("name", "Station sans nom")
+            station_id = row.get("osm_id", row.get("station_id", "—"))
+            mode = row.get("transport_mode", row.get("mode", "—"))
+            snap = row.get("snap_distance_m")
+            popup = (
+                f"<b>{html.escape(str(station_name))}</b><br>"
+                f"Mode : {html.escape(str(mode))}<br>"
+                f"OSM ID : {html.escape(str(station_id))}<br>"
+                f"Snap : {html.escape(str(snap))} m<br>"
+                f"Statut : {html.escape(label)}"
+            )
+            folium.CircleMarker(
+                location=(point.y, point.x),
+                radius=4,
+                color=color,
+                fill=True,
+                fill_color=color,
+                fill_opacity=0.9,
+                tooltip=str(station_name),
+                popup=folium.Popup(popup, max_width=300),
+            ).add_to(group)
+        if status == COVERAGE_UNSUPPORTED:
+            non_points = valid_geometries[
+                (valid_geometries["coverage_status"] == status)
+                & valid_geometries.geometry.geom_type.ne("Point")
+            ]
+            for _, row in non_points.iterrows():
+                station_name = row.get("station_name")
+                if station_name is None or pd.isna(station_name) or not str(station_name).strip():
+                    station_name = row.get("name", "Station sans nom")
+                folium.GeoJson(
+                    row.geometry.__geo_interface__,
+                    name=str(station_name),
+                    style_function=lambda _feature: {
+                        "color": color,
+                        "weight": 3,
+                        "fillColor": color,
+                        "fillOpacity": 0.25,
+                    },
+                    tooltip=str(station_name),
+                ).add_to(group)
+        group.add_to(coverage_map)
+
+    folium.LayerControl(collapsed=True).add_to(coverage_map)
+    if bounds is not None:
+        coverage_map.fit_bounds(bounds)
+    legend = """
+    <div style="position:fixed;top:80px;left:10px;z-index:9999;background:white;
+                padding:8px 12px;border:1px solid #94A3B8;border-radius:4px;
+                font-size:12px">
+      <b>Statut spatial (enveloppe approximative)</b><br>
+      <span style="color:#16A34A">●</span> Dedans, snap ≤ 500 m<br>
+      <span style="color:#D97706">●</span> Dedans, snap > 500 m<br>
+      <span style="color:#DC2626">●</span> Dehors, résultat réseau N/D<br>
+      <span style="color:#64748B">●</span> Géométrie non ponctuelle<br>
+      <small>Convex hull des nœuds + buffer 500 m; pas une frontière OSM.</small>
+    </div>
+    """
+    coverage_map.get_root().html.add_child(folium.Element(legend))
+    return coverage_map
+
+
+def _render_station_accessibility_results(
+    stations_network: gpd.GeoDataFrame,
+    accessibility_df: pd.DataFrame,
+    coverage_perimeter,
+    missing_layers: list[str],
+    invalid_geometry_count: int,
+    unsupported_geometry_count: int,
+    geometry_details: pd.DataFrame,
+    render_dataframe: Callable,
+    styled_table: Callable,
+) -> None:
+    if missing_layers:
+        st.warning(
+            "Couche(s) de stations absente(s) ou vide(s) : "
+            + ", ".join(missing_layers)
+            + ". Ces modes ne peuvent pas être évalués."
+        )
+    if invalid_geometry_count or unsupported_geometry_count:
+        st.warning(
+            f"{invalid_geometry_count} géométrie(s) nulle, vide ou invalide et "
+            f"{unsupported_geometry_count} géométrie(s) non ponctuelle(s) ne seront "
+            "pas routées; leurs lignes restent conservées et identifiées dans les résultats."
+        )
+        render_dataframe(styled_table(geometry_details))
+
+    stations_with_results = stations_network.copy()
+    stations_with_results["coverage_status"] = (
+        accessibility_df["coverage_status"].to_numpy()
+    )
+    stations_with_results["snap_distance_m"] = (
+        accessibility_df["snap_distance_m"].to_numpy()
+    )
+    stations_with_results["nearest_node"] = (
+        accessibility_df["nearest_node"].to_numpy()
+    )
+    result_table = stations_with_results.drop(
+        columns=["geometry"], errors="ignore"
+    ).copy()
+    for column in accessibility_df.columns:
+        if column in {
+            "nearest_node",
+            "snap_distance_m",
+            "coverage_status",
+        } or column.startswith(("reachable_", "walking_distance_")):
+            result_table[column] = accessibility_df[column].to_numpy()
+        elif column not in result_table.columns:
+            result_table[column] = accessibility_df[column].to_numpy()
+        elif column == "station_id":
+            result_table["accessibility_station_id"] = (
+                accessibility_df[column].to_numpy()
+            )
+
+    status_counts = _station_coverage_counts(accessibility_df, missing_layers)
+    st.markdown("##### Contrôle de couverture des stations")
+    st.caption(
+        "L'enveloppe convexe des nœuds + buffer de "
+        f"{SNAP_DISTANCE_REVIEW_THRESHOLD_M:.0f} m est une approximation "
+        "géométrique, pas une frontière officielle OSM ni une preuve de "
+        "continuité du réseau. Vert = point dans l'enveloppe et snap ≤ 500 m "
+        "(calcul Dijkstra possible); orange = dans l'enveloppe mais snap > "
+        "500 m (routage suspendu); rouge = hors emprise du graphe local, donc "
+        "absence de données réseau pour ce point — pas une accessibilité nulle. "
+        "Les géométries invalides/non ponctuelles restent au tableau mais ne "
+        "sont pas représentables comme marqueurs ponctuels."
+    )
+    render_dataframe(styled_table(status_counts))
+
+    outside = accessibility_df[
+        accessibility_df["coverage_status"] == COVERAGE_OUTSIDE
+    ]
+    suspicious = accessibility_df[
+        accessibility_df["coverage_status"] == COVERAGE_SUSPICIOUS
+    ]
+    if not outside.empty:
+        st.warning(
+            f"{len(outside)} station(s) sont hors couverture du graphe; "
+            "elles ne sont pas routées et leurs comptes sont affichés comme manquants."
+        )
+    if not suspicious.empty:
+        st.warning(
+            f"{len(suspicious)} station(s) sont dans l'enveloppe spatiale "
+            "mais leur snap dépasse 500 m; leurs comptes sont suspendus pour contrôle."
+        )
+
+    coverage_map = _build_station_coverage_map(
+        stations_with_results,
+        coverage_perimeter,
+    )
+    st_folium(
+        coverage_map,
+        height=500,
+        use_container_width=True,
+        key="pedestrian_coverage_map",
+    )
+    st.metric("Stations conservées", len(accessibility_df))
+    render_dataframe(styled_table(result_table))
+    st.caption(
+        "Les comptes sont uniques au sein du résultat de chaque station, "
+        "pas à l'échelle régionale : les périmètres de marche de plusieurs "
+        "stations peuvent se chevaucher. Ils ne représentent pas des "
+        "habitants couverts. Les valeurs manquantes restent manquantes "
+        "(affichées —); les résultats décrivent le réseau OSM à la date "
+        "d'extraction."
+    )
 
 
 def _default_layers_for_mode(viz_mode: str) -> dict[str, bool]:
@@ -754,11 +1039,14 @@ def render_section_09_territorial(
                 )
             else:
                 st.caption(accessibility_methodology())
-                if st.button(
+                accessibility_state_key = "pedestrian_accessibility_payload"
+                calculate_accessibility = st.button(
                     "Calculer l'accessibilité réseau (5 / 10 / 15 min)",
                     key="run_pedestrian_accessibility",
                     type="primary",
-                ):
+                )
+                if calculate_accessibility:
+                    st.session_state.pop(accessibility_state_key, None)
                     try:
                         with st.spinner("Calcul des plus courts chemins sur le réseau piéton…"):
                             pedestrian_graph = load_pedestrian_graph(pedestrian_graph_path)
@@ -766,35 +1054,107 @@ def render_section_09_territorial(
                                 "tramway_stations", "busway_stations", "railway_stations"
                             ])
                             valid_layers = [
-                                layer for layer in station_layers.values()
+                                (name, layer) for name, layer in station_layers.items()
                                 if layer is not None and not layer.empty
                             ]
+                            missing_layers = _missing_station_layers(station_layers)
                             if not valid_layers:
-                                st.warning("Aucune couche locale de stations n'est disponible.")
+                                st.session_state[accessibility_state_key] = {
+                                    "no_station_layers": True,
+                                    "missing_layers": missing_layers,
+                                }
                             else:
-                                stations_network = pd.concat(valid_layers, ignore_index=True)
-                                stations_network = stations_network[
-                                    stations_network.geometry.notna()
-                                    & ~stations_network.geometry.is_empty
-                                    & (stations_network.geometry.geom_type == "Point")
+                                projected_layers = []
+                                for layer_name, layer in valid_layers:
+                                    if layer.crs is None:
+                                        raise ValueError(
+                                            f"La couche {layer_name} ne déclare pas de CRS."
+                                        )
+                                    projected = layer.to_crs(
+                                        pedestrian_graph.graph["crs"]
+                                    ).copy()
+                                    projected["transport_layer"] = layer_name
+                                    projected_layers.append(projected)
+                                stations_network = pd.concat(
+                                    projected_layers, ignore_index=True
+                                )
+                                geometries = stations_network.geometry
+                                invalid_geometry = (
+                                    geometries.isna()
+                                    | geometries.is_empty
+                                    | ~geometries.is_valid
+                                )
+                                unsupported_geometry = (
+                                    ~invalid_geometry
+                                    & geometries.geom_type.ne("Point")
+                                )
+                                excluded_geometry = invalid_geometry | unsupported_geometry
+                                details_columns = [
+                                    column for column in
+                                    (
+                                        "transport_layer", "station_name", "osm_id",
+                                        "mode", "province_name",
+                                    )
+                                    if column in stations_network.columns
                                 ]
+                                geometry_details = stations_network.loc[
+                                    excluded_geometry, details_columns
+                                ].copy()
+                                geometry_details.insert(
+                                    0, "feature_index", geometry_details.index
+                                )
                                 accessibility_df = compute_station_accessibility(
-                                    pedestrian_graph, stations_network,
+                                    pedestrian_graph,
+                                    stations_network,
                                     thresholds_min=(5, 10, 15),
                                     walking_speed_kmh=4.5,
                                 )
-                                if accessibility_df.empty:
-                                    st.warning("Aucune station ponctuelle exploitable après validation.")
-                                else:
-                                    st.metric("Stations analysées", len(accessibility_df))
-                                    render_dataframe(styled_table(accessibility_df))
-                                    st.caption(
-                                        "Les comptes représentent les nœuds et arêtes du graphe atteignables "
-                                        "depuis chaque station, et non des habitants couverts. "
-                                        "Les résultats décrivent le réseau OSM à la date d'extraction."
-                                    )
+                                st.session_state[accessibility_state_key] = {
+                                    "stations_network": stations_network,
+                                    "accessibility_df": accessibility_df,
+                                    "coverage_perimeter": graph_coverage_perimeter(
+                                        pedestrian_graph,
+                                        margin_m=SNAP_DISTANCE_REVIEW_THRESHOLD_M,
+                                    ),
+                                    "missing_layers": missing_layers,
+                                    "invalid_geometry_count": int(
+                                        invalid_geometry.sum()
+                                    ),
+                                    "unsupported_geometry_count": int(
+                                        unsupported_geometry.sum()
+                                    ),
+                                    "geometry_details": geometry_details,
+                                }
                     except Exception as exc:
+                        st.session_state.pop(accessibility_state_key, None)
                         st.error(f"Échec du calcul d'accessibilité piétonne : {exc}")
+                accessibility_payload = st.session_state.get(
+                    accessibility_state_key
+                )
+                if accessibility_payload:
+                    if accessibility_payload.get("no_station_layers"):
+                        missing_layers = accessibility_payload["missing_layers"]
+                        if missing_layers:
+                            st.warning(
+                                "Couche(s) de stations absente(s) ou vide(s) : "
+                                + ", ".join(missing_layers)
+                                + ". Ces modes ne peuvent pas être évalués."
+                            )
+                        st.warning(
+                            "Aucune couche locale de stations n'est disponible."
+                        )
+                    else:
+                        _render_station_accessibility_results(
+                            accessibility_payload["stations_network"],
+                            accessibility_payload["accessibility_df"],
+                            accessibility_payload["coverage_perimeter"],
+                            accessibility_payload["missing_layers"],
+                            accessibility_payload["invalid_geometry_count"],
+                            accessibility_payload["unsupported_geometry_count"],
+                            accessibility_payload["geometry_details"],
+                            render_dataframe,
+                            styled_table,
+                        )
 
     # =========================================================================
     # ONGLET 3 : SOURCES SIG, VALIDATION & COUVERTURE

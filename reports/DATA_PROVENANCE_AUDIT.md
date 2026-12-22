@@ -497,3 +497,23 @@ Le comportement est maintenant conservateur : en l'absence d'un échantillon de 
 - Les totaux annuels Tramway, Busway et TCSP combiné ne sont affichés comme comparables que si les 12 mois sont observés. Les écarts mensuels sont calculés uniquement sur les mois où les trois séries sont simultanément disponibles.
 - La sélection des méthodes de désagrégation annuelle exige maintenant une preuve de réconciliation finie pour chaque scénario évalué ; une preuve partielle ne suffit pas à rendre une méthode admissible.
 - Des tests de non-régression couvrent les transitions janvier après lacune, les années manquantes dans les profils et les preuves annuelles partielles.
+
+## 34. Contrôle ciblé des références documentaires — 21 décembre 2026
+
+Le `SOURCE_REGISTER.csv` comporte maintenant deux champs distincts : `Reference_Classification` décrit si la référence est une candidate primaire, partielle, contextuelle ou absente ; `URL_Audit_2026_12_21` consigne uniquement le résultat d'accès et la portée effectivement observée. Ces classifications n'attestent pas que les chiffres du CSV sont vérifiés. Les 18 entrées tabulaires ont toujours `Primary_Artifact_Available_In_Repo=No` ; aucun fichier de données de production n'a été changé.
+
+### Trois lacunes prioritaires
+
+| Rang | Source / série | Contrôle d'accès et portée démontrée | Preuve encore requise |
+|---|---|---|---|
+| 1 | `SRC-01` — population / RGPH | La page HCP régionale était accessible et exposait un lien de publication. Les URLs PDF HCP 2014/2024 ont renvoyé du contenu PDF brut, mais aucun tableau n'a été extrait. L'écart de 178 000 inscrit antérieurement (7 688 967 contre 7 866 967) n'a donc pas été recontrôlé à partir des tableaux primaires durant cet audit. | Fichiers/tableaux HCP exacts, éditions et pages, définitions territoriales, correspondance avec les neuf ancres et clarification HCP de l'écart avant toute correction. |
+| 2 | `SRC-04` — voyages Tramway/Busway/TCSP | Le PDF Casa Transports a répondu en PDF, sans extraction de son contenu. La page RATP Dev était lisible et rapporte plus de 110 millions de voyages combinés en 2025 ; elle ne fournit pas, dans la preuve observée, la ventilation mensuelle/par mode du dataset. | Dossier primaire inspectable, tables annuelles détaillées, observations mensuelles directes ou méthode traçable de désagrégation, et correspondance aux cellules. |
+| 3 | `SRC-03` et `SRC-13` — sécurité routière | Le catalogue NARSA était accessible et liste des jeux nationaux récents (accidents 2021–2024 et immatriculations 2021–2023) ; il ne valide pas les séries provinciales mensuelles 2016–2017/2020. Le PDF de sécurité routière 2020 hébergé sur `prevention.ltc.ma` a échoué lors de la résolution/connexion DNS/TLS. | Bilans primaires par province/période, définitions de périmètre, données brutes mensuelles et traçabilité des allocations/reconstructions. |
+
+Les URLs de la note IPC HCP de septembre 2026, du dossier Casa Transports et du rapport ADM 2024 ont également renvoyé du contenu PDF sans extraction textuelle/tableau. Les références restantes n'ont pas toutes été retestées dans ce contrôle ; le registre marque explicitement ces URL comme non testées plutôt que de présumer leur disponibilité.
+
+### Validation reproductible à effectuer dès réception des artefacts
+
+Pour chaque `Source_ID`, archiver le document exact lorsque la licence le permet (sinon enregistrer un emplacement versionné durable), noter éditeur, titre, édition/date, URL, date d'accès, licence, table/page, définition, unité, géographie et période, puis calculer `Get-FileHash <fichier> -Algorithm SHA256`. Relier ensuite les cellules du dataset aux enregistrements précis de la source à l'aide des clés date/segment/zone/indicateur. Rejouer les transformations dans une copie de travail et consigner scripts, paramètres, environnement, réconciliations (notamment totaux annuels) et écarts ; faire vérifier indépendamment les extractions. Ne modifier ni le dataset de production ni les valeurs du registre de données avant que cette preuve soit disponible. La procédure est documentée, mais elle ne peut pas encore être exécutée jusqu'au bout pour les 18 sources tabulaires, car les artefacts correspondants manquent.
+
+**Résultat RGPH :** écart toujours non résolu. L'accès à une page de publication ou le téléchargement brut d'un PDF ne suffit pas à choisir entre les deux totaux. Aucune valeur RGPH n'a été changée et aucune correction n'est recommandée sans preuve HCP lisible.

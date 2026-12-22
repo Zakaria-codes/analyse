@@ -506,6 +506,8 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     is_reconstructed=meta_pair.get("is_heavily_reconstructed", True),
                 )
                 raw_r, det_r = cmp["raw"], cmp["detrended"]
+                for warning in raw_r.get("warnings", []):
+                    st.warning(warning)
                 part_r = compute_partial_correlation(panel_pair, kx, ky, control_cols=["_time_idx"], method=corr_method, alpha=alpha)
                 for pw in part_r.get("warnings", []):
                     st.caption(f"Note corrélation partielle : {pw}")
@@ -522,9 +524,14 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                         "Elle reflète probablement une tendance temporelle commune plutôt qu'une co-variation directe."
                     )
                 elif raw_r["r"] is not None:
-                    p_txt = f"p = {raw_r['p_value']:.4g}" if raw_r["p_value"] is not None else "p non calculable"
-                    st.success(
-                        f"**Interprétation :** Association **{raw_r['strength_fr'].lower()}** en niveau (r = {raw_r['r']:+.3f}, {p_txt}, n = {raw_r['n']}) "
+                    if raw_r["p_value"] is None:
+                        p_txt = "p non calculable"
+                    elif raw_r.get("p_value_valid", False):
+                        p_txt = f"p = {raw_r['p_value']:.4g}"
+                    else:
+                        p_txt = f"p nominale = {raw_r['p_value']:.4g} (non interprétable sous les hypothèses iid)"
+                    st.info(
+                        f"**Constat descriptif :** Association **{raw_r['strength_fr'].lower()}** en niveau (r = {raw_r['r']:+.3f}, {p_txt}, n = {raw_r['n']}) "
                         f"et r = {_fmt_num(det_r['r'], 3)} en variations premières. Maille d'alignement : {meta_pair['alignment_grain']}."
                     )
 
@@ -941,7 +948,10 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     c1, c2, c3, c4 = st.columns(4)
                     c1.metric("Test retenu", res_mg["test_code"].upper())
                     c2.metric("Statistique", f"{res_mg['statistic']:.3f}")
-                    c3.metric("p-value", f"{res_mg['p_value']:.4g}")
+                    c3.metric(
+                        "p-value" if res_mg["p_value_valid"] else "p nominale (non confirmatoire)",
+                        f"{res_mg['p_value']:.4g}",
+                    )
                     c4.metric(res_mg["effect_size_name"], f"{res_mg['effect_size_value']:.3f} ({res_mg['effect_magnitude_fr']})")
                     st.info(f"**{res_mg['h0']}**\n\n{res_mg['interpretation_fr']}")
                     _render_df(res_mg["group_summary"], hide_index=True)
@@ -957,7 +967,9 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 if ca == cb:
                     st.warning("Choisissez deux variables catégorielles distinctes.")
                 else:
-                    chi_res = run_chi_square_independence(df, ca, cb, alpha=alpha)
+                    chi_res = run_chi_square_independence(
+                        df, ca, cb, alpha=alpha, is_repeated_panel=True
+                    )
                     if not chi_res["success"]:
                         st.warning(chi_res["message"])
                     else:
@@ -965,7 +977,10 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                             st.warning(w)
                         k1, k2, k3, k4 = st.columns(4)
                         k1.metric("Statistique χ²", f"{chi_res['statistic']:.2f}")
-                        k2.metric("p-value", f"{chi_res['p_value']:.4g}")
+                        k2.metric(
+                            "p-value" if chi_res["p_value_valid"] else "p nominale (panel répété)",
+                            f"{chi_res['p_value']:.4g}",
+                        )
                         k3.metric("Degrés de liberté", str(chi_res["dof"]))
                         k4.metric("V de Cramér", f"{chi_res['cramers_v']:.3f}")
                         st.info(chi_res["interpretation_fr"])
@@ -1037,7 +1052,10 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                     diag = reg_res["diagnostics"]
                     m1, m2, m3 = st.columns(3)
                     m1.metric("R² (Train)", _fmt_num(met["r2_train"], 3))
-                    m2.metric("R² ajusté", _fmt_num(met["adj_r2_train"], 3))
+                    m2.metric(
+                        "R² ajusté" if met["adj_r2_train"] is not None else "R² ajusté (non défini)",
+                        _fmt_num(met["adj_r2_train"], 3),
+                    )
                     m3.metric("VIF max", _fmt_num(diag["max_vif"], 2))
                     m4, m5, m6 = st.columns(3)
                     m4.metric("RMSE Train", _fmt_num(met["rmse_train"], 2))
@@ -1164,9 +1182,15 @@ def _render_two_group_test_result(res: dict[str, Any], unit: str) -> None:
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Test sélectionné", res["test_code"].replace("_", " ").upper())
     c2.metric("Statistique", f"{res['statistic']:.3f}")
-    c3.metric("p-value", f"{res['p_value']:.4g}")
+    c3.metric(
+        "p-value" if res["p_value_valid"] else "p nominale (non confirmatoire)",
+        f"{res['p_value']:.4g}",
+    )
     c4.metric("Écart de moyennes", f"{res['diff_mean']:+,.2f} {unit}")
-    c5.metric("Hedges' g (effet)", f"{_fmt_num(eff['hedges_g'], 3)} ({eff['magnitude_fr']})")
+    c5.metric(
+        eff["primary_effect_name"],
+        f"{_fmt_num(eff['primary_effect_size'], 3)} ({eff['primary_effect_magnitude']})",
+    )
 
     st.info(f"**{res['h0']}**\n\n**{res['h1']}**\n\n{res['interpretation_fr']}")
 

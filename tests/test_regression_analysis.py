@@ -33,6 +33,7 @@ def test_ols_exact_recovery_and_chronological_split() -> None:
     assert coef_map["x2"] == pytest.approx(-0.8, abs=0.1)
     assert res["metrics"]["r2_train"] > 0.98
     assert res["metrics"]["r2_test"] > 0.98
+    assert res["metrics"]["adj_r2_train"] is not None
     assert res["diagnostics"]["max_vif"] < 2.0
 
 
@@ -68,7 +69,9 @@ def test_robust_ridge_lasso_and_polynomial_models() -> None:
     for m in ("robust", "ridge", "lasso"):
         res = run_explanatory_regression(panel, "y", ["x", "x_const"], model_type=m)
         assert res["success"] is True
+        assert res["metrics"]["adj_r2_train"] is None
 
     poly = run_explanatory_regression(panel, "y", ["x"], model_type="polynomial", poly_degree=2)
     assert poly["success"] is True
     assert poly["metrics"]["r2_train"] > 0.95
+    assert poly["metrics"]["adj_r2_train"] is not None

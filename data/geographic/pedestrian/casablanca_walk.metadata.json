@@ -1,0 +1,14 @@
+{
+  "place": "Casablanca, Morocco",
+  "network_type": "walk",
+  "source": "OpenStreetMap contributors",
+  "license": "ODbL 1.0",
+  "attribution": "© OpenStreetMap contributors",
+  "retrieved_at_utc": "2026-12-21T00:23:15.768893+00:00",
+  "crs": "EPSG:32629",
+  "nodes": 56450,
+  "edges": 169832,
+  "total_edge_length_km": 9710.24,
+  "graph_file": "casablanca_walk.graphml",
+  "method_note": "OSM walking graph; completeness and pedestrian access restrictions depend on OpenStreetMap tagging and coverage."
+}

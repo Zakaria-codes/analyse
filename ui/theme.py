@@ -16,30 +16,32 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 STYLES_PATH = BASE_DIR / "assets" / "styles.css"
 
 COLORS = {
-    "navy": "#132F3E",
-    "navy_soft": "#1B4154",
+    "navy": "#173748",
+    "navy_soft": "#254D60",
     "teal": "#246A83",
-    "teal_hover": "#1D566A",
+    "teal_hover": "#1D566B",
     "teal_soft": "#EAF3F6",
+    "secondary": "#48A6A6",
+    "secondary_soft": "#E8F4F3",
     "amber": "#D69E36",
-    "amber_soft": "#FBF6E9",
-    "amber_border": "#E8D7AA",
-    "canvas": "#F4F7F6",
+    "amber_soft": "#FFF8E9",
+    "amber_border": "#EED9A9",
+    "canvas": "#F5F8FA",
     "surface": "#FFFFFF",
-    "surface_subtle": "#F8FBFA",
-    "ink": "#1E3A47",
-    "muted": "#4B646D",
-    "border": "#D6E2DF",
-    "border_strong": "#B9CCC7",
+    "surface_subtle": "#F8FAFC",
+    "ink": "#203643",
+    "muted": "#536B78",
+    "border": "#DEE7EC",
+    "border_strong": "#C3D0D8",
     "error": "#C2553E",
     "coral": "#C2553E",
-    "success": "#2E8B57",
-    "emerald": "#2E8B57",
+    "success": "#2F7D68",
+    "emerald": "#2F7D68",
     "steel": "#6B7FA3",
     "plum": "#9A789A",
-    "slate": "#5B6F7D",
-    "slate_light": "#7D919E",
-    "grid": "#E6EEEC",
+    "slate": "#607887",
+    "slate_light": "#8295A1",
+    "grid": "#E8EEF2",
 }
 
 # Alias de compatibilité ascendante avec les modules existants
@@ -66,11 +68,11 @@ MODE_COLORS = {
 }
 
 STATUS_COLORS = {
-    "Réelle officielle": "#246A83",
-    "Calculée sur données réelles": "#48A6A6",
-    "Mixte (bilan réel + désagrégation)": "#6B7FA3",
-    "Interpolée (intercensitaire / série)": "#D69E36",
-    "Estimée par modèle calibré": "#9A789A",
+    "Réelle officielle": "#0F766E",
+    "Calculée sur données réelles": "#2E8B57",
+    "Mixte (bilan réel + désagrégation)": "#236B8E",
+    "Interpolée (intercensitaire / série)": "#C97A1D",
+    "Estimée par modèle calibré": "#C2553E",
     "Non renseigné": "#7D919E",
 }
 
@@ -80,15 +82,15 @@ PALETTE_CATEGORICAL = [
     "#D69E36",
     "#6B7FA3",
     "#9A789A",
-    "#2E8B57",
+    "#2F7D68",
     "#C2553E",
-    "#132F3E",
-    "#7D919E",
-    "#B87D14",
+    "#173748",
+    "#B7791F",
+    "#49657A",
 ]
 
-PALETTE_SEQUENTIAL = ["#EAF3F6", "#B8D6E0", "#78B6C5", "#246A83", "#132F3E"]
-PALETTE_DIVERGING = [[0.0, "#C2553E"], [0.5, "#F8FAFC"], [1.0, "#246A83"]]
+PALETTE_SEQUENTIAL = ["#E7F4F2", "#99D5CE", "#43A89E", "#0F766E", "#132F3E"]
+PALETTE_DIVERGING = [[0.0, "#C2553E"], [0.5, "#F8FAFC"], [1.0, "#0F766E"]]
 
 TYPOGRAPHY = {
     "font_family": "DM Sans, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif",

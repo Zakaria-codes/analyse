@@ -49,7 +49,10 @@ def page_header(
     st.html(
         f"""
         <div class="mi-page-header">
-            <div class="mi-breadcrumb">{html.escape(category)}</div>
+            <div class="mi-page-topline">
+                <div class="mi-breadcrumb">{html.escape(category)}</div>
+                <div class="mi-page-brand">MOBILITY INSIGHTS <span>CASABLANCA–SETTAT</span></div>
+            </div>
             <div class="mi-page-title">{html.escape(title)}</div>
             <p class="mi-page-objective">{html.escape(objective)}</p>
             {chips_block}

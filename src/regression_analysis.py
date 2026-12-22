@@ -379,7 +379,11 @@ def run_explanatory_regression(
     # Métriques Train et Test chronologique
     r2_tr = _r2(y_train, y_pred_train)
     p_dim = len(design_cols)
-    adj_r2_tr = float(1.0 - (1.0 - r2_tr) * (len(y_train) - 1) / max(1, len(y_train) - p_dim - 1))
+    adj_r2_tr = (
+        float(1.0 - (1.0 - r2_tr) * (len(y_train) - 1) / max(1, len(y_train) - p_dim - 1))
+        if m_type in ("ols", "polynomial")
+        else None
+    )
     mae_tr = _mae(y_train, y_pred_train)
     rmse_tr = _rmse(y_train, y_pred_train)
 
