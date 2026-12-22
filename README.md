@@ -2,86 +2,82 @@
 
 ![Version](https://img.shields.io/badge/Version-1.2.0-132F3E)
 ![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-132F3E?logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-Multipage%2014%20Pages-0F766E?logo=streamlit&logoColor=white)
-![Tests](https://img.shields.io/badge/Pytest-Suite%20Compl%C3%A8te-2E8B57?logo=pytest&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-Multipage%208%20Pages-0F766E?logo=streamlit&logoColor=white)
+![Tests](https://img.shields.io/badge/Pytest-172%20Passed%20%7C%2087%25%2B%20Cov-2E8B57?logo=pytest&logoColor=white)
 ![GIS](https://img.shields.io/badge/GIS-OpenStreetMap%20%7C%20WGS84%20%2F%20UTM%2029N-236B8E)
 ![CI](https://img.shields.io/badge/CI-GitHub%20Actions-1B4154?logo=githubactions&logoColor=white)
 
-Plateforme complète d'**intelligence territoriale**, de **Business Intelligence**, d'**analyse statistique avancée** et de **prévision (Machine Learning & séries temporelles)** dédiée à la mobilité urbaine et régionale dans la région **Casablanca–Settat (1960–2026)**.
+Plateforme complète d'**intelligence territoriale**, de **Business Intelligence**, d'**analyse statistique ciblée** et de **prévision chronologique** dédiée à la mobilité urbaine et régionale dans la région **Casablanca–Settat (1960–2026)**.
 
 ---
 
 ## Contexte régional & objectifs
 
-Première région économique et démographique du Maroc (9 préfectures et provinces, 31–32 % du PIB national), **Casablanca–Settat** connaît une transformation profonde de ses mobilités : déploiement du Tramway (T1–T4) et du Busway (BW1–BW2), corridor ferroviaire TNR Casa–Berrechid–Settat, pression autoroutière A3–A31, croissance du parc automobile et enjeux de sécurité routière.
+Première région économique et démographique du Maroc (**9 préfectures et provinces**, `7 688 967` habitants au RGPH 2024, `31,3–32,3 %` du PIB national), **Casablanca–Settat** connaît une transformation majeure de ses mobilités : Tramway (`T1–T4`), Busway (`BW1–BW2`), corridor ferroviaire TNR Casa–Berrechid–Settat, pression autoroutière `A3–A31`, croissance du parc automobile et enjeux de sécurité routière.
 
-**Mobility Insights** consolide **6 724 observations mensuelles** couvrant **16 segments** et **48 variables** référencées sous **18 libellés sources** (voir [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) : **18 cellules RGPH 2024** recoupées en vérification externe, **462 lignes** étiquetées directes/calculées dont les archives PDF primaires restent à verser au dépôt, **49 zéros pré-service** et **6 262 lignes** mixtes, interpolées ou estimées) afin de fournir :
+**Mobility Insights** consolide **6 724 observations mensuelles** couvrant **16 segments** et **48 variables** référencées sous **18 libellés sources** (voir [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) et [SOURCE_EVIDENCE_REGISTER.csv](SOURCE_EVIDENCE_REGISTER.csv)) avec une **qualification cellulaire transparente en 9 catégories** (`src/provenance.py`) :
+- **420 lignes** étiquetées `Reelle_Officielle` (dont **49 zéros structurels pré-ouverture** avant la mise en service du Tramway/Busway, explicitement exclus des mesures de disponibilité réelle du service) et **42 lignes** `Calculee_Donnees_Reelles` (**6,87 %** brut, **6,14 %** d'observations actives directes/calculées) ;
+- **6 262 lignes (93,13 %)** issues de bilans annuels désagrégés (`Mixte_Reelle_Estimee` : 3 252), d'interpolations intercensitaires ou lissages (`Interpolee` : 2 856) ou de modèles calibrés (`Estimee_Modele` : 154) ;
+- **18 cellules RGPH 2024** recoupées exactement à l'habitant près auprès du HCP (`7 688 967` hab., `2 021 032` ménages), plus vérification documentaire des jalons d'ouverture (`T1–T4`, `BW1–BW2`, `A31`) et des totaux annuels ONCF/HCP ; les archives mensuelles primaires non publiées en accès ouvert restent honnêtement qualifiées `NON VÉRIFIÉE` / `BLOQUÉ PAR SOURCE EXTERNE`.
 
-1. Un **pilotage stratégique multimodal** sans double comptage ni mélange d'unités (`voyageurs/jour` vs `véhicules/jour` strictement séparés), appuyé sur une **couche analytique dérivée réversible** (`data/derived/`, v1.2.0) préservant le CSV brut strictement en lecture seule (`mobilite_casa_settat_final.csv`).
-2. Une **cartographie SIG interactive vérifiée** (12 couches OpenStreetMap, 220 stations/gares, 1 924,7 km de réseaux, analyses spatiales métriques UTM 29N unifiées, distinction explicite entre ouvertures vérifiées et géométries OSM actuelles non datées).
-3. Un **moteur statistique rigoureux** en 5 pôles (10 modules : distributions, corrélations intra-territoire & FDR, STL/ADF/KPSS avec statuts explicites, tests d'hypothèses qualifiés, régressions chronologiques à découpage interne/externe par dates calendaires uniques, ACP/clustering provincial avec audit d'exclusions et stabilité LOO, Block Bootstrap sensible aux lacunes).
-4. Un **moteur de prévision chronologique** comparant 10 modèles (baselines, SES, Holt-Winters, ARIMA CSS, SARIMA AR/MA saisonnier CSS, Régression Ridge exogène + AR(1), Random Forest CART, GBDT régularisé L2 déterministe `gbdt_l2_numpy`) avec éligibilité sur préfixe d'entraînement uniquement, réglage imbriqué sans fuite, `sigma_pretest` gelé, porte de qualification opérationnelle et distinction stricte entre **scénarios rétrospectifs conditionnels** et prévisions temps réel.
+La plateforme fournit :
+1. Un **pilotage stratégique multimodal** (`Page 01`) strictement aligné sur les filtres actifs (zéro repli silencieux vers `df_full`), avec comptage réel des réseaux en service selon les dates d'ouverture (`Busway + 2021 = 0 réseau en service`) et comparaison de saturation sur fenêtre commune calculée dynamiquement.
+2. Une **cartographie SIG interactive vérifiée** (`Page 02` : 12 couches OpenStreetMap, 9 provinces, 220 points/quais OSM, 1 924,7 km de voies aller-retour, projections métriques `EPSG:32629`, tampons euclidiens 400–800 m et **mode vectoriel local 100 % hors ligne**).
+3. Un **moteur statistique rigoureux** (`Page 06`, 4 modules directs à **chargement paresseux à la demande**) : distributions & sensibilité à la reconstruction (avec garde-fous de suffisance d'échantillon), tendances/STL/ruptures, corrélations appariées exactes (brut + $\Delta_1$ + centré intra-territoire + FDR) et tests d'hypothèses/régressions chronologiques.
+4. Un **moteur de prévision chronologique sans fuite** (`Page 07`) exposant dans l'interface **6 modèles statistiques mensuels / 5 annuels** sur **7 séries cibles** (sur les 10 modèles / 13 cibles du moteur `src/forecasting/`), avec **qualification dynamique en 6 statuts** liée au modèle affiché, à l'horizon, à la fraîcheur et à la **contre-épreuve multi-périodes 4 fenêtres IPC**.
+5. Un **double export CSV traçable** (`Page 08`) distinguant l'**Export brut** (48 colonnes originales préservées + téléchargement exact de `mobilite_casa_settat_final.csv`) et l'**Export analytique** (valeurs originales traçables + 515 taux d'urbanisation réconciliés + `Variation_Mensuelle_Recalculee_Pct`, `Variation_Annuelle_Recalculee_Pct`, `Base_Variation_Recalculee`, provenance et méthode effective).
 
 ---
 
-## Aperçu visuel de l'application (captures réelles `1440 × 900`, révision post-audit)
+## Aperçu visuel de l'application (captures réelles `1440 × 900`)
 
-| Tableau de bord stratégique (Page 01) | Cartographie territoriale SIG (Page 02) | Prévisions & ML (Page 09 — Tramway mensuel) |
+| Synthèse & Recommandations (Page 01) | Cartographie territoriale SIG (Page 02) | Prévisions & scénarios (Page 07 — IPC Transport) |
 | --- | --- | --- |
-| ![Tableau de bord](assets/images/page01_dashboard_v110.png) | ![Cartographie SIG](assets/images/page_02_gis_map.png) | ![Prévisions](assets/images/page_09_forecasting.png) |
+| ![Synthèse et recommandations](assets/images/page_01_dashboard.png) | ![Cartographie SIG](assets/images/page_02_gis_map.png) | ![Prévisions et scénarios](assets/images/page_07_forecasting.png) |
+
+L'ensemble des 16 captures desktop (`1440 × 900`) et mobile (`390 × 844`) des 8 pages est disponible dans `docs/screenshots/`.
 
 ---
 
-## Architecture applicative (14 pages fonctionnelles)
+## Architecture applicative (8 pages fonctionnelles · 4 catégories)
 
 ```mermaid
 flowchart LR
-    CSV["mobilite_casa_settat_final.csv<br/>(6 724 × 48 · 1960–2026)"] --> DC["ui/data_context.py<br/>(@st.cache_data)"]
-    GEO["data/geographic/<br/>(12 GeoJSON OSM + Mapping)"] --> GL["src/geo_loader.py<br/>(@st.cache_data)"]
-    DC --> APP["app.py<br/>(st.navigation · 14 pages)"]
+    CSV["mobilite_casa_settat_final.csv<br/>(6 724 × 48 · 1960–2026)"] --> DL["src/derived_layer.py<br/>+ src/provenance.py"]
+    DL --> DC["ui/data_context.py<br/>(@st.cache_data)"]
+    GEO["data/geographic/<br/>(12 GeoJSON OSM + Mapping)"] --> GL["src/geo_loader.py<br/>(@st.cache_data SHA-256)"]
+    DC --> APP["app.py<br/>(st.navigation · 8 pages)"]
     GL --> P02["02 — Cartographie SIG"]
-    APP --> BI["Pages 01, 03–07<br/>BI & Mobilités"]
+    APP --> P01["01 — Synthèse & décisions"]
     APP --> P02
-    APP --> P08["08 — Statistiques avancées<br/>(src/ · 5 pôles / 10 modules)"]
-    APP --> P09["09 — Prévisions & ML<br/>(src/forecasting/ · 10 modèles)"]
-    APP --> P10["10 — Synthèse & décisions"]
-    APP --> DATA["Pages 11–14<br/>Qualité, Export, Méthodo, Groupe"]
+    APP --> MOB["03 Réseaux · 04 Sécurité · 05 Démo/Éco"]
+    APP --> P06["06 — Analyse statistique<br/>(4 modules paresseux)"]
+    APP --> P07["07 — Prévisions & scénarios<br/>(6 statuts dynamiques)"]
+    APP --> P08["08 — Données, qualité & sources<br/>(Exports brut/analytique + preuves)"]
 ```
 
-### Pipeline de données & prévention des biais
+### Plan de navigation (4 catégories · 8 pages — 100 % visible sans repli)
 
-```mermaid
-flowchart TD
-    RAW["Dataset CSV original intact"] --> REG["src/indicator_registry.py<br/>(22 indicateurs · Stock vs Flux)"]
-    REG --> GUARD["Garde-fous scientifiques<br/>• Segments natifs (anti-broadcast)<br/>• Hors TCSP Combiné & Benchmarks nationaux<br/>• Hors 49 zéros pré-ouverture (zéro NaN→0)"]
-    GUARD --> REL["3 modes de fiabilité<br/>Officiel (6,87 %) · Mixte (48,36 %) · Complet (100 %)"]
-    REL --> STAT["Statistiques & Inférence<br/>(FDR, Δ1 détrendé, STL, ACP ≤ 9 prov.)"]
-    REL --> FC["Prévision chronologique<br/>(Train / Val tuning / Backtest / Test intact)"]
-```
-
-### Plan de navigation (5 catégories · 14 pages)
-
-| Catégorie | Pages |
-| --- | --- |
-| **PILOTAGE STRATÉGIQUE** | `01 — Tableau de bord stratégique` · `02 — Cartographie territoriale` |
-| **ANALYSE DES MOBILITÉS** | `03 — Dynamique temporelle` · `04 — Performance comparative` · `05 — Trajectoires historiques` · `06 — Parc, routes & sécurité` · `07 — Démographie & économie` |
-| **DATA SCIENCE & INTELLIGENCE PRÉDICTIVE** | `08 — Analyse statistique avancée` · `09 — Prévisions et intelligence prédictive` |
-| **AIDE À LA DÉCISION** | `10 — Synthèse analytique et recommandations` |
-| **DONNÉES & TRANSPARENCE** | `11 — Fiabilité et traçabilité` · `12 — Exploration et exportation` · `13 — Méthodologie et sources` · `14 — À propos et contributions du groupe` |
+| Catégorie | Page | Route | Filtres |
+| --- | --- | --- | --- |
+| **PILOTAGE & DÉCISION** | `01 — Synthèse & Recommandations` | `/` (`tableau-de-bord`, défaut) | Globaux (sidebar) |
+| **PILOTAGE & DÉCISION** | `02 — Cartographie territoriale (SIG)` | `/cartographie-territoriale` | Locaux SIG |
+| **ANALYSE DES MOBILITÉS** | `03 — Réseaux de transport` | `/reseaux-transport` | Globaux (sidebar) |
+| **ANALYSE DES MOBILITÉS** | `04 — Motorisation, routes & sécurité` | `/parc-routes-securite` | Globaux (sidebar) |
+| **ANALYSE DES MOBILITÉS** | `05 — Contexte démographique & économique` | `/contexte-demographique-economique` | Globaux (sidebar) |
+| **DATA SCIENCE & PRÉVISION** | `06 — Analyse statistique ciblée` | `/analyse-statistique` | Locaux statistiques |
+| **DATA SCIENCE & PRÉVISION** | `07 — Prévisions et scénarios` | `/previsions-mobilite` | Locaux prévision |
+| **DONNÉES & MÉTHODOLOGIE** | `08 — Données, qualité & sources` | `/donnees-methodologie` | Globaux (sidebar) |
 
 ---
 
-## Stack technique
+## Stack technique & installation locale
 
-- **Interface & Visualisation** : Python 3.11/3.12, Streamlit (`st.navigation`, `st.Page`), Plotly, CSS Design System (`DM Sans`).
-- **Data Engineering & Statistiques** : Pandas, NumPy, SciPy, Statsmodels.
-- **SIG & Cartographie** : GeoPandas, Shapely, PyProj (WGS84 EPSG:4326 / UTM 29N EPSG:32629), Folium, Streamlit-Folium, Branca.
-- **Qualité, CI/CD & Déploiement** : Pytest (`tests/`), GitHub Actions Python natif (`.github/workflows/ci.yml`, LF-canonical SHA-256 via `.gitattributes`), déploiement direct sur **Streamlit Community Cloud** (sans Docker).
+- **Interface & Visualisation** : Python **3.11 / 3.12**, Streamlit (`st.navigation`, `st.Page`), Plotly, Folium, CSS responsive (`1920` à `360 px`).
+- **Data Engineering, Statistiques & Prévision** : Pandas, NumPy, SciPy, Statsmodels, GeoPandas, Shapely, PyProj (`EPSG:4326` / `EPSG:32629`).
+- **Qualité & Reproductibilité** : Pytest (`tests/`), Ruff (`pyproject.toml` aligné CI), `constraints-py312.txt`, GitHub Actions (`.github/workflows/ci.yml`), déploiement natif **Streamlit Community Cloud** (sans Docker).
 
----
-
-## Installation et exécution locale
-
+### Windows (PowerShell)
 ```powershell
 git clone https://github.com/Zakaria-codes/analyse.git
 cd analyse
@@ -91,64 +87,52 @@ pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Sous Linux / macOS :
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python -m streamlit run app.py
+### Installation reproductible figée (Python 3.12)
+```powershell
+pip install -r requirements.txt -c constraints-py312.txt
 ```
 
-### Tests automatisés & reproductibilité scientifique
+### Tests automatisés & qualité logicielle
 
 ```bash
-python -m pytest tests/ -v --cov=src --cov=ui --cov=pages
+python -m ruff check .
+python -m pip check
+python -m pytest tests/ -v --cov=src --cov=ui --cov=pages --cov-report=term-missing
 ```
-Résultat vérifié : **155 passed, 0 failed, 0 skipped** (**71 %** de couverture combinée `src/`, `ui/`, `pages/`, incluant les 15 contrôles indépendants d'audit et les 14 tests `AppTest` multi-pages ; **0 erreur** `ruff` sur `E9,F63,F7,F82,F841` ; compatibilité navigateur vérifiée sur `Streamlit 1.68.0` et plancher `Streamlit 1.36.0` — détails dans [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv), [reports/archive/RAPPORT_CORRECTIONS.md](reports/archive/RAPPORT_CORRECTIONS.md) et la CI `.github/workflows/ci.yml`).
 
-### Déploiement sur Streamlit Community Cloud (sans Docker)
-
-L'application est conçue pour un déploiement natif Python/Streamlit directement connecté au dépôt GitHub `https://github.com/Zakaria-codes/analyse` (point d'entrée `app.py`, dépendances dans `requirements.txt`, aucun secret requis).
-
-Guide complet (environnement virtuel, Streamlit Community Cloud & dépannage) : [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
----
-
-## Résultats clés & limites scientifiques
-
-- **Fiabilité & traçabilité des sources (`AUD-006`, `AUD-032`)** : **93,13 %** (`6 262 / 6 724`) des observations mensuelles sont mixtes (`48,36 %`), interpolées (`42,47 %`) ou estimées (`2,29 %`), contre **6,87 %** (`462 / 6 724`) étiquetées directes (`420`, incluant `49` zéros structurels pré-service) ou calculées sur réel (`42`). Dans [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) (jointure verbatim **18/18**, `6 724/6 724` lignes), seules **18 cellules RGPH 2024** sont appuyées par une vérification primaire externe ; les 17 autres libellés sources restent provisoires faute de documents primaires PDF/XLS archivés dans le dépôt.
-- **CSV brut immuable + couche analytique dérivée v1.2.0 (`AUD-002`, `AUD-008`, `AUD-009`)** : le jeu de données brut `mobilite_casa_settat_final.csv` reste **strictement intact en lecture seule** (SHA-256 LF `77b59f0d...`, CRLF `af24a1f1...`). La couche analytique dérivée (`data/derived/`) réconcilie les **515 taux d'urbanisation** interpolés incohérents (écart max post-recalcul `0,0109 pp`, 0 ligne officielle modifiée) et attache les variations exactes sur mois calendaires (`Variation_Mensuelle_Recalculee_Pct`, `Variation_Annuelle_Recalculee_Pct`). Les trois tables volumineuses de support/dérivées (`reconstruction_metadata.csv.gz`, `reconstruction_change_log.csv.gz`, `mobilite_casa_settat_analytique.csv.gz`) sont stockées en `.csv.gz` déterministe (lus nativement par `pandas` sans Git LFS, **−96,7 %** sur Git), tandis que la Page 12 exporte des CSV standards UTF-8 BOM (brut fidèle v1.1.0 ou analytique dérivé v1.2.0 + journaux).
-- **Évaluation prédictive honnête (`AUD-034`–`AUD-042`)** : sur le banc complet des **13 cibles** avec réglage imbriqué, `sigma_pretest` gelé et éligibilité sur préfixe d'entraînement uniquement :
-  - **Mensuel sans ML (`MS_stat`)** : `13/13` éligibles, **5/13** battent simultanément le Naïf et le Naïf saisonnier sur le jeu de test intact, et **2/13** franchissent la porte de qualification opérationnelle (**IPC Transport Casablanca** : `Ratio MAE vs Naïf = 0,994`, `MASE = 0,901`, `IC 95 % = 75,0 % [9/12]` ; **IPC Carburants Casablanca** : `SARIMAX`, `Ratio MAE vs Naïf = 0,920`, `IC 95 % = 91,7 % [11/12]`).
-  - **Mensuel avec ML (`MS_all`)** : `5/13` battent les deux références, **1/13** qualifiée (`IPC Transport` ; sur `IPC Carburants`, le GBDT retenu en validation fait jeu égal avec la persistance sur test à `1,000`).
-  - **Annuel (`YS`)** : `12/13` éligibles (`Busway_Casa` exclu, `n = 1`), `2/12` battent la persistance, **0/12** qualifiée opérationnellement. Les séries reconstruites restent présentées comme **scénarios rétrospectifs conditionnels** (non assimilables à une validation temps réel sans millésimes *as-of*).
-- **Limites SIG (`AUD-043`, `AUD-044`, `AUD-064`)** : les couches OpenStreetMap représentent le réseau actuel (millésime 2026) et distinguent les ouvertures vérifiées (`Tramway T1–T4`, `Busway BW1–BW2`) des géométries OSM statiques non datées ; les tampons 400–800 m mesurent des distances euclidiennes à vol d'oiseau sur projection métrique UTM 29N unifiée (`EPSG:32629`) ; en réseau hors ligne, les tableaux locaux restent accessibles même si les tuiles cartographiques externes sont bloquées.
+Résultats mesurés sur environnement propre Python 3.12.10 (`Streamlit 1.69.0`) :
+- **Pytest** : **172 passed, 0 failed, 0 skipped** — couverture combinée `src/ui/pages` > **87 %** (détails dans [AUDIT_FINAL.md](AUDIT_FINAL.md) et [RAPPORT_CORRECTIONS.md](RAPPORT_CORRECTIONS.md)).
+- **Ruff** : **0 erreur** sur la règle unifiée `E9,F63,F7,F82,F841,F401,B023`.
+- **Intégrité CSV brut** : `mobilite_casa_settat_final.csv` strictement intact (`6 724 × 48`, SHA-256 LF `77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c`).
+- **Navigation Playwright Chromium** : **8/8 pages** validées en desktop `1440 × 900` et mobile `390 × 844`, **7/7 viewports** (`1920` à `360 px`) à **0 px de débordement**, téléchargements CSV réels conformes (**7/7**) et mode SIG hors ligne opérationnel.
 
 ---
 
-## Références sources enregistrées (18 libellés CSV + 1 extrait SIG OSM)
+## Limites scientifiques assumées
 
-Voir [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) pour le statut exact de vérification par libellé (distinction vérifié externe / provisoire sans document primaire archivé / modèle estimé) : HCP (RGPH 1960–2024, IPC Base 2017), Casa Transports / RATP Dev Casablanca, ONCF / AMMC, Autoroutes du Maroc (ADM), NARSA / METL / DRET, MEE / DGR (Recensement circulation & Postes permanents), MTL, Gendarmerie Royale, Wilaya / Ministère de l'Intérieur, M'dina Bus / Casabus Alsa / RATC / ECI Al Baida, OpenStreetMap / Geofabrik (ODbL).
+1. **Part élevée de séries reconstruites (`93,13 %`)** : aucun lissage mathématique ne transforme une désagrégation annuelle en mesure mensuelle directe. Seules les **18 cellules RGPH 2024** et les jalons/totaux documentés dans [SOURCE_EVIDENCE_REGISTER.csv](SOURCE_EVIDENCE_REGISTER.csv) disposent de preuves externes vérifiées ; les séries mensuelles opérateurs non publiées restent `BLOQUÉ PAR SOURCE EXTERNE`.
+2. **Pouvoir prédictif modeste hors échantillon** : sur la contre-épreuve 4 fenêtres disjointes `2022-09 → 2026-08` de l'**IPC Transport Casablanca**, le ratio MAE agrégé face au Naïf vaut **`1,252`** (`1/4` fenêtres gagnées) — rétrogradant honnêtement la cible en **Scénario exploratoire** (voir [BENCHMARK_PREVISIONS.csv](BENCHMARK_PREVISIONS.csv)). Aucune série annuelle (`YS`) n'est qualifiée (`n_test = 2`). Les séries reconstruites sont affichées comme **Scénario rétrospectif conditionnel**.
+3. **Incertitude de reconstruction calibrée sur `20,49 %`** des cellules reconstruites (`2 847 / 13 894`) ; les autres portent explicitement la mention `Indisponible (non calibrable)`.
+4. **Limites SIG** : géométries OpenStreetMap reflétant l'état 2026 (non historiques), comptage OSM par points/quais et linéaires aller-retour distingué du linéaire commercial, et tampons 400–800 m euclidiens (à vol d'oiseau en UTM 29N, non isochrones piétonnes).
 
 ---
 
-## Documentation complète
+## Documentation & livrables de référence
 
 | Document | Contenu |
 | --- | --- |
-| [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) & [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Vision produit, contexte territorial, architecture logicielle et modules |
-| [docs/DATASET_DOCUMENTATION.md](docs/DATASET_DOCUMENTATION.md) & [KPI_DICTIONARY.md](KPI_DICTIONARY.md) | Dictionnaire du dataset, statuts, couche dérivée `data/derived/` et règles KPI |
-| [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) & [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv) | Registre verbatim des 18 sources et suivi vérifié des 66 constats (`AUD-001`–`AUD-066`) |
-| [docs/GIS_METHODOLOGY.md](docs/GIS_METHODOLOGY.md) | Méthodologie SIG, architecture `data/geographic/`, CRS UTM 29N et limites |
-| [docs/STATISTICAL_METHODOLOGY.md](docs/STATISTICAL_METHODOLOGY.md) | Méthodologie statistique avancée (5 pôles / 10 modules) |
-| [docs/FORECASTING_METHODOLOGY.md](docs/FORECASTING_METHODOLOGY.md) | Protocole prédictif, zéro leakage, backtesting imbriqué et qualification |
-| [docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md) | Méthodologie de reconstruction historique, validation empirique & réconciliation |
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) & [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Guide utilisateur des 14 pages, installation locale et Streamlit Community Cloud |
-| [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) & [docs/PRESENTATION_OUTLINE.md](docs/PRESENTATION_OUTLINE.md) | Rapport académique (25 sections) et plan de soutenance en direct |
-| [reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md) & [reports/RECONSTRUCTION_VALIDATION.md](reports/RECONSTRUCTION_VALIDATION.md) | Rapports techniques générés par les pipelines (prévisions & reconstruction) |
-| [CHANGELOG.md](CHANGELOG.md) & [docs/releases/RELEASE_NOTES_v1.1.0.md](docs/releases/RELEASE_NOTES_v1.1.0.md) | Historique des versions et notes de publication (`docs/releases/`) |
-| [reports/archive/README.md](reports/archive/README.md) | Archives historiques figées des audits, bilans et benchmarks antérieurs |
+| [AUDIT_FINAL.md](AUDIT_FINAL.md) & [RAPPORT_CORRECTIONS.md](RAPPORT_CORRECTIONS.md) | Audit indépendant avant/après (/100) et bilan détaillé de toutes les corrections |
+| [AUDIT_CORRECTIONS_TRACKER.csv](AUDIT_CORRECTIONS_TRACKER.csv) & [SOURCE_EVIDENCE_REGISTER.csv](SOURCE_EVIDENCE_REGISTER.csv) | Suivi complet P0–P2 et registre des preuves documentaires externes |
+| [VALIDATION_KPI.csv](VALIDATION_KPI.csv) & [VALIDATION_EXPORTS.csv](VALIDATION_EXPORTS.csv) | Validation des 16 invariants KPI et des 7 contrôles d'exports bruts/analytiques |
+| [BENCHMARK_PREVISIONS.csv](BENCHMARK_PREVISIONS.csv) & [VALIDATION_SCIENTIFIQUE.md](VALIDATION_SCIENTIFIQUE.md) | Banc prédictif multi-périodes, corrélations appariées et reconstruction isolée |
+| [PERFORMANCE_AVANT_APRES.md](PERFORMANCE_AVANT_APRES.md) & [INVENTAIRE_APP.md](INVENTAIRE_APP.md) | Benchmarks latence/mémoire/responsive (7 viewports) et inventaire 8 pages |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) & [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Architecture technique modulaire et guide utilisateur des 8 pages |
+| [docs/DATASET_DOCUMENTATION.md](docs/DATASET_DOCUMENTATION.md) & [KPI_DICTIONARY.md](KPI_DICTIONARY.md) | Schéma du dataset, 9 niveaux de provenance cellulaire et règles d'agrégation |
+| [docs/STATISTICAL_METHODOLOGY.md](docs/STATISTICAL_METHODOLOGY.md) & [docs/FORECASTING_METHODOLOGY.md](docs/FORECASTING_METHODOLOGY.md) | Méthodologie statistique (corrélations/sensibilité) et prévision 6 statuts |
+| [docs/GIS_METHODOLOGY.md](docs/GIS_METHODOLOGY.md) & [docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md) | Méthodologie SIG (UTM 29N, hors ligne) et reconstruction historique (112 essais) |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) & [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) | Installation propre, Streamlit Cloud, CI et rapport académique de soutenance |
+| [CHANGELOG.md](CHANGELOG.md) & [reports/archive/README.md](reports/archive/README.md) | Historique SemVer et archives figées des audits antérieurs |
 
 ## Contexte académique & licence
 
-Projet académique de Data Engineering, Data Science et Business Intelligence dédié à l'analyse de la mobilité urbaine et territoriale dans la région Casablanca–Settat (`v1.2.0`, métadonnées centralisées dans [pyproject.toml](pyproject.toml)). Les données géographiques OpenStreetMap sont soumises à la licence **ODbL 1.0** (`© OpenStreetMap contributors`). Le code source est distribué sous licence **MIT** ([LICENSE](LICENSE), à usage académique et démonstratif).
+Projet académique de Data Engineering, Data Science et Business Intelligence dédié à la mobilité dans la région Casablanca–Settat (`v1.2.0`, [pyproject.toml](pyproject.toml)). Couches géographiques OpenStreetMap sous licence **ODbL 1.0** (`© OpenStreetMap contributors`). Code source distribué sous licence **MIT** ([LICENSE](LICENSE)).

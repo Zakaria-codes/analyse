@@ -1,51 +1,40 @@
-# Méthodologie SIG & Intelligence Territoriale — Mobility Insights Casablanca–Settat
+# Méthodologie SIG & Intelligence Territoriale — Mobility Insights Casablanca–Settat (`v1.2.0`)
 
 ## 1. Sources géographiques vérifiées & licences
 
-Toutes les couches vectorielles stockées dans `data/geographic/` sont extraites de données **OpenStreetMap / Geofabrik** vérifiées (licence **ODbL 1.0**, `© OpenStreetMap contributors`) et enregistrées dans `data/geographic/sources.json` (URLs, dates de collecte, licences, couverture). Aucune coordonnée, station ou limite administrative n'est inventée ni approximée par ligne droite.
+Les **12 couches vectorielles GeoJSON** stockées dans `data/geographic/` sont extraites d'**OpenStreetMap / Geofabrik** (`© OpenStreetMap contributors`, licence **ODbL 1.0**) et documentées dans `data/geographic/sources.json`. Aucune coordonnée, station ou limite administrative n'est fabriquée.
 
-### Inventaire des 12 couches GeoJSON validées
-- **Limites administratives** : `region.geojson` (Casablanca–Settat), `provinces.geojson` (9 provinces/préfectures), `municipalities.geojson` (communes).
-- **Transports collectifs** : `tramway_routes.geojson` (T1–T4), `tramway_stations.geojson`, `busway_routes.geojson` (BW1–BW2), `busway_stations.geojson`.
-- **Ferroviaire** : `railway_routes.geojson` (corridor Casa–Settat & réseau régional), `railway_stations.geojson` (Casa-Port, Casa-Voyageurs, L'Oasis, Bouskoura, Berrechid, Settat, Mohammedia, El Jadida, etc.).
-- **Routier & autoroutier** : `highways.geojson` (A3, A31), `highway_nodes.geojson` (échangeurs/péages), `major_roads.geojson` (routes nationales & régionales).
+### Inventaire des 12 couches validées
+- **Limites administratives (3)** : `region.geojson` (Casablanca–Settat), `provinces.geojson` (9 préfectures/provinces), `municipalities.geojson` (communes).
+- **Transports collectifs (4)** : `tramway_routes.geojson` (T1–T4), `tramway_stations.geojson`, `busway_routes.geojson` (BW1–BW2), `busway_stations.geojson`.
+- **Ferroviaire (2)** : `railway_routes.geojson` (corridor Casa–Settat & réseau régional), `railway_stations.geojson`.
+- **Routier & autoroutier (3)** : `highways.geojson` (A3, A31, A1, A5), `highway_nodes.geojson` (échangeurs/péages), `major_roads.geojson`.
 
-## 2. Systèmes de coordonnées (CRS) & calculs spatiaux
+---
 
-- **Affichage cartographique web (Folium)** : **WGS84 (`EPSG:4326`)**.
-- **Calculs métriques (surfaces, longueurs kilométriques, densités et tampons d'accessibilité 400 m / 500 m / 800 m)** : projection métrique **UTM Zone 29N (`EPSG:32629`)**.
+## 2. Systèmes de coordonnées (CRS) & calculs métriques
 
-## 3. Jointures territoriales & garde-fous scientifiques
+- **Affichage cartographique web** : **WGS84 (`EPSG:4326`)**.
+- **Calculs métriques (surfaces, linéaires km, densités et tampons 400 m / 500 m / 800 m)** : projection métrique unifiée **UTM Zone 29N (`EPSG:32629`)**.
 
-- Normalisation canonique des `33` libellés de zones du CSV via `data/geographic/territory_mapping.csv`.
-- **Filtrage temporel des infrastructures** : aucune ligne de Tramway (T1 déc. 2012, T2 jan. 2019, T3/T4 sept. 2024) ni de Busway (BW1/BW2 mars 2024) n'est affichée comme opérationnelle avant sa date d'ouverture vérifiée.
-- **Limites explicitement affichées** :
-  1. Les tracés géographiques reflètent la géométrie **actuelle** du réseau OpenStreetMap, et non des relevés historiques géométriques année par année.
-  2. Les indicateurs régionaux ou de corridor ne sont jamais attribués individuellement aux stations sans comptages par station.
-  3. Les tampons d'accessibilité 400 m, 500 m et 800 m constituent des **approximations à vol d'oiseau (euclidiennes)** et non des isochrones piétonnes sur graphe routier.
+---
 
-## 4. Architecture du module SIG & rafraîchissement
+## 3. Garde-fous scientifiques & distinctions explicites
 
-```text
-data/geographic/
-├── boundaries/ (region.geojson, provinces.geojson, municipalities.geojson)
-├── transport/  (tramway_*, busway_*, railway_*, highways.geojson, highway_nodes.geojson, major_roads.geojson)
-├── territory_mapping.csv   # Correspondance canonique des 33 zones CSV <-> GeoJSON
-└── sources.json            # Registre des sources, dates de collecte, licences et limites
+1. **Normalisation territoriale** : les `33` libellés de zones du CSV sont normalisés via `data/geographic/territory_mapping.csv`.
+2. **Dates d'ouverture vérifiées vs instantané OSM 2026** :
+   - Les ouvertures vérifiées (`Tramway T1` déc. 2012, `T2` janv. 2019, `T3/T4` sept. 2024, `Busway BW1/BW2` mars 2024, `A31` nov. 2025) filtrent temporellement les couches TCSP et autoroutières.
+   - Les infrastructures dont la date d'ouverture exacte n'est pas documentée dans OSM (réseau ferroviaire historique, routes N/R, échangeurs) sont **explicitement identifiées comme instantané OSM 2026** (`opening_date_known=False`).
+3. **Distinction points/quais OSM vs stations commerciales & voies aller-retour vs linéaire commercial** :
+   - Les comptages OSM recensent les **points d'arrêt / quais par sens** (ex. `220` points dont `78` quais OSM Busway contre `42` stations commerciales dans le CSV).
+   - Les longueurs OSM cumulent les **voies aller-retour cartographiées** (`1 924,7 km` en 2026 / `1 858,9 km` en 2024), distinctes du linéaire commercial simple voie.
+4. **Accessibilité : distance à vol d'oiseau vs réseau piéton** :
+   - Les tampons `400 m`, `500 m` et `800 m` représentent exclusivement des **zones tampons théoriques euclidiennes (distance à vol d'oiseau)** en `EPSG:32629`.
+   - Aucun temps de marche ni distance sur graphe routier/piéton n'est inventé sans graphe piéton dédié.
 
-src/
-├── geo_loader.py           # Chargement local mis en cache avec empreinte SHA-256
-├── geo_validation.py       # Validation CRS WGS84, géométries, emprise & jointures
-├── geo_processing.py       # Jointures CSV <-> GeoJSON, métriques UTM 29N unifiées & buffers
-├── geo_visualization.py    # Cartes Folium (7 modes, 4 fonds) & graphiques Plotly
-└── section_09_territorial.py
-```
+---
 
-```powershell
-# Vérification à sec de l'extracteur Geofabrik (sans écriture ni PYTHONPATH requis)
-python scripts/extract_from_geofabrik.py --dry-run
+## 4. Résilience hors ligne (5 fonds de carte dont vectoriel 100 % local)
 
-# Re-collecte Overpass optionnelle & suite de tests géographiques
-python scripts/collect_geographic_data.py
-python -m pytest tests/test_geographic_data.py -v
-```
+- **Fonds en ligne Folium (4)** : `Clair (Esri Light Gray)`, `Rue standard (OpenStreetMap)`, `Sombre (Esri Dark Gray)`, `Satellite (Esri World Imagery)` — chacun protégé par un gestionnaire JavaScript `tileerror` affichant proprement un bandeau `#mi-offline-tile-banner` en cas d'indisponibilité des serveurs de tuiles externes (0 exception non gérée).
+- **Mode 100 % hors ligne (5e fond)** : **`Fond vectoriel local (hors ligne)`** (`src/geo_visualization.py::build_offline_vector_plotly_map`) rend directement les couches GeoJSON locales en WGS84 via Plotly embarqué dans Streamlit, sans aucune requête réseau ni CDN externe. Les classements territoriaux et analyses spatiales GeoPandas restent également 100 % locaux.

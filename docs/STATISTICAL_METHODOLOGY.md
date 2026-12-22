@@ -1,94 +1,54 @@
-# Méthodologie statistique — Mobility Insights Casablanca–Settat
+# Méthodologie statistique — Mobility Insights Casablanca–Settat (`v1.2.0`)
 
-Ce document détaille le cadre scientifique, les méthodes statistiques, les garde-fous anti-biais et les limites documentées de la plateforme d'analyse statistique avancée construite sur `mobilite_casa_settat_final.csv` (1960–2026, 6 724 observations, 48 variables, 16 segments).
+Ce document détaille le cadre scientifique, les méthodes statistiques, les garde-fous anti-biais et les limites documentées de la Page `06 — Analyse statistique ciblée` (`src/statistical_dashboard.py`, 4 modules directs à chargement paresseux) et des modules backend `src/`.
 
 ---
 
 ## 1. Principes d'intégrité et de gouvernance des données
 
-1. **Immutabilité du dataset source** : `mobilite_casa_settat_final.csv` n'est jamais modifié. Aucune observation historique n'est inventée ni modifiée.
-2. **Interdiction d'imputation silencieuse `NaN → 0`** : les valeurs manquantes restent `NaN`. Les 49 zéros pré-ouverture documentés (`Tramway_Casa` 2012-01..2012-11 et `Busway_Casa` 2021-01..2024-02) sont exclus uniquement sur les indicateurs où ils représentent l'absence de mise en service.
-3. **Neutralisation des colonnes macro diffusées (broadcast)** : les colonnes `IPC_Transport_Base2017`, `IPC_Carburants_Base2017`, `Taux_Chomage_Pct`, `Taux_Activite_Pct`, `PIB_Regional_MDH` et `Population_Totale` apparaissent recopiées sur plusieurs segments de transport. Le registre centralisé (`src/indicator_registry.py`) restreint impérativement leur extraction à leur **segment natif** (`Contexte_Economique_IPC` ou `Contexte_Demographique`).
-4. **Anti-double comptage multimodal et géographique** :
-   - `TCSP_Casa_Combine` (somme de `Tramway_Casa` + `Busway_Casa`) est exclu par défaut de toute agrégation.
-   - Les benchmarks nationaux (`Train_National_ONCF`, `Autoroutes_National_ADM`, `Maroc (National)`, `Morocco (National)`, `Maroc (Réseau Routier National)`) sont isolés et exclus par défaut des analyses régionales.
-   - Les analyses provinciales (`src/multivariate_analysis.py`) utilisent exclusivement les **9 provinces et préfectures canoniques** issues de `data/geographic/territory_mapping.csv`.
-5. **Distinction Stock vs Flux** :
-   - **Flux** (ex. fréquentation mensuelle, immatriculations nouvelles, accidents) : agrégation annuelle par somme (`sum`).
-   - **Stocks** (ex. population, parc automobile total, longueur de réseau, flotte) : agrégation par dernière valeur observée (`last`) — **jamais sommés entre mois**.
-   - **Taux et indices** (ex. saturation, IPC, chômage, densité) : agrégation par moyenne (`mean`).
-6. **Correction documentaire d'unité** : la colonne `PIB_Regional_MDH` contient la part du PIB régional dans le PIB national (`31,30 %` à `32,30 %`) et est étiquetée `% PIB national` dans le registre sans altérer le CSV.
+1. **Immutabilité du dataset source** : `mobilite_casa_settat_final.csv` (`6 724 × 48`) n'est jamais modifié.
+2. **Séparation stricte des 49 zéros pré-ouverture et conservation des vrais zéros** (`src/provenance.py`) : les 11 zéros `Tramway_Casa` avant déc. 2012 et les 38 zéros `Busway_Casa` avant mars 2024 sont exclus des mesures de service actif ; les vrais zéros observés après ouverture (ex. sécurité routière Nouaceur 2016) sont strictement préservés.
+3. **Neutralisation des colonnes macro diffusées (broadcast)** : `IPC_Transport_Base2017`, `IPC_Carburants_Base2017`, `Taux_Chomage_Pct`, `Taux_Activite_Pct`, `PIB_Regional_MDH` et `Population_Totale` sont extraits uniquement sur leur segment natif.
+4. **Anti-double comptage multimodal et géographique** : `TCSP_Casa_Combine` et les benchmarks nationaux sont exclus par défaut ; les agrégations géographiques résolvent les chevauchements parent/enfant via `resolve_non_overlapping_geographic_grain()`.
+5. **Distinction Stock vs Flux vs Débit vs Taux** : flux sommés (`sum`), débits journaliers pondérés par jours calendaires, stocks pris à la dernière date par entité (`last`), taux et indices moyennés (`mean`) avec déduplication annuelle sur les variables macro.
 
 ---
 
 ## 2. Statistiques descriptives et distributions (`src/descriptive_statistics.py`)
 
-- Mesures calculées : effectif valide `n`, part manquante, moyenne, moyenne pondérée (par population pour les taux lorsque disponible), médiane, mode (uniquement si une valeur se répète ≥ 2 fois), min, max, étendue, variance et écart-type sans biais (`ddof = 1`), quartiles (`Q1`, `Q3`), IQR, percentiles (`P5`, `P10`, `P25`, `P50`, `P75`, `P90`, `P95`), MAD (`median(|x − med|)`), asymétrie (Fisher–Pearson ajustée), kurtosis en excès.
-- **Coefficient de variation (CV)** : calculé uniquement lorsque `mean > 0` et `min >= 0` (échelle de ratio positive).
-- **Intervalles de confiance** : IC paramétrique de Student complété par un **Moving Block Bootstrap** (`src/statistical_reliability.py`) sur les séries chronologiques (`n >= 12`) afin de tenir compte de l'autocorrélation temporelle.
+- Module 1 de la Page `06` : effectif valide `n`, part manquante, moyenne, médiane, écart-type sans biais (`ddof = 1`), CV (uniquement si `mean > 0` et `min >= 0`), quartiles (`Q1`, `Q3`), IQR, MAD, asymétrie, kurtosis, histogramme + KDE, boxplot/violin par groupe (avec libellés français `MODE_NAMES`, aucun code interne brut) et courbes ECDF/quantiles chargées à la demande.
+- **Intervalles de confiance** : IC paramétrique complété par un **Moving Block Bootstrap** (`src/statistical_reliability.py`) tenant compte de l'autocorrélation temporelle et des lacunes calendaires.
 
 ---
 
-## 3. Corrélations et dépendances (`src/correlation_analysis.py`)
+## 3. Corrélations appariées et prévention des corrélations fallacieuses (`src/correlation_analysis.py`)
 
-- **Méthodes** : Pearson ($r$), Spearman ($\rho$), Kendall ($\tau$), corrélation partielle (via résidus MCO contrôlant le temps ou une covariable tierce) et corrélation croisée décalée (`lags -12..+12` sur variations premières).
-- **Alignement strict** : alignement par `Date` (ou `Date × Territoire canonique` lorsque les deux variables partagent la maille provinciale), sans duplication.
-- **Protection contre les corrélations fallacieuses** : comparaison systématique entre corrélation **en niveau (brute)** et **en variations premières ($\Delta_1$)**. Une alerte signale automatiquement toute forte corrélation brute (`|r| >= 0.55`) qui s'effondre (`|r_diff| < 0.25`) ou change de signe après différenciation.
-- **Tests multiples** : ajustement des p-values par la procédure de **Benjamini–Hochberg (FDR)**.
-- **Dépendances mécaniques** : signalées explicitement à partir du registre (`mechanically_linked`).
-- **Causalité** : aucune corrélation n'est interprétée comme une relation causale.
-
----
-
-## 4. Séries temporelles et saisonnalité (`src/time_series_analysis.py`, `src/seasonality_analysis.py`)
-
-- **Séparation stricte des fréquences** : mensuelle (`MS`) vs annuelle (`YS`), jamais mélangées.
-- **Indicateurs dynamiques** : variations MoM et YoY, CAGR annualisé, moyennes mobiles 3 / 6 / 12 mois, écart-type et CV mobiles, indice Base 100, pente OLS annuelle, accélération (2e moitié vs 1re moitié), volatilité historique, détection de ruptures structurelles (Z-score robuste MAD sur variations croisé avec `Evenement_Reel_Verifie`).
-- **Décomposition (STL, Additive, Multiplicative)** :
-  - Exige au moins **24 observations mensuelles valides** (`2 × période`) et aucune lacune consécutive supérieure à 3 mois. Par exemple, `Busway_Casa` (22 mois actifs) est automatiquement bloqué pour STL.
-  - La décomposition multiplicative exige des valeurs strictement positives (`> 0`).
-- **Stationnarité & autocorrélation** : tests conjoints **ADF** ($H_0$ : racine unitaire) et **KPSS** ($H_0$ : stationnarité) en niveau et en différence première, complétés par les corrélogrammes **ACF / PACF**.
-- **Saisonnalité mesurée vs reconstruite** : les profils saisonniers (Base 100) distinguent explicitement les observations **officielles directes** (`Contexte_Economique_IPC`, `Bus_Casa` partiel, `Trafic_Routier_Postes_Permanents` partiel, `Securite_Routiere` partiel) des séries désagrégées ou estimées.
+- **Métadonnées temporelles calculées strictement sur les observations appariées non nulles** : `build_aligned_indicator_panel()` calcule `period_start`, `period_end`, `common_years`, `missing_years`, `n_common_months`, `n_common_territories`, `n_paired_obs` et `paired_period_label` uniquement sur les lignes où **les deux variables** sont effectivement observées (jamais l'union des plages individuelles).
+  - *Exemple de référence (`Immatriculations ↔ Accidents`)* : **252 observations appariées** (`238` différenciées), **7 territoires**, **36 mois communs** répartis exactement sur **2016, 2017 et 2020 (lacune 2018–2019)** — jamais présenté comme `2004–2023`.
+- **Triple lecture systématique** :
+  1. Corrélation **brute** (ex. $\rho = +0,868$ sur Immatriculations ↔ Accidents) ;
+  2. Corrélation en **différences premières $\Delta_1$** ($\rho_{\Delta 1} = +0,356$) ;
+  3. Corrélation **après centrage intra-territoire** ($\rho_{\text{within}} = +0,027$), qui démontre ici un fort effet de taille territoriale plutôt qu'une co-évolution mensuelle forte.
+- **Correction des comparaisons multiples** : procédure de **Benjamini–Hochberg (FDR)** ; toute sélection de la plus forte paire parmi plusieurs candidats (`max-de-4`) est explicitement signalée dans `src/statistical_insights.py`.
+- **Aucune interprétation causale** : les relations mécaniques (`mechanically_linked`), tendances communes, effets de taille et reconstructions sont signalés avant toute interprétation.
 
 ---
 
-## 5. Statistiques inférentielles (`src/hypothesis_testing.py`)
+## 4. Sensibilité aux données reconstruites (`src/statistical_reliability.py`)
 
-- **Sélection guidée par les hypothèses** :
-  - Normalité évaluée par **Shapiro–Wilk** ; homogénéité des variances évaluée par **Levene** (centré sur la médiane).
-  - 2 groupes indépendants : Student (`equal_var=True`), Welch (`equal_var=False`) ou Mann–Whitney U.
-  - 2 groupes appariés : t apparié ou Wilcoxon signed-rank.
-  - $k \ge 3$ groupes : ANOVA à un facteur ou Kruskal–Wallis.
-  - Catégoriel : Khi-deux ($\chi^2$) avec contrôle de la règle des effectifs théoriques ($\ge 5$) et V de Cramér.
-- **Tailles d'effet obligatoires** : Cohen's $d$, Hedges' $g$, corrélation rang-bisériale, $\eta^2$ (ANOVA), $\epsilon^2$ (Kruskal–Wallis), V de Cramér.
-- **Avertissement temporel** : toute comparaison avant/après sur série temporelle signale le biais d'autocorrélation et rappelle l'impossibilité de conclure à un effet causal d'une infrastructure.
+La fonction `compare_reliability_modes_sensitivity()` compare les 3 modes (`official_only`, `official_and_mixed`, `all_observations`) en imposant des **critères de suffisance explicites** :
+- Effectif officiel minimal (`min_official_obs = 12`) ;
+- Recouvrement temporel minimal entre le sous-échantillon officiel et la série complète (`min_overlap_ratio = 0,10`) ;
+- Affichage explicite de la colonne `Période couverte` pour chaque mode.
 
----
-
-## 6. Régression explicative (`src/regression_analysis.py`)
-
-- **Modèles** : MCO simple/multiple (`statsmodels.OLS`), polynomiale (degré 2–3 sur 1 prédicteur centré-réduit sur Train), robuste (`RLM` HuberT), régularisée (`RidgeCV`, `LassoCV`).
-- **Validation chronologique anti-leakage** : séparation stricte 80 % passé (Train) / 20 % récent (Test) ; la standardisation et les transformations polynomiales sont ajustées uniquement sur Train.
-- **Diagnostics** : $R^2$, $R^2$ ajusté, MAE, RMSE (Train et Test), **VIF** (multicolinéarité), **Breusch–Pagan** (hétéroscédasticité), **Durbin–Watson** & **Ljung–Box** (autocorrélation résiduelle), distance de **Cook** (observations influentes), et détection du surapprentissage.
+Lorsque ces critères ne sont pas remplis (cas du **Tramway de Casablanca** : **1 seul mois officiel direct en décembre 2012** lors du lancement vs `157` mois sur `2012–2025`), le moteur n'émet plus un verdict trompeur de « sensibilité élevée de 394,1 % », mais affiche :
+> *« Comparaison non concluante — observations officielles insuffisantes ou périodes non comparables. »*
 
 ---
 
-## 7. Analyse multivariée (`src/multivariate_analysis.py`)
+## 5. Séries temporelles, saisonnalité, tests d'hypothèses et régression
 
-- **ACP (PCA) standardisée** : calcul des valeurs propres, variance expliquée/cumulée, loadings et biplot CP1 × CP2.
-- **Périmètre territorial strict** : les profils territoriaux agrègent exclusivement les **9 provinces/préfectures canoniques** (jamais de répétition mensuelle traitée comme territoire indépendant).
-- **Clustering exploratoire** : K-Means et Classification Hiérarchique Ascendante (Ward) évalués par **score de silhouette** et dendrogramme, présentés comme typologies exploratoires.
-
----
-
-## 8. Fiabilité, incertitude et limites majeures du dataset
-
-- **3 modes d'analyse comparables** :
-  1. `official_only` : `Reelle_Officielle` + `Calculee_Donnees_Reelles`
-  2. `official_and_mixed` : Mode 1 + `Mixte_Reelle_Estimee`
-  3. `all_observations` : ensemble incluant `Interpolee` et `Estimee_Modele`
-- **Analyse de sensibilité** : compare systématiquement la moyenne, la médiane et l'effectif entre le mode officiel strict et le mode complet (alerte si dérive relative ≥ 10 %).
-- **Limites non réductibles par les statistiques** :
-  - Un intervalle de confiance (paramétrique ou block bootstrap) ne mesure que la variabilité d'échantillonnage et **ne quantifie pas l'erreur de modèle des données synthétiques/reconstruites**.
-  - Plusieurs variables opérationnelles sont constantes ou en paliers (`Temps_Trajet_Moyen_Min` sur Tramway/Busway/TNR, `Parc_Automobile_Total`, `Recettes_Transport_MDH`), limitant leur usage en régression dynamique.
-  - Les lacunes historiques (`Securite_Routiere` 2014–2015, `Bus_Casa` 24 mois, `Parc_Automobile`) interdisent certaines décompositions continues sans filtre temporel adapté.
+- **Séries temporelles (`src/time_series_analysis.py`, `src/seasonality_analysis.py`)** : fréquences mensuelle (`MS`) et annuelle (`YS`) séparées ; décomposition STL/additive/multiplicative exigeant $n \ge 24$ mois sans lacune $> 3$ mois (`Busway_Casa`, $n = 22$, bloqué automatiquement) ; tests conjoints **ADF** et **KPSS** ; ACF/PACF ; ruptures par Z-score robuste MAD ; comparaison de la saisonnalité officielle vs reconstruite.
+- **Tests d'hypothèses (`src/hypothesis_testing.py`)** : vérification préalable Shapiro–Wilk et Levene, choix guidé (Student, Welch, Mann–Whitney, t apparié, Wilcoxon, ANOVA, Kruskal–Wallis, Khi-deux), tailles d'effet obligatoires (Cohen's $d$, Hedges' $g$, $\eta^2$, $\epsilon^2$, V de Cramér) et signalement explicite de l'invalidation des p-values *i.i.d.* en présence d'autocorrélation ou de séries reconstruites.
+- **Régression explicative (`src/regression_analysis.py`)** : OLS, Polynomiale, Robuste Huber, Ridge/Lasso avec découpage chronologique par dates calendaires entières (80 % Train / 20 % Test), standardisation ajustée sur Train uniquement et diagnostics VIF, Breusch–Pagan, Durbin–Watson, Ljung–Box et distance de Cook.
+- **Analyse multivariée (`src/multivariate_analysis.py`)** : conservée et testée dans le backend Python (`≤ 9` provinces canoniques), retirée de l'interface principale Page 06 pour limiter la surcharge visuelle sur faible effectif ($n = 7$–$9$).

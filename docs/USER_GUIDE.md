@@ -1,24 +1,28 @@
-# Guide Utilisateur — Mobility Insights Casablanca–Settat
+# Guide Utilisateur — Mobility Insights Casablanca–Settat (`v1.2.0`)
 
-## 1. Navigation dans la plateforme (14 pages)
+## 1. Navigation dans la plateforme (8 pages · 4 catégories)
 
-La barre latérale gauche (thème institutionnel Navy) regroupe les **14 pages** en 5 catégories métier :
-- **PILOTAGE STRATÉGIQUE** (`01` Tableau de bord, `02` Cartographie SIG)
-- **ANALYSE DES MOBILITÉS** (`03` Dynamique temporelle, `04` Performance réseaux, `05` Trajectoires historiques, `06` Parc/routes/sécurité, `07` Démographie & économie)
-- **DATA SCIENCE & INTELLIGENCE PRÉDICTIVE** (`08` Analyse statistique avancée, `09` Prévisions & ML)
-- **AIDE À LA DÉCISION** (`10` Synthèse analytique et recommandations)
-- **DONNÉES & TRANSPARENCE** (`11` Fiabilité & qualité, `12` Explorateur & export, `13` Méthodologie & sources, `14` À propos & groupe)
+La barre latérale gauche (thème institutionnel Navy) regroupe les **8 pages** en **4 catégories métier**, toutes immédiatement visibles sans bouton « View more » :
+- **PILOTAGE & DÉCISION** : `01 — Synthèse & décisions`, `02 — Cartographie SIG`
+- **ANALYSE DES MOBILITÉS** : `03 — Réseaux de transport`, `04 — Parc, routes & sécurité`, `05 — Démographie & économie`
+- **DATA SCIENCE & PRÉVISION** : `06 — Analyse statistique`, `07 — Prévisions & scénarios`
+- **DONNÉES & MÉTHODOLOGIE** : `08 — Données & sources`
 
-Sur tablette (`≤ 768 px`) et mobile (`≤ 480 px`), la barre latérale se replie automatiquement et s'ouvre via l'icône en haut à gauche.
+Sur tablette (`≤ 768 px`) et mobile (`390 px` / `360 px`), la barre latérale se replie automatiquement et s'ouvre via le bouton en haut à gauche, avec **0 px de débordement horizontal**.
 
 ## 2. Filtres globaux et filtres contextuels
 
-- **Filtres globaux persistants** (Pages `01`, `03`–`07`, `10`–`12`) : `Période rapide` (presets), `Plage d'années`, `Famille analytique`, `Mode / Segment`, `Territoire / Zone`, `Fiabilité des données`, et options calendrier/benchmarks nationaux. Les choix sont conservés en changeant de page. Cliquez sur **« Réinitialiser les filtres »** pour revenir à la base complète (`6 724` observations).
+- **Filtres globaux persistants** (Pages `01`, `03`, `04`, `05`, `08`) : `Période rapide`, `Plage d'années`, `Famille analytique`, `Mode / Segment`, `Territoire / Zone`, `Fiabilité des données`, `Mois` et exclusion des benchmarks nationaux. Tous les KPI, graphiques, recommandations et exports respectent **strictement** les filtres actifs (aucun élargissement silencieux hors périmètre ; en Page `01`, la comparaison régionale complète est isolée dans un panneau optionnel distinct). Cliquez sur **« Réinitialiser les filtres »** pour revenir aux `6 724` observations.
 - **Filtres contextuels dédiés** :
-  - **Page `02` (SIG)** : mode de visualisation (Infrastructures, Choroplèthe, Demande, Saturation, Sécurité, Démographie, Multimodal), année, territoire, couches activables et fonds de carte.
-  - **Page `08` (Statistiques)** : indicateur natif, mode de fiabilité (3 niveaux), méthode de corrélation, seuil $\alpha$ et sélecteur des **5 pôles thématiques**.
-  - **Page `09` (Prévisions)** : série cible, fréquence (Mensuelle/Annuelle), mode de fiabilité, horizon (`3`, `6`, `12`, `24`, `60` mois) et bouton explicite **« Lancer / Actualiser les prévisions »**.
+  - **Page `02` (SIG)** : 7 modes de visualisation, 5 fonds de carte dont **« Fond vectoriel local (hors ligne) »** (100 % local sans requête externe), année (`2024` par défaut), mois, territoire, couches activables et tampons euclidiens `400 / 500 / 800 m`.
+  - **Page `06` (Statistiques)** : indicateur natif, 3 modes de fiabilité, méthode de corrélation, seuil $\alpha$, segment/zone/mois et sélecteur à la demande des **4 modules directs** (*Profil & Fiabilité*, *Tendances & Saisonnalité*, *Corrélations Brut vs Δ1*, *Tests & Régression*).
+  - **Page `07` (Prévisions)** : **7 séries cibles**, fréquence (Mensuelle / Annuelle), mode de fiabilité, horizon (`3`, `6`, `12`, `24`, `60` mois ou `1–5` ans) et sélecteur du modèle affiché mettant à jour dynamiquement le statut de qualification (6 statuts).
 
-## 3. Exports CSV & traçabilité
+## 3. Double export CSV & traçabilité (Page `08`)
 
-Toutes les pages analytiques clés (`03`, `04`, `05`, `08`, `09`, `10`, `11`, `12`) disposent de boutons **« Exporter (CSV) »** produisant des fichiers UTF-8 BOM compatibles Microsoft Excel. La Page `12` permet de choisir entre l'**export brut fidèle v1.1.0** (`mobilite_casa_settat_final.csv`) et l'**export analytique dérivé v1.2.0** (`data/derived/`), ainsi que de télécharger les fichiers de support documentaire : métadonnées de provenance et d'incertitude (`15 929` lignes), résultats de validation empirique (`112` tests), journal de consolidation v1.0→v1.1 (`7 870` cellules), et journaux de la couche dérivée (`515` cellules et règles).
+La Page `08 — Données, qualité & sources` propose trois téléchargements clairement distincts (encodage UTF-8 BOM compatible Excel) :
+1. **Export analytique filtré (55 colonnes)** : valeurs originales traçables + `Taux_Urbanisation_Pct` corrigé + `Taux_Urbanisation_Pct_Source` + `Taux_Urbanisation_Derived_Flag` + `Variation_Mensuelle_Recalculee_Pct` + `Variation_Annuelle_Recalculee_Pct` + `Base_Variation_Recalculee` + `Provenance_Ligne` + `Methode_Effective_Cellule`.
+2. **Export brut filtré (48 colonnes)** : strictement limité aux 48 colonnes et valeurs originales sans modification analytique.
+3. **Fichier original complet intact** (`mobilite_casa_settat_final.csv`, 6 724 × 48 bit-à-bit inchangé).
+
+Les onglets 2 à 4 de la Page `08` permettent également d'auditer la provenance cellulaire (9 catégories), la validation empirique de la reconstruction (`112` essais), le registre des 18 sources (`SOURCE_REGISTER.csv`), le registre des preuves documentaires (`SOURCE_EVIDENCE_REGISTER.csv`) et la validation des 12 couches SIG.

@@ -1,0 +1,17 @@
+﻿KPI_ID,Indicateur,Perimetre,Valeur_Attendue,Calcul_Independant_Brut,Valeur_Moteur_App,Unite,Ecart_Absolu,Statut,Note
+KPI-01,Accidents régionaux janv. 2020,Casablanca-Settat / 2020-01,2486.0,2486.0,2486.0,accidents/mois,0.0,CONFORME,
+KPI-02,Immatriculations régionales janv. 2020,Casablanca-Settat / 2020-01,6335.0,6335.0,6335.0,véh./mois,0.0,CONFORME,
+KPI-03,Population régionale janv. 2020,Somme 9 territoires / 2020-01,7302928.0,7302928.0,7302928.0,habitants,0.0,CONFORME,
+KPI-04,TMJA A3–A31 en 2025,Casa-Berrechid-Settat / 2025,42269.56,42269.5622,42269.5622,véh./jour,0.0,CONFORME,
+KPI-05,TMJA Postes Permanents en 2024,Région Casa-Settat / 2024 (366 j),13462.34,13462.3443,13462.3443,véh./jour,0.0,CONFORME,
+KPI-06,Voyageurs Tramway en 2025,Casablanca / 2025 (12 mois),85800000.0,85800000.0,85800000.0,voyageurs/an,0.0,CONFORME,
+KPI-07,Décès moyens Nouaceur 2016,Province de Nouaceur / 2016,0.0833,0.0833,0.0833,décès/mois,3.3e-05,CONFORME,1 décès + 11 vrais zéros conservés
+KPI-08,IPC Transport Casablanca 2025,Casablanca / 2025 (12 mois),117.1667,117.1667,117.1667,indice Base 2017,0.0,CONFORME,
+KPI-09,Voyageurs régionaux ONCF 2023,3 zones disjointes / 2023,20224621.0,20224621.0,20224621.0,voyageurs/an,0.0,CONFORME,
+KPI-10,Taux urbanisation corrigés (couche dérivée),Lignes non officielles,515.0,515.0,515.0,cellules,0.0,CONFORME,
+KPI-11,Observations officielles modifiées (couche dérivée),462 lignes officielles,0.0,0.0,0.0,cellules,0.0,CONFORME,
+KPI-12,Saturation fenêtre commune (Train TNR Casa–Settat),2024-03 -> 2025-12 (22 mois),91.99,91.986,91.986,%,0.0,CONFORME,
+KPI-13,Saturation fenêtre commune (Busway de Casablanca),2024-03 -> 2025-12 (22 mois),74.35,74.355,74.355,%,0.0,CONFORME,
+KPI-14,Saturation fenêtre commune (Autoroutes A3–A31),2024-03 -> 2025-12 (22 mois),56.02,56.018,56.018,%,0.0,CONFORME,
+KPI-15,Saturation fenêtre commune (Tramway de Casablanca),2024-03 -> 2025-12 (22 mois),53.84,53.836,53.836,%,0.0,CONFORME,
+KPI-16,Réseaux en service — Busway 2021,Busway_Casa / 2021 (pré-ouverture),0.0,0.0,0.0,réseaux,0.0,CONFORME,12 zéros structurels avant ouverture mars 2024
