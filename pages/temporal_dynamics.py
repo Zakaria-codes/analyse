@@ -115,7 +115,7 @@ def render_page() -> None:
         top_s = common_sat_df.iloc[0]
         kpi_items.append(
             {
-                "label": "Saturation max (fenêtre commune)",
+                "label": "Saturation moy. max (fenêtre commune)",
                 "value": f"{top_s['Saturation fenêtre commune (%)']:.1f}",
                 "unit": "%",
                 "period": f"{top_s['Mode de transport']} ({common_sat_meta['window_start']}→{common_sat_meta['window_end']})",
@@ -127,7 +127,7 @@ def render_page() -> None:
         hi_s = sub_s.loc[sub_s["Saturation moyenne (%)"].idxmax()]
         kpi_items.append(
             {
-                "label": "Saturation moyenne" if n_modes == 1 else "Saturation maximale",
+                "label": "Saturation moyenne" if n_modes == 1 else "Saturation moy. max",
                 "value": f"{hi_s['Saturation moyenne (%)']:.1f}",
                 "unit": "%",
                 "period": str(hi_s["Mode de transport"]),

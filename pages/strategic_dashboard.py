@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from src.descriptive_statistics import format_fr_metric_value
 from src.geo_loader import compute_geo_assets_fingerprint, load_all_layers
 from src.provenance import (
     SERVICE_MILESTONES_FR,
     compute_provenance_breakdown,
     count_operational_networks,
 )
-from src.statistical_insights import generate_automated_statistical_insights, insights_to_dataframe
+from src.statistical_insights import (
+    analyze_filtered_indicator_extremes,
+    generate_automated_statistical_insights,
+    insights_to_dataframe,
+)
 from ui.chart_theme import (
     apply_plotly_theme,
     compute_common_window_saturation,
@@ -41,9 +44,24 @@ from ui.layouts import render_standard_page_shell
 from ui.theme import COLORS, MODE_COLORS
 
 
-@st.cache_data(show_spinner=False, max_entries=8)
-def _cached_stat_insights(df: pd.DataFrame, year_range: tuple[int, int]):
-    return generate_automated_statistical_insights(df, reliability_mode="all_observations", year_range=year_range)
+_OFFICIAL_SIDEBAR_LABELS = {
+    "Officielle primaire vérifiée",
+    "Officielle déclarée (sans doc. primaire)",
+    "Réelle officielle",
+    "Calculée sur données réelles",
+}
+
+
+def _infer_active_reliability_mode() -> str:
+    selected = st.session_state.get("_gf_statuses") or st.session_state.get("mi_statuses") or []
+    if selected and all(str(s) in _OFFICIAL_SIDEBAR_LABELS for s in selected):
+        return "official_only"
+    return "all_observations"
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def _cached_stat_insights(df: pd.DataFrame, year_range: tuple[int, int], reliability_mode: str = "all_observations"):
+    return generate_automated_statistical_insights(df, reliability_mode=reliability_mode, year_range=year_range)
 
 
 @st.cache_data(show_spinner=False, max_entries=4)
@@ -55,70 +73,6 @@ def _cached_gis_counts(geo_fp: str) -> dict[str, int]:
         "n_tram_pts": int(len(layers.get("tramway_stations", []))) if layers.get("tramway_stations") is not None else 0,
         "n_busway_pts": int(len(layers.get("busway_stations", []))) if layers.get("busway_stations") is not None else 0,
         "n_rail_pts": int(len(layers.get("railway_stations", []))) if layers.get("railway_stations") is not None else 0,
-    }
-
-
-def compute_strategic_scope_metrics(filtered_df: pd.DataFrame) -> dict[str, Any]:
-    """
-    Calcule de façon strictement fidèle aux filtres actifs tous les indicateurs de la Page 01 :
-      - Réseaux réellement en service commercial (selon dates d'ouverture et activité > 0)
-      - Ventilation de provenance excluant les 49 zéros structurels pré-ouverture des mesures actives
-      - Fréquentation Tramway sur la sélection active
-      - Saturation sur fenêtre commune dynamique (22 mois, 12 mois, 1 mois, etc.)
-      - Constats statistiques calculés EXCLUSIVEMENT sur `filtered_df` (zéro repli silencieux vers `df_full`).
-    """
-    if filtered_df is None or filtered_df.empty:
-        return {
-            "total_obs": 0,
-            "sel_min_y": None,
-            "sel_max_y": None,
-            "net_status": count_operational_networks(pd.DataFrame()),
-            "n_transport_nat_op": 0,
-            "provenance": compute_provenance_breakdown(pd.DataFrame()),
-            "common_sat_df": pd.DataFrame(),
-            "common_sat_meta": {"has_common_window": False, "n_common_months": 0},
-            "comp_df": pd.DataFrame(),
-            "insights": [],
-        }
-
-    total_obs = int(len(filtered_df))
-    sel_min_y = int(filtered_df["Annee"].min())
-    sel_max_y = int(filtered_df["Annee"].max())
-
-    net_status = count_operational_networks(
-        filtered_df,
-        transport_segments=TRANSPORT_SEGMENTS,
-        exclude_benchmarks=True,
-        exclude_composite=True,
-    )
-    nat_status = count_operational_networks(
-        filtered_df[filtered_df["Est_Benchmark_National"]] if "Est_Benchmark_National" in filtered_df.columns else pd.DataFrame(),
-        transport_segments=TRANSPORT_SEGMENTS,
-        exclude_benchmarks=False,
-        exclude_composite=True,
-    )
-    provenance = compute_provenance_breakdown(filtered_df)
-    common_sat_df, common_sat_meta = compute_common_window_saturation(filtered_df)
-    comp_df = compute_transport_comparison(filtered_df, include_benchmarks=False, exclude_composite=True)
-
-    # STRICTEMENT sur filtered_df — aucun élargissement silencieux vers df_full
-    insights = generate_automated_statistical_insights(
-        filtered_df,
-        reliability_mode="all_observations",
-        year_range=(sel_min_y, sel_max_y),
-    )
-
-    return {
-        "total_obs": total_obs,
-        "sel_min_y": sel_min_y,
-        "sel_max_y": sel_max_y,
-        "net_status": net_status,
-        "n_transport_nat_op": int(nat_status["n_operational"]),
-        "provenance": provenance,
-        "common_sat_df": common_sat_df,
-        "common_sat_meta": common_sat_meta,
-        "comp_df": comp_df,
-        "insights": insights,
     }
 
 
@@ -174,6 +128,7 @@ def render_page() -> None:
     active_rows = int(prov["active_rows"])
     struct_zeros = int(prov["structural_zero_n"])
     direct_ver_n = int(prov["direct_verified_n"])
+    verified_cells_n = int(prov.get("verified_cells_n", 0))
     direct_dec_n = int(prov["direct_declared_n"])
     calc_n = int(prov["calculated_n"])
     direct_active_n = direct_ver_n + direct_dec_n + calc_n
@@ -207,24 +162,41 @@ def render_page() -> None:
                     tram_delta_str = f"{pct:+.1f} % vs {prev_y}{scope_m}"
                     tram_delta_tone = "pos" if pct > 0 else ("neg" if pct < 0 else "neu")
 
-    # Saturation alignée dynamiquement sur la fenêtre commune de la sélection
+    # Saturation alignée dynamiquement sur la fenêtre commune de la sélection + extrêmes globaux réels
+    active_rel_mode = _infer_active_reliability_mode()
     common_sat_df, common_sat_meta = compute_common_window_saturation(filtered_df)
     comp_df = compute_transport_comparison(filtered_df, include_benchmarks=False, exclude_composite=True)
     sub_sat_hist = comp_df.dropna(subset=["Saturation moyenne (%)"]) if not comp_df.empty else pd.DataFrame()
+    sat_extremes = analyze_filtered_indicator_extremes(
+        filtered_df,
+        indicator_key="saturation_rate",
+        reliability_mode=active_rel_mode,
+        year_range=(sel_min_y, sel_max_y),
+    )
 
     if common_sat_meta.get("has_common_window") and not common_sat_df.empty:
         n_com_m = int(common_sat_meta["n_common_months"])
         top_sat_mode = str(common_sat_df.iloc[0]["Mode de transport"])
         top_sat_val = float(common_sat_df.iloc[0]["Saturation fenêtre commune (%)"])
+        top_sat_label = "Saturation moy. max (comparée)"
         top_sat_period = f"{top_sat_mode} · {common_sat_meta['window_start']}→{common_sat_meta['window_end']}"
-        top_sat_rel = f"Fenêtre commune ({n_com_m} mois)"
+        top_sat_rel = f"Moy. sur fenêtre commune ({n_com_m} mois)"
     elif not sub_sat_hist.empty:
         hi_s = sub_sat_hist.loc[sub_sat_hist["Saturation moyenne (%)"].idxmax()]
         top_sat_mode = str(hi_s["Mode de transport"])
         top_sat_val = float(hi_s["Saturation moyenne (%)"])
+        single_sat_mode = len(sub_sat_hist) == 1
+        top_sat_label = "Saturation moyenne" if single_sat_mode else "Saturation moy. max (comparée)"
         top_sat_period = f"{top_sat_mode} · {hi_s['Période active']}"
-        top_sat_rel = f"{int(hi_s['Mois actifs'])} mois actifs"
+        if single_sat_mode and sat_extremes["n_valid"] >= 2:
+            top_sat_rel = (
+                f"Min {format_fr_metric_value(sat_extremes['min'], '%')} · "
+                f"Max {format_fr_metric_value(sat_extremes['max'], '%')} · {int(hi_s['Mois actifs'])} mois actifs"
+            )
+        else:
+            top_sat_rel = f"{int(hi_s['Mois actifs'])} mois actifs"
     else:
+        top_sat_label = "Saturation moyenne"
         top_sat_mode, top_sat_val, top_sat_period, top_sat_rel = "—", None, "Hors filtre ou pré-ouverture", ""
 
     # Sous-texte transparent pour KPI 1 (réseaux en service vs pré-ouverture)
@@ -243,7 +215,9 @@ def render_page() -> None:
         rel_kpi_val = f"{active_direct_pct:.1f} %"
         rel_kpi_unit = f"(+ {prov['mixed_pct']:.1f} % mixtes)"
         rel_kpi_period = (
-            f"Directes & calc. actives : {direct_active_n:,} · Mixtes : {mixed_n:,}".replace(",", " ")
+            f"Directes & calc. actives : {direct_active_n:,}".replace(",", " ")
+            + (f" (dont {direct_ver_n} l. / {verified_cells_n} cell. vérif.)" if direct_ver_n > 0 else "")
+            + f" · Mixtes : {mixed_n:,}".replace(",", " ")
             + (f" · Pré-ouv. : {struct_zeros}" if struct_zeros > 0 else "")
         )
         rel_kpi_sub = f"{active_rows:,} obs. actives / {total_obs:,} total".replace(",", " ")
@@ -271,7 +245,7 @@ def render_page() -> None:
                 "tone": "teal",
             },
             {
-                "label": "Saturation max (comparée)",
+                "label": top_sat_label,
                 "value": f"{top_sat_val:.1f}" if top_sat_val is not None else "—",
                 "unit": "%" if top_sat_val is not None else "",
                 "period": top_sat_period,
@@ -445,15 +419,28 @@ def render_page() -> None:
         )
     elif not sub_sat_hist.empty:
         hi = sub_sat_hist.loc[sub_sat_hist["Saturation moyenne (%)"].idxmax()]
+        ext_detail = ""
+        if len(sub_sat_hist) == 1 and sat_extremes["n_valid"] >= 2:
+            min_r = sat_extremes["global_min_records"][0]
+            max_r = sat_extremes["global_max_records"][0]
+            min_d = f" en {min_r['date_fr']}" if min_r.get("date_fr") else ""
+            max_d = f" en {max_r['date_fr']}" if max_r.get("date_fr") else ""
+            ext_detail = (
+                f" (minimum global : {format_fr_metric_value(sat_extremes['min'], '%')}{min_d} ; "
+                f"maximum global : {format_fr_metric_value(sat_extremes['max'], '%')}{max_d})"
+            )
         recommendations.append(
             {
                 "Priorité": "Élevée" if float(hi["Saturation moyenne (%)"]) >= 80.0 else "Modérée",
                 "Axe": "Capacité & Saturation (sélection active)",
-                "Constat chiffré": f"{hi['Mode de transport']} affiche une saturation moyenne de {hi['Saturation moyenne (%)']:.1f} % sur la sélection active.",
+                "Constat chiffré": (
+                    f"{hi['Mode de transport']} affiche une saturation moyenne de "
+                    f"{format_fr_metric_value(float(hi['Saturation moyenne (%)']), '%')}{ext_detail} sur la sélection active."
+                ),
                 "Indicateur & Période": f"Taux_Saturation_Pct (%) · {hi['Période active']} ({int(hi['Mois actifs'])} mois actifs)",
                 "Périmètre": str(hi["Mode de transport"]),
                 "Action proposée": "Compléter le suivi agrégé par des comptages directs aux heures de pointe et documenter les capacités par ligne.",
-                "Fiabilité & Limites": "Moyenne calculée strictement sur les mois actifs retenus par vos filtres.",
+                "Fiabilité & Limites": "Moyenne et extrêmes globaux calculés strictement sur les mois actifs retenus par vos filtres.",
             }
         )
 
@@ -529,7 +516,7 @@ def render_page() -> None:
         "Calculés exclusivement sur vos filtres actifs : aucun segment absent de la sélection n'est ajouté silencieusement.",
     )
     yr_sel = (sel_min_y, sel_max_y)
-    insights = _cached_stat_insights(filtered_df, year_range=yr_sel)
+    insights = _cached_stat_insights(filtered_df, year_range=yr_sel, reliability_mode=active_rel_mode)
     if insights:
         top_insights = insights[:4]
         extra_insights = insights[4:]
@@ -585,7 +572,7 @@ def render_page() -> None:
             )
             if st.checkbox("Charger les constats régionaux de référence (hors filtres)", value=False, key="p01_load_ref_insights"):
                 ref_yr = (int(df_full["Annee"].min()), int(df_full["Annee"].max()))
-                ref_insights = _cached_stat_insights(df_full, year_range=ref_yr)
+                ref_insights = _cached_stat_insights(df_full, year_range=ref_yr, reliability_mode="all_observations")
                 for ins in ref_insights[:4]:
                     tone = "error" if ins.severity == "warning" else ("teal" if ins.severity == "highlight" else "navy")
                     insight_card(

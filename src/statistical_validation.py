@@ -163,7 +163,10 @@ def audit_constant_and_quasi_constant(df: pd.DataFrame) -> pd.DataFrame:
             sub = df[df["Segment"] == seg]
             vals = pd.to_numeric(sub[col], errors="coerce").dropna()
             if spec.exclude_preopening_zeros:
-                vals = vals[vals > 0]
+                from src.provenance import is_cell_pre_service_structural_zero
+
+                pre_z = is_cell_pre_service_structural_zero(sub, col, native_segments=(seg,))
+                vals = pd.to_numeric(sub.loc[~pre_z, col], errors="coerce").dropna()
             if vals.empty:
                 continue
             n_uniq = int(vals.nunique())
@@ -212,9 +215,17 @@ def run_full_statistical_audit(df: pd.DataFrame) -> dict[str, Any]:
             n_inf = int(np.isinf(num_f.dropna()).sum())
             inf_total += n_inf
             clean = num_f.replace([np.inf, -np.inf], np.nan).dropna()
-            q1, q3 = float(clean.quantile(0.25)), float(clean.quantile(0.75))
-            iqr = q3 - q1
-            outliers_iqr = int(((clean < q1 - 1.5 * iqr) | (clean > q3 + 1.5 * iqr)).sum()) if iqr > 0 else 0
+            if len(clean) >= 4:
+                q1, q3 = float(clean.quantile(0.25)), float(clean.quantile(0.75))
+                iqr = q3 - q1
+                if iqr > 1e-12:
+                    low_iqr = int((clean < q1 - 1.5 * iqr - 1e-12).sum())
+                    high_iqr = int((clean > q3 + 1.5 * iqr + 1e-12).sum())
+                else:
+                    low_iqr, high_iqr = 0, 0
+            else:
+                low_iqr, high_iqr = 0, 0
+            outliers_iqr = low_iqr + high_iqr
             col_rows.append(
                 {
                     "Colonne": c,
@@ -227,6 +238,8 @@ def run_full_statistical_audit(df: pd.DataFrame) -> dict[str, Any]:
                     "Infinis": n_inf,
                     "Min": round(float(clean.min()), 2),
                     "Max": round(float(clean.max()), 2),
+                    "Atypiques bas (IQR)": low_iqr,
+                    "Atypiques hauts (IQR)": high_iqr,
                     "Extrêmes (IQR)": outliers_iqr,
                 }
             )
@@ -243,6 +256,8 @@ def run_full_statistical_audit(df: pd.DataFrame) -> dict[str, Any]:
                     "Infinis": 0,
                     "Min": None,
                     "Max": None,
+                    "Atypiques bas (IQR)": 0,
+                    "Atypiques hauts (IQR)": 0,
                     "Extrêmes (IQR)": 0,
                 }
             )

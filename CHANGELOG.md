@@ -1,6 +1,6 @@
 # Changelog — Mobility Insights Casablanca–Settat
 
-Toutes les évolutions notables du projet sont documentées ci-dessous. Pour l'état vérifié courant des tests, de la couverture et de l'audit indépendant, consulter [README.md](README.md), [AUDIT_FINAL.md](AUDIT_FINAL.md) et `.github/workflows/ci.yml`.
+Toutes les évolutions notables du projet sont documentées ci-dessous. Pour l'état vérifié courant des tests, de la couverture et de l'audit indépendant, consulter [README.md](README.md), [reports/audits/AUDIT_FINAL.md](reports/audits/AUDIT_FINAL.md) et `.github/workflows/ci.yml`.
 
 ## [1.2.0] — 2026-12-22 — Refonte 8 pages, remédiation scientifique complète & audit indépendant
 

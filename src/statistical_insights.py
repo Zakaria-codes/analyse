@@ -26,8 +26,17 @@ from src.correlation_analysis import (
     build_aligned_indicator_panel,
     compute_raw_vs_detrended_correlation,
 )
-from src.descriptive_statistics import compute_descriptive_summary
+from src.descriptive_statistics import (
+    analyze_extremes_and_tukey_anomalies,
+    compute_descriptive_summary,
+    format_extremes_and_tukey_summary_fr,
+)
 from src.indicator_registry import (
+    COMPOSITE_SEGMENTS,
+    NATIONAL_BENCHMARK_SEGMENTS,
+    NATIONAL_ZONES,
+    RELIABILITY_MODES,
+    classify_cell_provenance,
     extract_clean_indicator_frame,
     get_indicator_spec,
 )
@@ -60,15 +69,122 @@ class StatisticalInsight:
     severity: str = "info"  # info | warning | highlight
 
 
+def analyze_filtered_indicator_extremes(
+    df: pd.DataFrame,
+    indicator_key: str = "saturation_rate",
+    *,
+    reliability_mode: str = "all_observations",
+    segments: list[str] | None = None,
+    zones: list[str] | None = None,
+    year_range: tuple[int, int] | None = None,
+    months: list[int] | None = None,
+    exclude_national: bool = True,
+) -> dict[str, object]:
+    """
+    Prépare le sous-ensemble natif filtré d'un indicateur en conservant le décompte exact
+    des valeurs manquantes et des zéros structurels pré-ouverture, puis délègue au moteur
+    centralisé `analyze_extremes_and_tukey_anomalies()`.
+    Respecte strictement tous les filtres actifs sans réintroduire d'observation extérieure.
+    """
+    spec = get_indicator_spec(indicator_key)
+    if df is None or df.empty or spec.column not in df.columns:
+        return analyze_extremes_and_tukey_anomalies(
+            pd.DataFrame(),
+            value_col=spec.column,
+            unit=spec.unit,
+            indicator_label=spec.label_fr,
+            segment_labels=MODE_NAMES,
+        )
+
+    work = df.copy()
+    work["Segment"] = work["Segment"].fillna("").astype(str).str.strip()
+    work["Zone"] = work["Zone"].fillna("").astype(str).str.strip() if "Zone" in work.columns else ""
+    work["Statut_Donnee"] = work["Statut_Donnee"].fillna("Non renseigné").astype(str).str.strip() if "Statut_Donnee" in work.columns else "Non renseigné"
+
+    work = work[work["Segment"].isin(spec.native_segments)]
+    work = work[~work["Segment"].isin(COMPOSITE_SEGMENTS)]
+    if exclude_national:
+        work = work[~work["Segment"].isin(NATIONAL_BENCHMARK_SEGMENTS) & ~work["Zone"].isin(NATIONAL_ZONES)]
+    if segments:
+        work = work[work["Segment"].isin(segments)]
+    if zones:
+        work = work[work["Zone"].isin(zones)]
+    if year_range is not None and "Annee" in work.columns:
+        work = work[pd.to_numeric(work["Annee"], errors="coerce").between(year_range[0], year_range[1])]
+    if months and "Mois" in work.columns:
+        work = work[pd.to_numeric(work["Mois"], errors="coerce").isin(months)]
+
+    if work.empty:
+        return analyze_extremes_and_tukey_anomalies(
+            work,
+            value_col=spec.column,
+            unit=spec.unit,
+            indicator_label=spec.label_fr,
+            segment_labels=MODE_NAMES,
+        )
+
+    # Normalisation Date
+    if "Date" in work.columns:
+        if not pd.api.types.is_datetime64_any_dtype(work["Date"]):
+            dt = pd.to_datetime(work["Date"].astype(str).str.strip(), format="%Y-%m", errors="coerce")
+            if dt.isna().any():
+                dt = dt.fillna(pd.to_datetime(work["Date"], errors="coerce"))
+            work["_date"] = dt
+        else:
+            work["_date"] = work["Date"]
+    else:
+        work["_date"] = pd.NaT
+
+    # Provenance au niveau cellule avant filtrage de fiabilité (conserve les zéros structurels pour traçabilité)
+    work["_cell_status"] = classify_cell_provenance(work, spec.column, spec.native_segments)
+    allowed_statuses = set(RELIABILITY_MODES.get(reliability_mode, RELIABILITY_MODES["all_observations"])["statuses"])
+    if spec.exclude_preopening_zeros:
+        allowed_statuses = allowed_statuses | {"Zero_Structurel_Pre_Ouverture"}
+    # Conserver les cellules manquantes du périmètre natif pour les comptabiliser en n_missing
+    raw_num = pd.to_numeric(work[spec.column], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    keep_mask = work["_cell_status"].isin(allowed_statuses) | raw_num.isna()
+    work = work[keep_mask].copy()
+
+    return analyze_extremes_and_tukey_anomalies(
+        work,
+        value_col=spec.column,
+        date_col="_date",
+        segment_col="Segment",
+        zone_col="Zone",
+        raw_column=spec.column if spec.exclude_preopening_zeros else None,
+        native_segments=spec.native_segments if spec.exclude_preopening_zeros else None,
+        unit=spec.unit,
+        indicator_label=spec.label_fr,
+        segment_labels=MODE_NAMES,
+    )
+
+
 def generate_automated_statistical_insights(
     df: pd.DataFrame,
     reliability_mode: str = "all_observations",
     year_range: tuple[int, int] | None = None,
+    segments: list[str] | None = None,
+    zones: list[str] | None = None,
+    months: list[int] | None = None,
 ) -> list[StatisticalInsight]:
     """
     Exécute un balayage analytique reproductible et retourne une liste d'insights statistiques
     strictement chiffrés, accompagnés de leur périmètre, période et limites de fiabilité.
     """
+    if df is None or df.empty:
+        return []
+
+    work_df = df.copy()
+    if segments and "Segment" in work_df.columns:
+        work_df = work_df[work_df["Segment"].isin(segments)]
+    if zones and "Zone" in work_df.columns:
+        work_df = work_df[work_df["Zone"].isin(zones)]
+    if months and "Mois" in work_df.columns:
+        work_df = work_df[pd.to_numeric(work_df["Mois"], errors="coerce").isin(months)]
+    if work_df.empty:
+        return []
+    df = work_df
+
     insights: list[StatisticalInsight] = []
 
     # 1. Volatilité et stabilité des réseaux de transport public (fréquentation mensuelle)
@@ -151,6 +267,12 @@ def generate_automated_statistical_insights(
             worst = breaks.loc[breaks["Score Z (variation)"].abs().idxmax()]
             rel = compute_reliability_profile(clean)
             seg_lbl = _seg_label(seg)
+            ev_txt = str(worst.get("Événement vérifié") or "").strip()
+            ev_sentence = (
+                f"Événement documenté : {ev_txt}."
+                if ev_txt and ev_txt not in ("—", "-", "nan", "None")
+                else "Aucun événement documenté associé dans le registre."
+            )
             insights.append(
                 StatisticalInsight(
                     category="Ruptures structurelles",
@@ -158,7 +280,7 @@ def generate_automated_statistical_insights(
                     finding_fr=(
                         f"{len(breaks)} rupture(s) majeure(s) détectée(s) (|Z| ≥ 3,0). La plus forte survient en {worst['Date']} "
                         f"({worst['Type de rupture']}, variation mensuelle {worst['Variation (%)']:+.1f} %, Z = {worst['Score Z (variation)']:+.2f}). "
-                        f"Événement documenté : {worst['Événement vérifié']}."
+                        f"{ev_sentence}"
                     ),
                     indicator=get_indicator_spec(ind_key).label_fr,
                     scope=seg_lbl,
@@ -351,35 +473,53 @@ def generate_automated_statistical_insights(
             )
             break
 
-    # 8. Valeurs statistiques atypiques (outliers IQR sur saturation)
-    clean_sat = extract_clean_indicator_frame(
-        df, indicator_key="saturation_rate", reliability_mode=reliability_mode, year_range=year_range
+    # 8. Extrêmes globaux & valeurs statistiques atypiques (Tukey 1,5 × IQR sur taux de saturation)
+    sat_analysis = analyze_filtered_indicator_extremes(
+        df,
+        indicator_key="saturation_rate",
+        reliability_mode=reliability_mode,
+        year_range=year_range,
+        months=months,
     )
-    if len(clean_sat) >= 12:
-        vals = clean_sat["_value"]
-        q1, q3 = float(vals.quantile(0.25)), float(vals.quantile(0.75))
-        iqr = q3 - q1
-        if iqr > 0:
-            outliers = clean_sat[(vals < q1 - 1.5 * iqr) | (vals > q3 + 1.5 * iqr)]
-            if not outliers.empty:
-                rel_sat = compute_reliability_profile(clean_sat)
-                max_row = outliers.loc[outliers["_value"].idxmax()]
-                insights.append(
-                    StatisticalInsight(
-                        category="Valeurs atypiques (Outliers)",
-                        title=f"{len(outliers)} observation(s) atypique(s) sur le taux de saturation",
-                        finding_fr=(
-                            f"La règle de Tukey (1,5 × IQR) identifie {len(outliers)} point(s) extrême(s) "
-                            f"(intervalle nominal [{q1 - 1.5 * iqr:.1f} % ; {q3 + 1.5 * iqr:.1f} %]). "
-                            f"Maximum observé : {max_row['_value']:.1f} % ({_seg_label(str(max_row['Segment']))}, {max_row['_date'].strftime('%Y-%m')})."
-                        ),
-                        indicator="Taux de saturation (%)",
-                        scope="Réseaux de transport sélectionnés",
-                        period=rel_sat["period_str"],
-                        reliability_note=f"Part directe : {rel_sat['official_pct']:.1f} %. Les outliers ne sont jamais supprimés automatiquement.",
-                        severity="warning",
-                    )
-                )
+    if sat_analysis["n_valid"] > 0 or sat_analysis["n_structural_zeros"] > 0:
+        formatted = format_extremes_and_tukey_summary_fr(
+            sat_analysis,
+            subject_label="La saturation",
+            mean_verb="moyenne atteint",
+        )
+        seg_labels_sat = sat_analysis.get("distinct_segment_labels") or []
+        if len(seg_labels_sat) == 1:
+            sat_scope = str(seg_labels_sat[0])
+        elif seg_labels_sat:
+            sat_scope = f"{len(seg_labels_sat)} réseaux sélectionnés ({', '.join(seg_labels_sat[:3])}" + ("…" if len(seg_labels_sat) > 3 else "") + ")"
+        else:
+            sat_scope = "Sélection active"
+
+        if sat_analysis["n_valid"] > 0 and sat_analysis.get("period_start") and sat_analysis.get("period_end"):
+            sat_period = (
+                str(sat_analysis["period_start"])
+                if sat_analysis["period_start"] == sat_analysis["period_end"]
+                else f"{sat_analysis['period_start']} → {sat_analysis['period_end']}"
+            )
+        elif year_range is not None:
+            sat_period = f"{year_range[0]}" if year_range[0] == year_range[1] else f"{year_range[0]}–{year_range[1]}"
+        else:
+            sat_period = "Période sélectionnée"
+
+        has_anoms = int(sat_analysis["n_total_anomalies"]) > 0
+        is_pre_only = sat_analysis["tukey_status"] == "PRE_OPENING_ONLY"
+        insights.append(
+            StatisticalInsight(
+                category="Extrêmes globaux & Valeurs atypiques (Tukey)",
+                title=formatted["title"],
+                finding_fr=formatted["finding_fr"],
+                indicator="Taux de saturation (%)",
+                scope=sat_scope,
+                period=sat_period,
+                reliability_note=formatted["reliability_note"],
+                severity="warning" if (has_anoms or is_pre_only or sat_analysis.get("is_mostly_non_direct")) else "info",
+            )
+        )
 
     return insights
 

@@ -30,11 +30,13 @@ from src.correlation_analysis import (
     compute_raw_vs_detrended_correlation,
 )
 from src.descriptive_statistics import (
+    analyze_extremes_and_tukey_anomalies,
     assign_historical_period,
     compute_ecdf,
     compute_group_comparison,
     compute_indicator_descriptive_profile,
     compute_kde_curve,
+    format_extremes_and_tukey_summary_fr,
 )
 from src.hypothesis_testing import (
     compare_multiple_groups,
@@ -408,6 +410,47 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
             for note in summary.get("notes", []):
                 st.info(sanitize_ui_text(note))
 
+            # Extrêmes globaux & valeurs atypiques (méthode de Tukey 1,5 × IQR — même moteur que Page 01)
+            ext_an = analyze_extremes_and_tukey_anomalies(
+                clean_df,
+                value_col="_value",
+                date_col="_date",
+                segment_col="Segment",
+                zone_col="Zone",
+                unit=spec.unit,
+                indicator_label=spec.label_fr,
+                segment_labels=MODE_NAMES,
+                expected_total=(summary["n_valid"] + summary["n_missing"]) if summary.get("n_missing") else None,
+            )
+            ext_txt = format_extremes_and_tukey_summary_fr(
+                ext_an,
+                subject_label=spec.label_fr,
+                mean_verb="atteint en moyenne",
+            )
+            callout_box(
+                f"Extrêmes globaux & anomalies Tukey — {ext_txt['title']}",
+                f"{ext_txt['finding_fr']} ({ext_txt['reliability_note']})",
+                warning=bool(ext_an["n_total_anomalies"] > 0 or ext_an.get("is_mostly_non_direct")),
+            )
+            if not ext_an["classified_df"].empty:
+                with st.expander(
+                    f"Classification détaillée des {len(ext_an['classified_df'])} observations (extrêmes globaux & anomalies Tukey)",
+                    expanded=False,
+                ):
+                    anom_only = ext_an["classified_df"][
+                        ext_an["classified_df"]["Est_Minimum_Global"]
+                        | ext_an["classified_df"]["Est_Maximum_Global"]
+                        | ext_an["classified_df"]["Est_Atypique_Basse"]
+                        | ext_an["classified_df"]["Est_Atypique_Haute"]
+                    ]
+                    _render_df(anom_only if not anom_only.empty else ext_an["classified_df"].head(30), hide_index=True)
+                    _csv_download(
+                        ext_an["classified_df"],
+                        f"extremes_anomalies_tukey_{selected_indicator}.csv",
+                        "Exporter la classification complète (CSV)",
+                        key="dl_extremes_tukey",
+                    )
+
             if summary["n_valid"] >= 2:
                 c_dim1, c_dim2 = st.columns([2.0, 1.0])
                 with c_dim1:
@@ -585,13 +628,20 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
             if kpis.get("perimeter_break_note"):
                 st.warning(sanitize_ui_text(kpis["perimeter_break_note"]))
 
+            peak_period_txt = str(kpis["peak_date"] or "—")
+            if int(kpis.get("n_peak_ties", 1) or 1) > 1:
+                peak_period_txt = f"{peak_period_txt} (ex æquo : {kpis['n_peak_ties']} dates)"
+            trough_period_txt = str(kpis["trough_date"] or "—")
+            if int(kpis.get("n_trough_ties", 1) or 1) > 1:
+                trough_period_txt = f"{trough_period_txt} (ex æquo : {kpis['n_trough_ties']} dates)"
+
             kpi_row(
                 [
                     {"label": "CAGR annualisé", "value": _fmt_num(kpis["cagr_pct"], 2), "unit": "%/an", "tone": "teal"},
                     {"label": "Variation cumulée", "value": _fmt_num(kpis["total_change_pct"], 1), "unit": "%", "tone": "default"},
                     {"label": "Pente tendance (/an)", "value": _fmt_kpi(kpis["trend_slope_per_year"]), "unit": freq_unit, "tone": "default"},
                     {"label": "Volatilité historique", "value": _fmt_num(kpis["historical_volatility_pct"], 1), "unit": "%", "tone": "amber"},
-                    {"label": "Pic observé", "value": _fmt_kpi(kpis["peak_value"], 1), "period": str(kpis["peak_date"] or "—"), "tone": "default"},
+                    {"label": "Maximum global", "value": _fmt_kpi(kpis["peak_value"], 1), "period": peak_period_txt, "tone": "default"},
                 ]
             )
 
@@ -600,7 +650,7 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 label=spec.label_fr,
                 unit=freq_unit,
                 breaks_df=breaks_df,
-                subtitle=f"R² tendance linéaire : {_fmt_num(kpis['trend_r2'], 3)} · Creux : {_fmt_kpi(kpis['trough_value'], 1)} ({kpis['trough_date'] or '—'})",
+                subtitle=f"R² tendance linéaire : {_fmt_num(kpis['trend_r2'], 3)} · Minimum global : {_fmt_kpi(kpis['trough_value'], 1)} ({trough_period_txt})",
             )
             _render_plot(fig_ts, key="stat_plot_ts_ma")
 

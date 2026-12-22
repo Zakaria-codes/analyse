@@ -475,18 +475,34 @@ def compute_time_series_metrics(
 
         idx_max = valid["value"].idxmax()
         idx_min = valid["value"].idxmin()
+        max_v = float(df.loc[idx_max, "value"])
+        min_v = float(df.loc[idx_min, "value"])
+        peak_ties = valid.loc[np.isclose(valid["value"].to_numpy(dtype=float), max_v, atol=1e-9), "date"]
+        trough_ties = valid.loc[np.isclose(valid["value"].to_numpy(dtype=float), min_v, atol=1e-9), "date"]
         kpis["peak_date"] = df.loc[idx_max, "date"].strftime("%Y-%m")
-        kpis["peak_value"] = float(df.loc[idx_max, "value"])
+        kpis["peak_value"] = max_v
+        kpis["peak_dates_all"] = [pd.Timestamp(d).strftime("%Y-%m") for d in peak_ties]
+        kpis["n_peak_ties"] = int(len(kpis["peak_dates_all"]))
         kpis["trough_date"] = df.loc[idx_min, "date"].strftime("%Y-%m")
-        kpis["trough_value"] = float(df.loc[idx_min, "value"])
+        kpis["trough_value"] = min_v
+        kpis["trough_dates_all"] = [pd.Timestamp(d).strftime("%Y-%m") for d in trough_ties]
+        kpis["n_trough_ties"] = int(len(kpis["trough_dates_all"]))
     elif len(valid) >= 2 and perimeter_break:
         # AUD-020 : bloquer CAGR et croissance cumulée lorsqu'une rupture administrative invalide la comparaison
         idx_max = valid["value"].idxmax()
         idx_min = valid["value"].idxmin()
+        max_v = float(df.loc[idx_max, "value"])
+        min_v = float(df.loc[idx_min, "value"])
+        peak_ties = valid.loc[np.isclose(valid["value"].to_numpy(dtype=float), max_v, atol=1e-9), "date"]
+        trough_ties = valid.loc[np.isclose(valid["value"].to_numpy(dtype=float), min_v, atol=1e-9), "date"]
         kpis["peak_date"] = df.loc[idx_max, "date"].strftime("%Y-%m")
-        kpis["peak_value"] = float(df.loc[idx_max, "value"])
+        kpis["peak_value"] = max_v
+        kpis["peak_dates_all"] = [pd.Timestamp(d).strftime("%Y-%m") for d in peak_ties]
+        kpis["n_peak_ties"] = int(len(kpis["peak_dates_all"]))
         kpis["trough_date"] = df.loc[idx_min, "date"].strftime("%Y-%m")
-        kpis["trough_value"] = float(df.loc[idx_min, "value"])
+        kpis["trough_value"] = min_v
+        kpis["trough_dates_all"] = [pd.Timestamp(d).strftime("%Y-%m") for d in trough_ties]
+        kpis["n_trough_ties"] = int(len(kpis["trough_dates_all"]))
         kpis["perimeter_break_note"] = (
             "Croissance cumulée, CAGR et tendance linéaire suspendus : la série franchit une rupture "
             "de périmètre administratif (ex. Grand Casablanca → Région Casablanca–Settat). "
@@ -494,31 +510,6 @@ def compute_time_series_metrics(
         )
 
     return {"enriched_df": df, "kpis": kpis}
-
-
-def compute_rolling_correlation(
-    df_a: pd.DataFrame,
-    df_b: pd.DataFrame,
-    window: int = 12,
-    use_diff: bool = False,
-) -> pd.DataFrame:
-    """Calcule la corrélation mobile sur fenêtre glissante entre deux séries alignées par date."""
-    if df_a.empty or df_b.empty:
-        return pd.DataFrame(columns=["date", "rolling_corr"])
-    merged = (
-        df_a[["date", "value"]]
-        .rename(columns={"value": "a"})
-        .merge(df_b[["date", "value"]].rename(columns={"value": "b"}), on="date", how="inner")
-        .dropna()
-        .sort_values("date")
-    )
-    if use_diff:
-        merged[["a", "b"]] = merged[["a", "b"]].diff()
-        merged = merged.dropna()
-    if len(merged) < max(4, window):
-        return pd.DataFrame(columns=["date", "rolling_corr"])
-    merged["rolling_corr"] = merged["a"].rolling(window, min_periods=max(4, window // 2)).corr(merged["b"])
-    return merged[["date", "rolling_corr"]].dropna().reset_index(drop=True)
 
 
 def _loess_1d(y: np.ndarray, weights: np.ndarray, span: int) -> np.ndarray:
