@@ -63,4 +63,4 @@ render_statistical_intelligence_section(df)
   pip install -r requirements-dev.txt
   python -m pytest tests/ -v
   ```
-- **Profil restreint backend statistique uniquement (hors SIG)** : `requirements-backend.txt` (ne permet pas le rendu de la page 02 SIG).
+- *(L'ancien profil restreint `requirements-backend.txt` hors SIG a été retiré afin de maintenir un seul manifeste applicatif cohérent `requirements.txt`.)*

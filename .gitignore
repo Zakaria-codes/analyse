@@ -1,13 +1,44 @@
+# Python bytecode & caches
 __pycache__/
 *.py[cod]
-.pytest_cache/
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
 .venv/
+.venv*/
 venv/
+env/
+
+# Tests, coverage & linters
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
+
+# Temporary, staging & log artifacts
 *.part
 *.log
+*.tmp
+*.bak
+*.swp
+*.swo
+data/reconstruction/mobilite_casa_settat_candidate.csv
+
+# Secrets & local environment
 .env
+.env.*
 .streamlit/secrets.toml
+
+# OS & editor files
 .DS_Store
 Thumbs.db
+desktop.ini
+.vscode/
+.idea/
