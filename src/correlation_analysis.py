@@ -829,10 +829,18 @@ def build_aligned_indicator_panel(
     panel = panel.sort_values(merge_keys).reset_index(drop=True)
     panel["_time_idx"] = (panel["_date"].dt.year - panel["_date"].dt.year.min()) * 12 + panel["_date"].dt.month
 
-    # MI-033 : calculer la part officielle sur les lignes réellement intersectées du panel (pas moyenne globale avant jointure)
+    # MI-033 + Phase 5 : calculer la part officielle ET la période exacte sur les lignes
+    # réellement appariées (non nulles sur les indicateurs), et jamais sur l'union brute (ex. 2004–2023).
     present_keys = [k for k in indicator_keys if k in panel.columns]
-    if len(present_keys) >= 2 and off_cols:
+    union_start = panel["_date"].min().strftime("%Y-%m")
+    union_end = panel["_date"].max().strftime("%Y-%m")
+
+    if len(present_keys) >= 2:
         joint_rows = panel.dropna(subset=present_keys)
+    else:
+        joint_rows = panel.dropna(subset=present_keys) if present_keys else panel
+
+    if len(present_keys) >= 2 and off_cols:
         if not joint_rows.empty:
             paired_min_off = joint_rows[off_cols].min(axis=1)
             mean_off = round(float(paired_min_off.mean() * 100.0), 1)
@@ -842,12 +850,46 @@ def build_aligned_indicator_panel(
         mean_off = round(float(np.mean(official_shares)), 1) if official_shares else 0.0
     panel = panel.drop(columns=off_cols, errors="ignore")
 
+    if not joint_rows.empty:
+        j_dates = joint_rows["_date"].sort_values()
+        paired_start = j_dates.min().strftime("%Y-%m")
+        paired_end = j_dates.max().strftime("%Y-%m")
+        common_years = sorted(j_dates.dt.year.unique().astype(int).tolist())
+        missing_years = [y for y in range(common_years[0], common_years[-1] + 1) if y not in common_years]
+        n_common_months = int(j_dates.nunique())
+        n_common_territories = int(joint_rows["territory_id"].nunique()) if "territory_id" in joint_rows.columns else 1
+        n_paired_obs = int(len(joint_rows))
+        if missing_years:
+            yrs_str = ", ".join(str(y) for y in common_years[:-1]) + f" et {common_years[-1]}" if len(common_years) > 1 else str(common_years[0])
+            gap_str = f"{missing_years[0]}–{missing_years[-1]}" if len(missing_years) > 1 else str(missing_years[0])
+            paired_period_label = f"{yrs_str} ({n_common_months} mois communs ; lacune {gap_str})"
+        else:
+            paired_period_label = f"{paired_start} → {paired_end} ({n_common_months} mois communs)"
+    else:
+        paired_start = "—"
+        paired_end = "—"
+        common_years = []
+        missing_years = []
+        n_common_months = 0
+        n_common_territories = 0
+        n_paired_obs = 0
+        paired_period_label = "Aucune période commune"
+
     return panel, {
         "alignment_grain": grain_label,
         "n_rows": int(len(panel)),
-        "period_start": panel["_date"].min().strftime("%Y-%m"),
-        "period_end": panel["_date"].max().strftime("%Y-%m"),
+        "n_paired_obs": n_paired_obs,
+        "n_common_months": n_common_months,
+        "n_common_territories": n_common_territories,
+        "common_years": common_years,
+        "missing_years": missing_years,
+        "period_start": paired_start,
+        "period_end": paired_end,
+        "paired_period_label": paired_period_label,
+        "union_period_start": union_start,
+        "union_period_end": union_end,
         "official_pct_mean": mean_off,
+        "reconstructed_pct_mean": round(max(0.0, 100.0 - mean_off), 1),
         "is_heavily_reconstructed": mean_off < 50.0,
         "repeated_annual_keys": repeated_annual_keys,
         "warnings": warnings,

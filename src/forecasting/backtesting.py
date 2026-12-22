@@ -640,6 +640,7 @@ def run_full_forecasting_pipeline(
                 "Backtest std MASE": bt["std_mase"],
                 "Test MAE": te_met["mae"],
                 "Test RMSE": te_met["rmse"],
+                "Test Biais": te_met.get("bias"),
                 "Test MAPE (%)": te_met["mape"],
                 "Test sMAPE (%)": te_met["smape"],
                 "Test MASE": te_met["mase"],
@@ -729,57 +730,20 @@ def run_full_forecasting_pipeline(
         "evaluation_regime": eval_regime,
     }
 
-    # AUD-038 & AUD-039 : grille explicite de qualification opérationnelle (ne jamais présenter un scénario faible comme qualifié)
-    best_cmp_row = comparison_df[comparison_df["model_key"] == best_key]
-    best_ratio_naive = (
-        float(best_cmp_row["Ratio MAE vs Naïf (Test)"].iloc[0])
-        if (not best_cmp_row.empty and pd.notna(best_cmp_row["Ratio MAE vs Naïf (Test)"].iloc[0]))
-        else None
-    )
-    best_ratio_snaive = (
-        float(best_cmp_row["Ratio MAE vs Naïf Sais. (Test)"].iloc[0])
-        if (not best_cmp_row.empty and pd.notna(best_cmp_row["Ratio MAE vs Naïf Sais. (Test)"].iloc[0]))
-        else None
-    )
-    best_picp95 = best_art["test_metrics"].get("picp_95")
-    min_test_req = 6 if prepared.frequency == "MS" else 3
-    unmet_criteria: list[str] = []
-    if len(y_te) < min_test_req:
-        unmet_criteria.append(f"fenêtre de test trop courte (n = {len(y_te)} < {min_test_req})")
-    if reconstructed_pct >= 50.0:
-        unmet_criteria.append(f"historique majoritairement reconstruit ({reconstructed_pct:.1f} %)")
-    if prepared.is_stale_origin:
-        unmet_criteria.append(f"origine décalée de {prepared.reporting_lag_months} mois ({prepared.observed_through})")
-    if best_ratio_naive is None or best_ratio_naive >= 1.0:
-        unmet_criteria.append(
-            f"ne bat pas la persistance naïve sur Test (ratio = {best_ratio_naive:.3f})"
-            if best_ratio_naive is not None
-            else "ratio MAE vs Naïf non calculable"
+    # Phase 6 : grille dynamique de qualification sur 6 statuts explicites, calculée pour CHAQUE modèle
+    # (et jamais figée dans le catalogue ou transférée de 12 mois à 24/60 mois ou 2030).
+    qualification_by_model: dict[str, dict[str, Any]] = {}
+    for m_k, m_art in model_artifacts.items():
+        qualification_by_model[m_k] = evaluate_model_qualification(
+            prepared=prepared,
+            model_key=m_k,
+            model_artifact=m_art,
+            comparison_df=comparison_df,
+            horizon=horizon,
+            n_test=len(y_te),
+            reconstructed_pct=reconstructed_pct,
         )
-    if prepared.frequency == "MS" and best_ratio_snaive is not None and best_ratio_snaive >= 1.0:
-        unmet_criteria.append(f"ne bat pas le Naïf saisonnier sur Test (ratio = {best_ratio_snaive:.3f})")
-    if best_picp95 is None or best_picp95 < 75.0:
-        unmet_criteria.append(
-            f"couverture empirique IC 95 % insuffisante ({best_picp95:.1f} % sur n = {len(y_te)})"
-            if best_picp95 is not None
-            else "couverture IC 95 % indisponible"
-        )
-    if horizon > len(y_te):
-        unmet_criteria.append(f"horizon demandé ({horizon}) supérieur à la fenêtre de test évaluée ({len(y_te)})")
-
-    is_operationally_qualified = len(unmet_criteria) == 0
-    qualification = {
-        "is_operationally_qualified": is_operationally_qualified,
-        "operational_status": (
-            "Modèle qualifié sur fenêtre de test (avec réserves d'horizon et chocs exogènes)"
-            if is_operationally_qualified
-            else "Scénario exploratoire (non qualifié pour décision opérationnelle autonome)"
-        ),
-        "ratio_mae_vs_naive_test": best_ratio_naive,
-        "ratio_mae_vs_seasonal_naive_test": best_ratio_snaive,
-        "test_sample_size": int(len(y_te)),
-        "unmet_criteria": unmet_criteria,
-    }
+    qualification = qualification_by_model[best_key]
 
     # Projection annuelle 2030 si justifiée
     proj_2030_df = build_annual_2030_projection(
@@ -815,4 +779,258 @@ def run_full_forecasting_pipeline(
         "projection_2030_df": proj_2030_df,
         "vintage_audit": vintage_audit,
         "qualification": qualification,
+        "qualification_by_model": qualification_by_model,
+    }
+
+
+QUALIFICATION_STATUSES: tuple[str, ...] = (
+    "Prévision évaluée avec résultats robustes",
+    "Prévision évaluée avec réserves",
+    "Scénario exploratoire",
+    "Scénario rétrospectif conditionnel",
+    "Données insuffisantes",
+    "Prévision non admissible",
+)
+
+
+def evaluate_model_qualification(
+    prepared: PreparedForecastSeries,
+    model_key: str,
+    model_artifact: dict[str, Any],
+    comparison_df: pd.DataFrame,
+    horizon: int,
+    n_test: int,
+    reconstructed_pct: float,
+    multi_period_agg_ratio: float | None = None,
+    multi_period_windows: int = 0,
+) -> dict[str, Any]:
+    """
+    Évalue dynamiquement la qualification scientifique d'un couple
+    `(cible, modèle affiché, fréquence, horizon)` selon les 6 statuts officiels du protocole :
+      1. Prévision évaluée avec résultats robustes
+      2. Prévision évaluée avec réserves
+      3. Scénario exploratoire
+      4. Scénario rétrospectif conditionnel
+      5. Données insuffisantes
+      6. Prévision non admissible
+    """
+    if not prepared.is_eligible or horizon <= 0:
+        return {
+            "is_operationally_qualified": False,
+            "operational_status": "Prévision non admissible",
+            "model_key": model_key,
+            "horizon": int(horizon),
+            "frequency": prepared.frequency,
+            "ratio_mae_vs_naive_test": None,
+            "ratio_mae_vs_seasonal_naive_test": None,
+            "test_sample_size": int(n_test),
+            "unmet_criteria": [prepared.ineligibility_reason or "série ou horizon non admissible"],
+            "reserves": [],
+        }
+
+    cmp_row = comparison_df[comparison_df["model_key"] == model_key] if not comparison_df.empty else pd.DataFrame()
+    ratio_naive = (
+        float(cmp_row["Ratio MAE vs Naïf (Test)"].iloc[0])
+        if (not cmp_row.empty and "Ratio MAE vs Naïf (Test)" in cmp_row.columns and pd.notna(cmp_row["Ratio MAE vs Naïf (Test)"].iloc[0]))
+        else None
+    )
+    ratio_snaive = (
+        float(cmp_row["Ratio MAE vs Naïf Sais. (Test)"].iloc[0])
+        if (not cmp_row.empty and "Ratio MAE vs Naïf Sais. (Test)" in cmp_row.columns and pd.notna(cmp_row["Ratio MAE vs Naïf Sais. (Test)"].iloc[0]))
+        else None
+    )
+    t_met = model_artifact.get("test_metrics", {})
+    picp95 = t_met.get("picp_95")
+    bt_std = (
+        float(cmp_row["Backtest std MASE"].iloc[0])
+        if (not cmp_row.empty and "Backtest std MASE" in cmp_row.columns and pd.notna(cmp_row["Backtest std MASE"].iloc[0]))
+        else None
+    )
+
+    min_test_req = 6 if prepared.frequency == "MS" else 3
+    unmet_criteria: list[str] = []
+    reserves: list[str] = []
+
+    if n_test < min_test_req:
+        unmet_criteria.append(f"fenêtre de test trop courte (n = {n_test} < {min_test_req})")
+    if reconstructed_pct >= 50.0:
+        unmet_criteria.append(f"historique majoritairement reconstruit ({reconstructed_pct:.1f} %)")
+    if prepared.is_stale_origin:
+        unmet_criteria.append(f"origine décalée de {prepared.reporting_lag_months} mois ({prepared.observed_through})")
+    if horizon > n_test:
+        unmet_criteria.append(f"horizon demandé ({horizon}) supérieur à la fenêtre de test évaluée ({n_test})")
+    if ratio_naive is None or ratio_naive >= 1.0:
+        unmet_criteria.append(
+            f"ne bat pas la persistance naïve sur Test (ratio = {ratio_naive:.3f})"
+            if ratio_naive is not None
+            else "ratio MAE vs Naïf non calculable"
+        )
+    if prepared.frequency == "MS" and ratio_snaive is not None and ratio_snaive >= 1.0:
+        unmet_criteria.append(f"ne bat pas le Naïf saisonnier sur Test (ratio = {ratio_snaive:.3f})")
+    if picp95 is None or picp95 < 75.0:
+        unmet_criteria.append(
+            f"couverture empirique IC 95 % insuffisante ({picp95:.1f} % sur n = {n_test})"
+            if picp95 is not None
+            else "couverture IC 95 % indisponible"
+        )
+    if multi_period_agg_ratio is not None and multi_period_agg_ratio >= 1.05:
+        unmet_criteria.append(
+            f"instabilité multi-périodes ({multi_period_windows} fenêtres disjointes : ratio MAE agrégé = {multi_period_agg_ratio:.3f} ≥ 1,05)"
+        )
+
+    # Réserves même si les seuils de base du holdout sont franchis
+    if ratio_naive is not None and 0.95 < ratio_naive < 1.0:
+        gain_pct = (1.0 - ratio_naive) * 100.0
+        reserves.append(f"gain marginal face au Naïf ({gain_pct:.2f} %, ratio = {ratio_naive:.3f})")
+    if picp95 is not None and 75.0 <= picp95 < 85.0:
+        reserves.append(f"couverture empirique IC 95 % limitée ({picp95:.1f} % sur n = {n_test})")
+    if multi_period_agg_ratio is not None and 0.95 < multi_period_agg_ratio < 1.05:
+        reserves.append(
+            f"avantage multi-périodes modeste ({multi_period_windows} fenêtres : ratio agrégé = {multi_period_agg_ratio:.3f})"
+        )
+    if multi_period_agg_ratio is None:
+        reserves.append("évaluation fondée sur la seule dernière fenêtre holdout (hors multi-périodes)")
+    if bt_std is not None and bt_std > 0.35:
+        reserves.append(f"variabilité entre plis de backtesting élevée (std MASE = {bt_std:.2f})")
+
+    # Attribution hiérarchique du statut exact parmi les 6 statuts
+    if n_test < min_test_req:
+        status = "Données insuffisantes"
+        is_qualified = False
+    elif reconstructed_pct >= 50.0 or prepared.is_stale_origin:
+        status = "Scénario rétrospectif conditionnel"
+        is_qualified = False
+    elif len(unmet_criteria) > 0:
+        status = "Scénario exploratoire"
+        is_qualified = False
+    elif len(reserves) > 0:
+        status = "Prévision évaluée avec réserves"
+        is_qualified = True
+    else:
+        status = "Prévision évaluée avec résultats robustes"
+        is_qualified = True
+
+    return {
+        "is_operationally_qualified": is_qualified,
+        "operational_status": status,
+        "model_key": model_key,
+        "horizon": int(horizon),
+        "frequency": prepared.frequency,
+        "ratio_mae_vs_naive_test": ratio_naive,
+        "ratio_mae_vs_seasonal_naive_test": ratio_snaive,
+        "multi_period_agg_ratio": round(multi_period_agg_ratio, 3) if multi_period_agg_ratio is not None else None,
+        "test_sample_size": int(n_test),
+        "unmet_criteria": unmet_criteria,
+        "reserves": reserves,
+    }
+
+
+def run_multi_period_backtest_evaluation(
+    df: pd.DataFrame,
+    indicator_key: str,
+    segment: str | None,
+    zone: str | None,
+    selected_models: list[str],
+    cutoffs: list[str],
+    horizon: int = 12,
+    frequency: str = "MS",
+    reliability_mode: str = "all_observations",
+    allow_non_negative: bool = True,
+) -> dict[str, Any]:
+    """
+    Exécute une contre-épreuve chronologique multi-périodes sans aucune fuite future :
+    pour chaque date de coupure `cutoff`, tronque strictement `df` à `Date <= cutoff`,
+    ré-exécute la sélection de modèle sur Train/Validation uniquement, et évalue sur les
+    12 derniers mois (ou fenêtre de test disjointe).
+    """
+    from src.forecasting.data_preparation import prepare_forecast_series
+
+    if df is None or df.empty or "Date" not in df.columns:
+        return {"windows_df": pd.DataFrame(), "aggregate_ratio_naive": None, "n_windows": 0, "n_beats_naive": 0}
+
+    work = df.copy()
+    work["_dt_cut"] = pd.to_datetime(work["Date"], errors="coerce")
+    rows: list[dict[str, Any]] = []
+    tot_model_ae = 0.0
+    tot_naive_ae = 0.0
+    tot_snaive_ae = 0.0
+    tot_n = 0
+    tot_n_sn = 0
+
+    for cut_str in cutoffs:
+        cut_dt = pd.Timestamp(cut_str)
+        sub_df = work[work["_dt_cut"] <= cut_dt].drop(columns=["_dt_cut"]).copy()
+        if sub_df.empty:
+            continue
+        prep = prepare_forecast_series(
+            sub_df,
+            indicator_key=indicator_key,
+            segment=segment,
+            zone=zone,
+            frequency=frequency,
+            reliability_mode=reliability_mode,
+            as_of_date=cut_str,
+        )
+        if not prep.is_eligible:
+            continue
+        pipe = run_full_forecasting_pipeline(
+            prep,
+            horizon=horizon,
+            selected_models=selected_models,
+            allow_non_negative=allow_non_negative,
+        )
+        if not pipe.get("success"):
+            continue
+
+        bk = pipe["best_model_key"]
+        bart = pipe["models"][bk]
+        cmp = pipe["comparison_df"]
+        brow = cmp[cmp["model_key"] == bk].iloc[0]
+        nrow = cmp[cmp["model_key"] == "naive"].iloc[0] if (cmp["model_key"] == "naive").any() else None
+        snrow = cmp[cmp["model_key"] == "seasonal_naive"].iloc[0] if (cmp["model_key"] == "seasonal_naive").any() else None
+
+        n_te = int(pipe["split_meta"]["n_test"])
+        m_mae = float(brow["Test MAE"]) if pd.notna(brow["Test MAE"]) else np.nan
+        nv_mae = float(nrow["Test MAE"]) if (nrow is not None and pd.notna(nrow["Test MAE"])) else np.nan
+        sn_mae = float(snrow["Test MAE"]) if (snrow is not None and pd.notna(snrow["Test MAE"])) else np.nan
+        r_nv = float(brow["Ratio MAE vs Naïf (Test)"]) if pd.notna(brow["Ratio MAE vs Naïf (Test)"]) else np.nan
+        r_sn = float(brow["Ratio MAE vs Naïf Sais. (Test)"]) if pd.notna(brow["Ratio MAE vs Naïf Sais. (Test)"]) else np.nan
+
+        if np.isfinite(m_mae) and np.isfinite(nv_mae) and n_te > 0:
+            tot_model_ae += m_mae * n_te
+            tot_naive_ae += nv_mae * n_te
+            tot_n += n_te
+        if np.isfinite(m_mae) and np.isfinite(sn_mae) and n_te > 0:
+            tot_snaive_ae += sn_mae * n_te
+            tot_n_sn += n_te
+
+        rows.append(
+            {
+                "Date de coupure": cut_dt.strftime("%Y-%m"),
+                "Fenêtre de test": f"{pipe['split_meta']['test_start']} → {pipe['split_meta']['test_end']}",
+                "n_test": n_te,
+                "Modèle retenu (Val.)": bart["model_label"],
+                "model_key": bk,
+                "MAE modèle": round(m_mae, 3) if np.isfinite(m_mae) else np.nan,
+                "MAE Naïf": round(nv_mae, 3) if np.isfinite(nv_mae) else np.nan,
+                "Ratio MAE vs Naïf": round(r_nv, 3) if np.isfinite(r_nv) else np.nan,
+                "Ratio MAE vs Naïf sais.": round(r_sn, 3) if np.isfinite(r_sn) else np.nan,
+                "sMAPE (%)": bart["test_metrics"].get("smape"),
+                "Biais moyen": bart["test_metrics"].get("bias"),
+                "Couv. IC 80 %": bart["test_metrics"].get("picp_80"),
+                "Couv. IC 95 %": bart["test_metrics"].get("picp_95"),
+            }
+        )
+
+    wdf = pd.DataFrame(rows)
+    agg_ratio = round(tot_model_ae / tot_naive_ae, 3) if (tot_naive_ae > 1e-12 and tot_n > 0) else None
+    agg_sratio = round(tot_model_ae / tot_snaive_ae, 3) if (tot_snaive_ae > 1e-12 and tot_n_sn > 0) else None
+    n_beats = int((wdf["Ratio MAE vs Naïf"] < 1.0).sum()) if not wdf.empty else 0
+    return {
+        "windows_df": wdf,
+        "aggregate_ratio_naive": agg_ratio,
+        "aggregate_ratio_snaive": agg_sratio,
+        "total_test_months": tot_n,
+        "n_windows": int(len(wdf)),
+        "n_beats_naive": n_beats,
     }

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
-from src.forecasting.backtesting import run_full_forecasting_pipeline
+from src.forecasting.backtesting import (
+    evaluate_model_qualification,
+    run_full_forecasting_pipeline,
+    run_multi_period_backtest_evaluation,
+)
 from src.forecasting.data_preparation import (
     FORECAST_TARGET_CATALOG,
-    MODEL_TIERS,
     audit_forecastable_series,
     prepare_forecast_series,
 )
@@ -76,18 +80,62 @@ UI_MODELS_ANNUAL: tuple[str, ...] = (
 )
 
 
+# Libellés concis (lisibles sur mobile 390 px) SANS aucun statut « Qualifié » codé en dur
+UI_SERIES_LABELS_FR: dict[str, str] = {
+    "ipc_transport_casa": "IPC Transport — Casablanca (HCP)",
+    "ipc_fuel_casa": "IPC Carburants — Casablanca (HCP)",
+    "tramway_passengers": "Tramway — Voyageurs/mois (Casablanca)",
+    "highway_a3_traffic": "Autoroutes A3–A31 — Trafic (véh./j)",
+    "permanent_posts_traffic": "Postes permanents — Trafic (véh./j)",
+    "tnr_passengers": "Train TNR Casa–Settat (série modélisée)",
+    "tramway_saturation": "Tramway — Saturation (%)",
+}
+
+# Fenêtres disjointes de référence pour la contre-épreuve multi-périodes IPC
+IPC_MULTI_PERIOD_CUTOFFS: tuple[str, ...] = (
+    "2023-08-01",
+    "2024-08-01",
+    "2025-08-01",
+    "2026-08-01",
+)
+
+
 def _get_ui_catalog() -> list[dict[str, Any]]:
     by_id = {item["id"]: dict(item) for item in FORECAST_TARGET_CATALOG}
     curated: list[dict[str, Any]] = []
     for sid in UI_FORECAST_SERIES_ORDER:
         if sid in by_id:
             spec = by_id[sid]
-            if sid == "ipc_transport_casa":
-                spec["label_fr"] = "IPC Transport — Casablanca (100 % Officiel · Qualifié)"
-            elif sid == "tnr_passengers":
-                spec["label_fr"] = "Demande Train TNR Casa–Settat (série modélisée)"
+            if sid in UI_SERIES_LABELS_FR:
+                spec["label_fr"] = UI_SERIES_LABELS_FR[sid]
             curated.append(spec)
     return curated
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _cached_multi_period_eval(
+    df: pd.DataFrame,
+    indicator_key: str,
+    segment: str | None,
+    zone: str | None,
+    frequency: str,
+    reliability_mode: str,
+    cutoffs: tuple[str, ...],
+    allow_non_negative: bool,
+) -> dict[str, Any]:
+    allowed = list(UI_MODELS_MONTHLY if frequency == "MS" else UI_MODELS_ANNUAL)
+    return run_multi_period_backtest_evaluation(
+        df=df,
+        indicator_key=indicator_key,
+        segment=segment,
+        zone=zone,
+        selected_models=allowed,
+        cutoffs=list(cutoffs),
+        horizon=12 if frequency == "MS" else 2,
+        frequency=frequency,
+        reliability_mode=reliability_mode,
+        allow_non_negative=allow_non_negative,
+    )
 
 
 @st.cache_data(show_spinner=False, max_entries=6)
@@ -254,7 +302,7 @@ def render_page() -> None:
                 f"Série non éligible ({target_spec['label_fr']})",
                 sanitize_ui_text(pipe.get("message", "Historique insuffisant pour ce mode de fiabilité.")),
             )
-            st.caption("Conseil : sélectionnez le mode « Toutes les observations » ou une série 100 % officielle (IPC Transport / Carburants).")
+            st.caption("Conseil : sélectionnez le mode « Toutes les observations » ou une série déclarée officielle directe (IPC Transport / Carburants).")
         for t in (tab_bench, tab_rel):
             with t:
                 empty_state(
@@ -270,7 +318,6 @@ def render_page() -> None:
     hist_df: pd.DataFrame = prepared.series_df
     model_options = list(pipe["models"].keys())
     default_idx = model_options.index(best_key) if best_key in model_options else 0
-    qual = pipe.get("qualification", {})
     vintage_audit = pipe.get("vintage_audit", {})
     official_pct = float(prepared.reliability.get("official_pct", 0.0))
     rec_pct_series = float(vintage_audit.get("reconstructed_pct", 0.0))
@@ -279,30 +326,8 @@ def render_page() -> None:
     # ONGLET 1 : PRÉVISION & PROJECTION 2030
     # =========================================================================
     with tab_main:
-        # Un SEUL bandeau synthétique de statut (au lieu de 7 bandeaux empilés)
-        if qual.get("is_operationally_qualified", False):
-            callout_box(
-                "Série officielle qualifiée hors échantillon",
-                (
-                    f"Part officielle directe : {official_pct:.1f} % · Modèle retenu en validation chronologique : "
-                    f"{pipe['models'][best_key]['model_label']} · Le jeu de test final est resté strictement intact jusqu'à l'évaluation."
-                ),
-                warning=False,
-            )
-        else:
-            unmet = " · ".join(qual.get("unmet_criteria", []))
-            status_lbl = qual.get("operational_status", "Scénario exploratoire (non qualifié)")
-            callout_box(
-                f"{status_lbl} — {official_pct:.1f} % officiel ({rec_pct_series:.1f} % reconstruit)",
-                (
-                    f"{unmet + '. ' if unmet else ''}"
-                    "Les projections ci-dessous constituent des scénarios conditionnels et non des garanties opérationnelles."
-                ),
-                warning=True,
-            )
-
         sel_m = st.selectbox(
-            "Modèle affiché",
+            "Modèle affiché (le statut de qualification s'ajuste dynamiquement au modèle consulté et à l'horizon)",
             options=model_options,
             index=default_idx,
             format_func=lambda k: f"{MODEL_LABELS_FR.get(k, k)}" + (" ★ (Retenu en Validation)" if k == best_key else ""),
@@ -311,6 +336,57 @@ def render_page() -> None:
         art = pipe["models"][sel_m]
         t_met = art["test_metrics"]
         fut_sel = art["future_df"].copy()
+
+        # Contre-épreuve multi-périodes IPC en mensuel pour qualification honnête (évite un verdict trop large)
+        mp_eval: dict[str, Any] | None = None
+        if freq == "MS" and target_id in ("ipc_transport_casa", "ipc_fuel_casa"):
+            mp_eval = _cached_multi_period_eval(
+                df_full,
+                indicator_key=target_spec["indicator_key"],
+                segment=target_spec["segment"],
+                zone=target_spec["zone"],
+                frequency=freq,
+                reliability_mode=rel_mode,
+                cutoffs=IPC_MULTI_PERIOD_CUTOFFS,
+                allow_non_negative=bool(target_spec["allow_non_negative"]),
+            )
+
+        # Qualification dynamique calculée strictement pour (cible, modèle AFFICHÉ sel_m, fréquence, horizon)
+        qual_sel = evaluate_model_qualification(
+            prepared=prepared,
+            model_key=sel_m,
+            model_artifact=art,
+            comparison_df=comp_df,
+            horizon=int(horizon),
+            n_test=int(split_meta["n_test"]),
+            reconstructed_pct=rec_pct_series,
+            multi_period_agg_ratio=(mp_eval["aggregate_ratio_naive"] if (mp_eval and sel_m == best_key) else None),
+            multi_period_windows=(mp_eval["n_windows"] if mp_eval else 0),
+        )
+
+        # Fraîcheur relative au jour de consultation + date fin dataset
+        today_dt = pd.Timestamp(date.today())
+        last_obs_ts = pd.Timestamp(hist_df["date"].iloc[-1])
+        age_vs_today_m = max(0, (today_dt.year - last_obs_ts.year) * 12 + (today_dt.month - last_obs_ts.month))
+        role_lbl = (
+            f"Modèle retenu en validation ({art['model_label']})"
+            if sel_m == best_key
+            else f"Modèle consulté ({art['model_label']} ; retenu en validation : {pipe['models'][best_key]['model_label']})"
+        )
+        status_lbl = qual_sel["operational_status"]
+        detail_parts = []
+        if qual_sel.get("unmet_criteria"):
+            detail_parts.append("Critères non remplis : " + " · ".join(qual_sel["unmet_criteria"]))
+        if qual_sel.get("reserves"):
+            detail_parts.append("Réserves : " + " · ".join(qual_sel["reserves"]))
+        detail_parts.append(
+            f"Dernière obs. : {prepared.observed_through} (écart vs consultation {today_dt.strftime('%Y-%m')} : {age_vs_today_m} mois)"
+        )
+        callout_box(
+            f"{status_lbl} — {role_lbl} (horizon {horizon} {'mois' if freq == 'MS' else 'an(s)'})",
+            " · ".join(detail_parts) + ".",
+            warning=not (status_lbl == "Prévision évaluée avec résultats robustes"),
+        )
 
         last_hist_val = float(hist_df["value"].iloc[-1])
         last_hist_dt = pd.Timestamp(hist_df["date"].iloc[-1]).strftime("%Y-%m")
@@ -324,34 +400,46 @@ def render_page() -> None:
             if (not sel_row_cmp.empty and "Ratio MAE vs Naïf (Test)" in sel_row_cmp.columns and pd.notna(sel_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0]))
             else None
         )
+        ratio_snaive_te = (
+            float(sel_row_cmp["Ratio MAE vs Naïf Sais. (Test)"].iloc[0])
+            if (not sel_row_cmp.empty and "Ratio MAE vs Naïf Sais. (Test)" in sel_row_cmp.columns and pd.notna(sel_row_cmp["Ratio MAE vs Naïf Sais. (Test)"].iloc[0]))
+            else None
+        )
         ratio_unit = (
             "< 1 = bat Naïf (Test)"
             if (ratio_naive_te is not None and ratio_naive_te < 1.0)
             else ("≥ 1 = ne bat pas Naïf" if ratio_naive_te is not None else "N/A")
         )
         n_te_val = int(split_meta["n_test"])
+        bias_val = t_met.get("bias")
 
         kpi_row(
             [
                 {
-                    "label": "Modèle affiché",
+                    "label": "Modèle consulté",
                     "value": art["model_label"],
-                    "period": f"{len(model_options)} modèles évalués · orig. {prepared.observed_through}",
-                    "reliability": f"n = {prepared.n_observed} obs. ({prepared.first_forecast_period}→)",
+                    "period": f"{len(model_options)} modèles · fin obs. {prepared.observed_through}",
+                    "reliability": f"n = {prepared.n_observed} obs. · retenu : {pipe['models'][best_key]['model_label']}",
                     "tone": "teal",
                 },
                 {
                     "label": "Ratio MAE vs Naïf (Test)",
                     "value": format_number(ratio_naive_te, 3) if ratio_naive_te is not None else "—",
                     "unit": ratio_unit,
-                    "period": f"MASE Test : {format_number(t_met['mase'], 3)} (n = {n_te_val})",
+                    "period": (
+                        f"vs Naïf sais. : {format_number(ratio_snaive_te, 3)} · MASE : {format_number(t_met['mase'], 3)}"
+                        if ratio_snaive_te is not None
+                        else f"MASE Test : {format_number(t_met['mase'], 3)} (n = {n_te_val})"
+                    ),
                     "tone": "success" if (ratio_naive_te is not None and ratio_naive_te < 1.0) else "amber",
                 },
                 {
-                    "label": "Test sMAPE",
+                    "label": "Test sMAPE / Biais",
                     "value": format_number(t_met["smape"], 1),
                     "unit": "%",
-                    "period": f"MAE : {_fmt_kpi_val(t_met['mae'], prepared.unit)} ({split_meta['test_start']}→{split_meta['test_end']})",
+                    "period": (
+                        f"MAE : {_fmt_kpi_val(t_met['mae'], prepared.unit)} · Biais : {_fmt_kpi_val(bias_val, prepared.unit)}"
+                    ),
                     "tone": "default",
                 },
                 {
@@ -367,7 +455,7 @@ def render_page() -> None:
                     "unit": prepared.unit,
                     "delta": f"{delta_pct:+.1f} % vs {last_hist_dt}" if delta_pct is not None else None,
                     "delta_tone": "pos" if (delta_pct or 0) > 0 else ("neg" if (delta_pct or 0) < 0 else "neu"),
-                    "period": f"Part officielle : {official_pct:.1f} %",
+                    "period": f"Part directe : {official_pct:.1f} % · Reconstruit : {rec_pct_series:.1f} %",
                     "tone": "default",
                 },
             ]
@@ -435,10 +523,17 @@ def render_page() -> None:
                 ann_unit_lbl = f"{_sp_2030.unit} (moyenne annuelle)"
             fig_2030 = plot_annual_2030_bars(
                 proj_2030,
-                title=f"Trajectoire annuelle jusqu'en 2030 ({pipe['best_model_label']}) — {prepared.indicator_label}",
+                title=f"Trajectoire annuelle conditionnelle jusqu'en 2030 ({pipe['best_model_label']}) — {prepared.indicator_label}",
                 unit=ann_unit_lbl,
             )
             render_plotly(fig_2030, key=f"fc_plot_2030_{target_id}_{freq}_{rel_mode}")
+            proj_years = proj_2030[proj_2030["Statut"].astype(str).str.contains("Projection", case=False)]
+            extrap_span = f"{len(proj_years)} an(s)" if not proj_years.empty else "0 an"
+            st.caption(
+                f"**Statut 2030 : Scénario exploratoire conditionnel (non qualifié)** · Dernière obs. : {prepared.observed_through} · "
+                f"Durée extrapolée : {extrap_span} · Modèle : {pipe['best_model_label']} · Reconstruit : {rec_pct_series:.1f} % · "
+                "Intervalles heuristiques (ρ = 0,70 sur résidus mensuels) : ne tiennent pas compte des ruptures exogènes futures."
+            )
             with st.expander("Tableau annuel 2030 & export CSV", expanded=False):
                 render_dataframe(styled_table(proj_2030))
                 export_csv_button(
@@ -465,15 +560,16 @@ def render_page() -> None:
         fig_cmp = plot_model_comparison_ratio_naive(comp_df, best_model_key=best_key)
         render_plotly(fig_cmp, key=f"fc_plot_ratio_{target_id}_{freq}_{rel_mode}")
 
-        # Tableau synthétique à 7 colonnes clés (zéro scroll horizontal)
+        # Tableau synthétique lisible (inclut Ratio Naïf, Naïf sais., Biais, MAE, sMAPE, Couv. 95 %)
         key_cols = [
             c
             for c in (
                 "Modèle",
-                "Famille",
                 "Ratio MAE vs Naïf (Test)",
+                "Ratio MAE vs Naïf Sais. (Test)",
                 "Test sMAPE (%)",
                 "Test MAE",
+                "Test Biais",
                 "Val MASE",
                 "Couv. IC 95 %",
             )
@@ -487,6 +583,33 @@ def render_page() -> None:
             "Exporter le benchmark complet (CSV)",
             key="fc_export_comp",
         )
+
+        # Contre-épreuve multi-périodes (4 fenêtres disjointes IPC ou origines glissantes)
+        if mp_eval is not None and not mp_eval["windows_df"].empty:
+            section_header(
+                "Contre-épreuve multi-périodes (4 fenêtres disjointes sans données futures)",
+                "Ré-exécute la sélection de modèle sur 4 origines successives (août 2023, 2024, 2025, 2026) pour tester la stabilité hors échantillon.",
+            )
+            agg_r = mp_eval["aggregate_ratio_naive"]
+            n_win = mp_eval["n_windows"]
+            n_b = mp_eval["n_beats_naive"]
+            callout_box(
+                f"Ratio MAE agrégé sur {mp_eval['total_test_months']} mois ({n_win} fenêtres) : {format_number(agg_r, 3)} vs Naïf",
+                (
+                    f"La procédure de sélection bat strictement le modèle Naïf sur {n_b}/{n_win} fenêtres disjointes "
+                    f"(ratio agrégé vs Naïf = {format_number(agg_r, 3)} ; ratio vs Naïf saisonnier = {format_number(mp_eval['aggregate_ratio_snaive'], 3)}). "
+                    "Cette contre-épreuve confirme que l'avantage d'un modèle complexe face au Naïf reste instable d'une période à l'autre."
+                ),
+                warning=bool(agg_r is None or agg_r >= 0.98),
+            )
+            mp_disp = mp_eval["windows_df"].drop(columns=["model_key"], errors="ignore")
+            render_dataframe(styled_table(mp_disp))
+            export_csv_button(
+                mp_disp,
+                f"contre_epreuve_multi_periodes_{target_id}.csv",
+                "Exporter la contre-épreuve multi-périodes (CSV)",
+                key="fc_export_mp",
+            )
 
         # Backtesting rolling-origin & résidus Test
         section_header("Backtesting à origine glissante & erreurs sur le jeu Test")

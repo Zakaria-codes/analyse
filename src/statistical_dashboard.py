@@ -95,7 +95,7 @@ from ui.chart_theme import (
     styled_table,
 )
 from ui.components import callout_box, kpi_row, sanitize_ui_text, section_header
-from ui.data_context import INTERNAL_HELPER_COLS
+from ui.data_context import INTERNAL_HELPER_COLS, MODE_NAMES
 
 PLOTLY_CONFIG = {"displaylogo": False, "responsive": True}
 _INTERNAL_APP_HELPER_COLS = INTERNAL_HELPER_COLS
@@ -292,6 +292,7 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 "Mode / Segment (natif)",
                 options=avail_segments,
                 default=default_segs,
+                format_func=lambda s: MODE_NAMES.get(s, s),
                 placeholder="Tous les segments natifs",
                 key="stat_segments",
             )
@@ -333,20 +334,25 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
     eff_months_filter = selected_months or None
     primary_seg_active = selected_segments[0] if len(selected_segments) == 1 else None
 
-    # ── 4 ONGLETS DIRECTS (plus de double navigation Radio → Tabs) ───────────
-    tab_prof, tab_ts, tab_corr, tab_inf = st.tabs(
-        [
-            "1. Profil, Distributions & Fiabilité",
-            "2. Tendances, Ruptures & Saisonnalité",
-            "3. Corrélations (Brut vs Δ1)",
-            "4. Tests d'hypothèses & Régression",
-        ]
+    # ── 4 MODULES À LA DEMANDE (chargement paresseux : seul le module actif construit ses graphiques Plotly) ──
+    _STAT_MODULES = [
+        "1. Profil, Distributions & Fiabilité",
+        "2. Tendances, Ruptures & Saisonnalité",
+        "3. Corrélations (Brut vs Δ1)",
+        "4. Tests d'hypothèses & Régression",
+    ]
+    active_stat_module = st.radio(
+        "Module d'analyse statistique",
+        options=_STAT_MODULES,
+        horizontal=True,
+        key="stat_active_module",
+        label_visibility="collapsed",
     )
 
     # =========================================================================
-    # ONGLET 1 : PROFIL, DISTRIBUTIONS & FIABILITÉ
+    # MODULE 1 : PROFIL, DISTRIBUTIONS & FIABILITÉ
     # =========================================================================
-    with tab_prof:
+    if active_stat_module == _STAT_MODULES[0]:
         section_header(
             f"Profil statistique & distributions — {spec.label_fr}",
             f"Nature : {spec.stock_or_flow} · Unité : {spec.unit} · Agrégation valide : {spec.valid_aggregation}",
@@ -461,6 +467,10 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                         plot_df = grp_source_df.copy()
                         if group_dim == "Periode_Historique":
                             plot_df["Periode_Historique"] = assign_historical_period(plot_df["Annee"])
+                        elif group_dim == "Segment":
+                            plot_df["Segment"] = plot_df["Segment"].map(lambda s: MODE_NAMES.get(str(s), str(s)))
+                            comp_df = comp_df.copy()
+                            comp_df["Groupe"] = comp_df["Groupe"].map(lambda s: MODE_NAMES.get(str(s), str(s)))
                         fig_grp = plot_group_distribution(
                             plot_df,
                             group_col=group_dim,
@@ -479,11 +489,16 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                         _csv_download(comp_df, f"stats_descriptives_{selected_indicator}_{group_dim}.csv", "Exporter (CSV)", key="dl_desc_grp")
 
                 with st.expander("ECDF & profil complet des quantiles (P5 à P95)", expanded=False):
-                    q1, q2 = st.columns(2, gap="medium")
-                    with q1:
-                        _render_plot(plot_ecdf_chart(compute_ecdf(clean_df["_value"]), spec.label_fr, spec.unit), key="stat_plot_ecdf")
-                    with q2:
-                        _render_plot(plot_quantiles_chart(summary, spec.label_fr, spec.unit), key="stat_plot_quant")
+                    if st.checkbox(
+                        "Construire les courbes ECDF et le profil des quantiles (chargement à la demande)",
+                        value=False,
+                        key="stat_show_ecdf_quant",
+                    ):
+                        q1, q2 = st.columns(2, gap="medium")
+                        with q1:
+                            _render_plot(plot_ecdf_chart(compute_ecdf(clean_df["_value"]), spec.label_fr, spec.unit), key="stat_plot_ecdf")
+                        with q2:
+                            _render_plot(plot_quantiles_chart(summary, spec.label_fr, spec.unit), key="stat_plot_quant")
 
         # Sensibilité aux 3 modes de fiabilité + Moving Block Bootstrap (ex-Onglet 9)
         section_header(
@@ -500,7 +515,7 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
         callout_box(
             "Verdict de sensibilité aux données reconstruites",
             sens_diag["verdict_fr"],
-            warning=bool(sens_diag.get("is_sensitive")),
+            warning=bool(sens_diag.get("is_sensitive") or not sens_diag.get("is_conclusive", True)),
         )
         _render_df(sens_df, hide_index=True)
         _csv_download(sens_df, f"sensibilite_fiabilite_{selected_indicator}.csv", "Exporter la sensibilité (CSV)", key="dl_sens")
@@ -531,9 +546,9 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 )
 
     # =========================================================================
-    # ONGLET 2 : TENDANCES, RUPTURES & SAISONNALITÉ
+    # MODULE 2 : TENDANCES, RUPTURES & SAISONNALITÉ
     # =========================================================================
-    with tab_ts:
+    elif active_stat_module == _STAT_MODULES[1]:
         section_header(f"Tendances, ruptures structurelles & saisonnalité — {spec.label_fr}")
         ts_c1, ts_c2, ts_c3 = st.columns(3)
         with ts_c1:
@@ -712,9 +727,9 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 _csv_download(edf, f"serie_temporelle_{selected_indicator}_{freq}.csv", "Exporter la série enrichie (CSV)", key="dl_ts_series")
 
     # =========================================================================
-    # ONGLET 3 : CORRÉLATIONS (BRUT VS Δ1)
+    # MODULE 3 : CORRÉLATIONS (BRUT VS Δ1)
     # =========================================================================
-    with tab_corr:
+    elif active_stat_module == _STAT_MODULES[2]:
         section_header(
             "Corrélations et détection des relations fallacieuses (Brut vs Δ1)",
             "Chaque indicateur est extrait exclusivement sur son segment natif. Corrélation n'implique jamais causalité.",
@@ -734,6 +749,7 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
             seg_corr_opt = st.selectbox(
                 "Segment transport (si applicable)",
                 options=["(Automatique)", "Tramway_Casa", "Busway_Casa", "Bus_Casa", "Taxi_Casa", "TNR_Casa_Settat", "Autoroute_A3_A31", "Trafic_Routier_Postes_Permanents"],
+                format_func=lambda s: s if s == "(Automatique)" else MODE_NAMES.get(s, s),
                 index=0,
                 key="stat_corr_seg",
             )
@@ -791,10 +807,10 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                         "tone": "default",
                     },
                     {
-                        "label": "Part officielle paire",
+                        "label": "Part directe paire",
                         "value": f"{meta_pair['official_pct_mean']:.0f}",
                         "unit": "%",
-                        "period": f"{meta_pair.get('period_start', '—')} → {meta_pair.get('period_end', '—')}",
+                        "period": meta_pair.get("paired_period_label") or f"{meta_pair.get('period_start', '—')} → {meta_pair.get('period_end', '—')}",
                         "tone": "success" if meta_pair["official_pct_mean"] >= 50.0 else "amber",
                     },
                 ]
@@ -901,9 +917,9 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
                 _csv_download(ranked_disp, f"correlations_fdr_{corr_method}.csv", "Exporter les corrélations (CSV)", key="dl_corr_mat")
 
     # =========================================================================
-    # ONGLET 4 : TESTS D'HYPOTHÈSES & RÉGRESSION
+    # MODULE 4 : TESTS D'HYPOTHÈSES & RÉGRESSION
     # =========================================================================
-    with tab_inf:
+    elif active_stat_module == _STAT_MODULES[3]:
         section_header(
             "Tests de comparaison (Shapiro–Wilk, Levene & taille d'effet)",
             "Vérification automatique des hypothèses. En présence d'autocorrélation ou de données reconstruites, la lecture est strictement descriptive.",
@@ -1127,6 +1143,7 @@ def render_statistical_intelligence_section(df: pd.DataFrame, show_banner: bool 
             reg_seg = st.selectbox(
                 "Segment Y",
                 options=reg_seg_options,
+                format_func=lambda s: s if s == "(Tous natifs)" else MODE_NAMES.get(s, s),
                 index=default_reg_seg_idx,
                 key="stat_reg_seg",
             )

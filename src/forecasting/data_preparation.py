@@ -116,7 +116,7 @@ FORECAST_TARGET_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "ipc_transport_casa",
-        "label_fr": "IPC Transport — Casablanca (Base 2017 · 100 % Officiel)",
+        "label_fr": "IPC Transport — Casablanca (Base 2017 · HCP)",
         "domain": "Prix des transports",
         "indicator_key": "ipc_transport",
         "segment": "Contexte_Economique_IPC",
@@ -125,7 +125,7 @@ FORECAST_TARGET_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "ipc_fuel_casa",
-        "label_fr": "IPC Carburants — Casablanca (Base 2017 · 100 % Officiel)",
+        "label_fr": "IPC Carburants — Casablanca (Base 2017 · HCP)",
         "domain": "Prix des transports",
         "indicator_key": "ipc_fuel",
         "segment": "Contexte_Economique_IPC",

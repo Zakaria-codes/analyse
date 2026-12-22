@@ -281,13 +281,26 @@ def compare_reliability_modes_sensitivity(
     zones: list[str] | None = None,
     year_range: tuple[int, int] | None = None,
     months: list[int] | None = None,
+    min_official_obs: int = 12,
+    min_overlap_ratio: float = 0.10,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """
-    Compare les résultats clés (effectif, moyenne, médiane, écart-type, IC block bootstrap)
-    entre les 3 modes de fiabilité pour mesurer la sensibilité aux données reconstruites.
+    Compare les résultats clés (effectif, période couverte, moyenne, médiane, écart-type,
+    IC block bootstrap) entre les 3 modes de fiabilité.
+
+    Garde-fous scientifiques (Phase 5) :
+      - Exige une taille d'échantillon officielle minimale (`min_official_obs`, ajustée à min 6 si
+        la série complète compte < 24 observations) ET un recouvrement temporel comparable
+        (`overlap_ratio >= min_overlap_ratio`) avant de prononcer un verdict de sensibilité.
+      - Évite qu'un seul mois de lancement (ex. déc. 2012 Tramway vs 157 mois incluant T2/T3/T4)
+        ne produise un faux verdict scientifique « Sensibilité élevée : 394,1 % ».
     """
     rows = []
     estimates: dict[str, float] = {}
+    counts: dict[str, int] = {}
+    periods: dict[str, str] = {}
+    date_sets: dict[str, set[pd.Timestamp]] = {}
+
     for mode_key, mode_meta in RELIABILITY_MODES.items():
         sub = extract_clean_indicator_frame(
             df,
@@ -299,11 +312,15 @@ def compare_reliability_modes_sensitivity(
             months=months,
         )
         n = int(len(sub))
+        counts[mode_key] = n
         if n == 0:
+            periods[mode_key] = "—"
+            date_sets[mode_key] = set()
             rows.append(
                 {
                     "Mode de fiabilité": mode_meta["short_label"],
                     "Effectif (n)": 0,
+                    "Période couverte": "—",
                     "Moyenne": np.nan,
                     "Médiane": np.nan,
                     "Écart-type": np.nan,
@@ -327,11 +344,17 @@ def compare_reliability_modes_sensitivity(
         )
         prof = compute_reliability_profile(sub, indicator_key=indicator_key)
         estimates[mode_key] = mean_v
+        periods[mode_key] = prof["period_str"]
+        if "_date" in sub.columns:
+            date_sets[mode_key] = set(pd.to_datetime(sub["_date"], errors="coerce").dropna().tolist())
+        else:
+            date_sets[mode_key] = set()
 
         rows.append(
             {
                 "Mode de fiabilité": mode_meta["short_label"],
                 "Effectif (n)": n,
+                "Période couverte": prof["period_str"],
                 "Moyenne": round(mean_v, 2),
                 "Médiane": round(med_v, 2),
                 "Écart-type": round(std_v, 2),
@@ -341,10 +364,14 @@ def compare_reliability_modes_sensitivity(
             }
         )
 
-    # Diagnostic de sensibilité
     all_mean = estimates.get("all_observations")
     off_mean = estimates.get("official_only")
     mix_mean = estimates.get("official_and_mixed")
+    n_all = counts.get("all_observations", 0)
+    n_off = counts.get("official_only", 0)
+    n_all_dates = len(date_sets.get("all_observations", set()))
+    overlap_dates = len(date_sets.get("all_observations", set()) & date_sets.get("official_only", set()))
+    overlap_ratio = (overlap_dates / n_all_dates) if n_all_dates > 0 else (n_off / max(1, n_all))
 
     rel_diff_off = (
         abs(all_mean - off_mean) / abs(off_mean) * 100.0
@@ -357,28 +384,65 @@ def compare_reliability_modes_sensitivity(
         else None
     )
 
-    if off_mean is None:
+    eff_min_off = min(min_official_obs, max(6, n_all // 2)) if n_all > 0 else min_official_obs
+    insufficient_sample = 0 < n_off < eff_min_off
+    non_comparable_periods = (n_off > 0 and n_all > n_off and overlap_ratio < min_overlap_ratio)
+
+    def _fmt_m(v: float | None) -> str:
+        return "—" if v is None else f"{v:,.1f}".replace(",", " ")
+
+    is_conclusive = True
+    comparability_status = "comparable"
+
+    if off_mean is None or n_off == 0:
         sensitivity_verdict = (
-            "Aucune observation 100 % officielle directe sur ce périmètre : "
-            "les conclusions reposent intégralement sur des données mixtes, interpolées ou estimées."
+            "Comparaison non concluante — observations officielles insuffisantes ou périodes non comparables. "
+            "Aucune observation déclarée officielle directe sur ce périmètre (n = 0) : les résultats reposent "
+            "intégralement sur des données mixtes, interpolées ou modélisées."
         )
         is_sensitive = True
+        is_conclusive = False
+        comparability_status = "no_official_data"
+    elif insufficient_sample or non_comparable_periods:
+        reasons = []
+        if insufficient_sample:
+            reasons.append(f"effectif officiel trop faible (n = {n_off} < {eff_min_off})")
+        if non_comparable_periods:
+            reasons.append(
+                f"recouvrement temporel trop restreint ({overlap_dates}/{max(1, n_all_dates)} mois, "
+                f"soit {overlap_ratio * 100.0:.1f} %)"
+            )
+        diff_clause = (
+            f" L'écart arithmétique brut ({rel_diff_off:.1f} %) entre la moyenne directe ({_fmt_m(off_mean)} sur {periods['official_only']}) "
+            f"et la moyenne complète ({_fmt_m(all_mean)} sur {periods['all_observations']}) confond ancienneté du réseau, "
+            "extensions structurelles et période couverte ; il ne mesure pas isolément le biais d'imputation."
+            if rel_diff_off is not None
+            else ""
+        )
+        sensitivity_verdict = (
+            "Comparaison non concluante — observations officielles insuffisantes ou périodes non comparables "
+            f"({'; '.join(reasons)}).{diff_clause}"
+        )
+        is_sensitive = False
+        is_conclusive = False
+        comparability_status = "insufficient_or_non_comparable"
     elif rel_diff_off is not None and rel_diff_off > 15.0:
         sensitivity_verdict = (
-            f"Sensibilité élevée : écart relatif de {rel_diff_off:.1f} % entre les observations "
-            "officielles seules et l'ensemble complet (incluant données reconstruites)."
+            f"Sensibilité élevée : écart relatif de {rel_diff_off:.1f} % entre les observations directes "
+            f"(n = {n_off}, {periods['official_only']}, moy. {_fmt_m(off_mean)}) et l'ensemble complet "
+            f"(n = {n_all}, {periods['all_observations']}, moy. {_fmt_m(all_mean)})."
         )
         is_sensitive = True
     elif rel_diff_off is not None and rel_diff_off > 5.0:
         sensitivity_verdict = (
-            f"Sensibilité modérée : écart relatif de {rel_diff_off:.1f} % entre le périmètre officiel "
-            "et la base complète."
+            f"Sensibilité modérée : écart relatif de {rel_diff_off:.1f} % entre le périmètre direct "
+            f"(n = {n_off}, {periods['official_only']}) et la base complète (n = {n_all}, {periods['all_observations']})."
         )
         is_sensitive = False
     else:
         sensitivity_verdict = (
-            "Résultats stables entre les observations officielles et la base complète "
-            f"(écart relatif : {rel_diff_off:.1f} %)."
+            "Résultats stables entre les observations directes et la base complète "
+            f"(écart relatif : {rel_diff_off:.1f} %, n direct = {n_off} / n complet = {n_all})."
             if rel_diff_off is not None
             else "Comparaison partielle uniquement."
         )
@@ -387,6 +451,13 @@ def compare_reliability_modes_sensitivity(
     return pd.DataFrame(rows), {
         "relative_diff_official_vs_all_pct": round(rel_diff_off, 2) if rel_diff_off is not None else None,
         "relative_diff_mixed_vs_all_pct": round(rel_diff_mix, 2) if rel_diff_mix is not None else None,
+        "n_official": n_off,
+        "n_all": n_all,
+        "official_period": periods.get("official_only", "—"),
+        "all_period": periods.get("all_observations", "—"),
+        "temporal_overlap_ratio": round(float(overlap_ratio), 4),
+        "is_conclusive": is_conclusive,
+        "comparability_status": comparability_status,
         "is_sensitive": is_sensitive,
         "verdict_fr": sensitivity_verdict,
     }

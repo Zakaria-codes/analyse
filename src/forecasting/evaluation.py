@@ -40,6 +40,7 @@ def compute_forecast_metrics(
             "mape": None,
             "smape": None,
             "mase": None,
+            "bias": None,
             "r2": None,
             "picp_80": None,
             "picp_95": None,
@@ -48,6 +49,7 @@ def compute_forecast_metrics(
     err = yt - yp
     mae = float(np.mean(np.abs(err)))
     rmse = float(np.sqrt(np.mean(err ** 2)))
+    bias = float(np.mean(yp - yt))  # > 0 : surestimation moyenne ; < 0 : sous-estimation moyenne
 
     # MAPE uniquement si toutes les valeurs réelles sont strictement non nulles
     if np.all(np.abs(yt) > 1e-6):
@@ -84,6 +86,7 @@ def compute_forecast_metrics(
         "mape": round(mape, 2) if mape is not None else None,
         "smape": round(smape, 2) if smape is not None else None,
         "mase": round(mase, 3) if mase is not None else None,
+        "bias": round(bias, 3),
         "r2": round(r2, 3) if r2 is not None else None,
         "picp_80": picp_80,
         "picp_95": picp_95,
