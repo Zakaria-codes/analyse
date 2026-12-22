@@ -63,6 +63,11 @@ BASEMAPS = {
         "attr": "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics",
         "is_dark": True,
     },
+    "Fond vectoriel local (hors ligne)": {
+        "tiles": None,
+        "attr": "Couches vectorielles locales © OpenStreetMap contributors (ODbL)",
+        "is_dark": False,
+    },
 }
 
 VIZ_MODES = [
@@ -300,14 +305,75 @@ def build_gis_map(
 ) -> folium.Map:
     """Construit la carte interactive Folium complète avec toutes les couches vérifiées."""
     bm = BASEMAPS.get(basemap_name, BASEMAPS["Clair (Esri Light Gray)"])
-    m = folium.Map(
-        location=list(center),
-        zoom_start=zoom,
-        tiles=bm["tiles"],
-        attr=bm["attr"],
-        control_scale=True,
-        prefer_canvas=True,
-    )
+    map_kwargs: dict[str, Any] = {
+        "location": list(center),
+        "zoom_start": zoom,
+        "tiles": bm["tiles"],
+        "control_scale": True,
+        "prefer_canvas": True,
+    }
+    if bm["tiles"] is not None:
+        map_kwargs["attr"] = bm["attr"]
+    m = folium.Map(**map_kwargs)
+
+    # Gestion gracieuse hors ligne : capture les échecs de tuiles distantes sans exception JS non gérée
+    # et affiche un bandeau discret indiquant que les couches GeoJSON locales restent actives.
+    offline_guard_html = """
+    <style>
+      .leaflet-container { background: #EEF4F3 !important; }
+      #mi-offline-tile-banner {
+        display: none;
+        position: fixed;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 1200;
+        background: rgba(19, 47, 62, 0.92);
+        color: #F4F7F6;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-family: 'DM Sans', Arial, sans-serif;
+        font-size: 11px;
+        font-weight: 600;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+        pointer-events: none;
+      }
+    </style>
+    <div id="mi-offline-tile-banner">Mode hors ligne : fond de carte externe indisponible (couches vectorielles locales actives)</div>
+    <script>
+      (function() {
+        var shown = false;
+        function showOfflineNotice() {
+          if (shown) return;
+          shown = true;
+          var el = document.getElementById('mi-offline-tile-banner');
+          if (el) el.style.display = 'block';
+        }
+        window.addEventListener('error', function(ev) {
+          if (ev && ev.target && (ev.target.tagName === 'IMG' || ev.target.tagName === 'LINK' || ev.target.tagName === 'SCRIPT')) {
+            showOfflineNotice();
+            if (typeof ev.preventDefault === 'function') ev.preventDefault();
+          }
+        }, true);
+        window.addEventListener('load', function() {
+          if (typeof L === 'undefined') { showOfflineNotice(); return; }
+          try {
+            Object.keys(window).forEach(function(k) {
+              var obj = window[k];
+              if (obj && typeof obj.on === 'function' && typeof obj.eachLayer === 'function') {
+                obj.eachLayer(function(layer) {
+                  if (layer && typeof layer.on === 'function') {
+                    layer.on('tileerror', function() { showOfflineNotice(); });
+                  }
+                });
+              }
+            });
+          } catch (e) {}
+        });
+      })();
+    </script>
+    """
+    m.get_root().html.add_child(folium.Element(offline_guard_html))
 
     Fullscreen(
         position="topright",
@@ -977,4 +1043,147 @@ def build_infrastructure_distribution_chart(spatial_summary: dict[str, Any]):
     ymax = float(dist_df["Linéaire voies OSM (km)"].max()) if not dist_df.empty else 100.0
     fig.update_yaxes(range=[0, max(10.0, ymax * 1.18)])
     fig.update_layout(showlegend=False)
+    return fig
+
+
+def _extract_xy_segments(gdf: gpd.GeoDataFrame) -> tuple[list[float | None], list[float | None]]:
+    """Extrait les coordonnées (lon, lat) séparées par None pour tracé Plotly vectoriel hors ligne."""
+    xs: list[float | None] = []
+    ys: list[float | None] = []
+    if gdf is None or gdf.empty:
+        return xs, ys
+    for geom in gdf.geometry:
+        if geom is None or geom.is_empty:
+            continue
+        gtype = geom.geom_type
+        if gtype == "Polygon":
+            cx, cy = geom.exterior.xy
+            xs.extend(list(cx) + [None])
+            ys.extend(list(cy) + [None])
+        elif gtype == "MultiPolygon":
+            for poly in geom.geoms:
+                cx, cy = poly.exterior.xy
+                xs.extend(list(cx) + [None])
+                ys.extend(list(cy) + [None])
+        elif gtype == "LineString":
+            cx, cy = geom.xy
+            xs.extend(list(cx) + [None])
+            ys.extend(list(cy) + [None])
+        elif gtype == "MultiLineString":
+            for ls in geom.geoms:
+                cx, cy = ls.xy
+                xs.extend(list(cx) + [None])
+                ys.extend(list(cy) + [None])
+    return xs, ys
+
+
+def build_offline_vector_plotly_map(
+    layers: dict[str, gpd.GeoDataFrame],
+    active_layers: dict[str, bool],
+    provinces_indicator_gdf: gpd.GeoDataFrame | None = None,
+    title: str = "Carte vectorielle locale hors ligne — Casablanca–Settat (WGS84)",
+):
+    """
+    Construit une carte vectorielle 100 % locale (Plotly embarqué, zéro requête CDN/tuiles externe)
+    afin de garantir un fonctionnement SIG dégradé compréhensible et interactif hors ligne.
+    """
+    import plotly.graph_objects as go
+
+    fig = go.Figure()
+
+    prov_gdf = provinces_indicator_gdf if (provinces_indicator_gdf is not None and not provinces_indicator_gdf.empty) else layers.get("provinces")
+    if prov_gdf is not None and not prov_gdf.empty:
+        pxs, pys = _extract_xy_segments(prov_gdf)
+        fig.add_trace(
+            go.Scatter(
+                x=pxs,
+                y=pys,
+                mode="lines",
+                fill="toself",
+                fillcolor="rgba(226, 237, 235, 0.45)",
+                line=dict(color="#132F3E", width=1.2),
+                name="Provinces / Préfectures (9)",
+                hoverinfo="skip",
+            )
+        )
+        # Étiquettes de centroïdes provinciaux
+        name_col = "canonical_name" if "canonical_name" in prov_gdf.columns else ("name" if "name" in prov_gdf.columns else None)
+        if name_col:
+            c_lon, c_lat, c_txt = [], [], []
+            for _, row in prov_gdf.iterrows():
+                if row.geometry is not None and not row.geometry.is_empty:
+                    pt = row.geometry.representative_point()
+                    c_lon.append(float(pt.x))
+                    c_lat.append(float(pt.y))
+                    c_txt.append(str(row[name_col]))
+            fig.add_trace(
+                go.Scatter(
+                    x=c_lon,
+                    y=c_lat,
+                    mode="text",
+                    text=c_txt,
+                    textfont=dict(size=10, color="#132F3E"),
+                    name="Territoires",
+                    showlegend=False,
+                    hoverinfo="text",
+                )
+            )
+
+    line_specs = [
+        ("highways", "highways", "Autoroutes ADM (A3/A31)", GEO_COLORS["highway"], 2.0),
+        ("railway", "railway_routes", "Réseau ferroviaire ONCF", GEO_COLORS["railway"], 2.0),
+        ("tramway", "tramway_routes", "Tramway (T1–T4)", GEO_COLORS["T1"], 2.6),
+        ("busway", "busway_routes", "Busway (BW1–BW2)", GEO_COLORS["BW1"], 2.4),
+    ]
+    for toggle, lkey, lbl, color, width in line_specs:
+        if not active_layers.get(toggle, True):
+            continue
+        gdf = layers.get(lkey)
+        if gdf is not None and not gdf.empty:
+            lxs, lys = _extract_xy_segments(gdf)
+            if lxs:
+                fig.add_trace(
+                    go.Scatter(
+                        x=lxs,
+                        y=lys,
+                        mode="lines",
+                        line=dict(color=color, width=width),
+                        name=lbl,
+                    )
+                )
+
+    pt_specs = [
+        ("railway", "railway_stations", "Gares ONCF (OSM)", GEO_COLORS["railway"], 7),
+        ("tramway", "tramway_stations", "Points d'arrêt Tramway (OSM)", GEO_COLORS["T1"], 5),
+        ("busway", "busway_stations", "Points/quais Busway (OSM)", GEO_COLORS["BW1"], 5),
+    ]
+    for toggle, lkey, lbl, color, msize in pt_specs:
+        if not active_layers.get(toggle, True):
+            continue
+        gdf = layers.get(lkey)
+        if gdf is not None and not gdf.empty:
+            pts = gdf[gdf.geometry.notna() & (~gdf.geometry.is_empty)]
+            if not pts.empty:
+                fig.add_trace(
+                    go.Scatter(
+                        x=[float(g.centroid.x) for g in pts.geometry],
+                        y=[float(g.centroid.y) for g in pts.geometry],
+                        mode="markers",
+                        marker=dict(size=msize, color=color, line=dict(color="#FFFFFF", width=0.6)),
+                        text=pts["name"].fillna(lbl).astype(str).tolist() if "name" in pts.columns else [lbl] * len(pts),
+                        hovertemplate="%{text}<extra>" + lbl + "</extra>",
+                        name=lbl,
+                    )
+                )
+
+    fig.update_layout(
+        title=dict(text=title, font=dict(size=14, color="#132F3E")),
+        height=560,
+        margin=dict(l=12, r=12, t=44, b=16),
+        plot_bgcolor="#F4F7F6",
+        paper_bgcolor="#FFFFFF",
+        xaxis=dict(title="Longitude (°E)", showgrid=True, gridcolor="#DCE6E4", zeroline=False),
+        yaxis=dict(title="Latitude (°N)", showgrid=True, gridcolor="#DCE6E4", scaleanchor="x", scaleratio=1.18, zeroline=False),
+        legend=dict(orientation="h", yanchor="top", y=-0.12, xanchor="left", x=0),
+    )
     return fig

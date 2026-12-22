@@ -41,6 +41,7 @@ from src.geo_visualization import (
     VIZ_MODES,
     build_gis_map,
     build_infrastructure_distribution_chart,
+    build_offline_vector_plotly_map,
     build_territory_ranking_chart,
 )
 from ui.chart_theme import stretch_width_kwargs
@@ -370,7 +371,11 @@ def render_section_09_territorial(
                     index=0,
                     key="geo_viz_mode",
                 )
-                ui_basemaps = [k for k in ("Clair (Esri Light Gray)", "Rue standard (OpenStreetMap)") if k in BASEMAPS] or list(BASEMAPS.keys())
+                ui_basemaps = [
+                    k
+                    for k in ("Clair (Esri Light Gray)", "Rue standard (OpenStreetMap)", "Fond vectoriel local (hors ligne)")
+                    if k in BASEMAPS
+                ] or list(BASEMAPS.keys())
                 basemap_name = st.selectbox(
                     "Fond de carte",
                     options=ui_basemaps,
@@ -597,30 +602,44 @@ def render_section_09_territorial(
                 elif active_layers.get("buffers") and buffer_meta:
                     st.info(buffer_meta["disclaimer"])
 
-                fmap = build_gis_map(
-                    layers=layers_for_year,
-                    viz_mode=viz_mode,
-                    active_layers=active_layers,
-                    basemap_name=basemap_name,
-                    provinces_indicator_gdf=prov_joined_gdf,
-                    indicator_meta=ind_meta,
-                    corridor_metrics_df=corridor_df,
-                    buffer_gdf=buffer_gdf,
-                    selected_province_id=selected_province_id,
-                    selected_municipality_id=selected_municipality_id,
-                    use_clustering=use_clustering,
-                    center=tuple(st.session_state["geo_center"]),
-                    zoom=int(st.session_state["geo_zoom"]),
-                    auto_fit_bounds=auto_fit,
-                )
+                if basemap_name == "Fond vectoriel local (hors ligne)":
+                    st.info(
+                        "Mode vectoriel 100 % local (hors ligne) : rendu directement depuis les GeoJSON locaux "
+                        "en WGS84 sans aucun appel aux serveurs de tuiles externes."
+                    )
+                    fig_offline = build_offline_vector_plotly_map(
+                        layers=layers_for_year,
+                        active_layers=active_layers,
+                        provinces_indicator_gdf=prov_joined_gdf,
+                        title=f"{' · '.join(map_title_parts)} (vectoriel local hors ligne)",
+                    )
+                    render_plotly(fig_offline, key="mobility_gis_offline_map")
+                    map_state = None
+                else:
+                    fmap = build_gis_map(
+                        layers=layers_for_year,
+                        viz_mode=viz_mode,
+                        active_layers=active_layers,
+                        basemap_name=basemap_name,
+                        provinces_indicator_gdf=prov_joined_gdf,
+                        indicator_meta=ind_meta,
+                        corridor_metrics_df=corridor_df,
+                        buffer_gdf=buffer_gdf,
+                        selected_province_id=selected_province_id,
+                        selected_municipality_id=selected_municipality_id,
+                        use_clustering=use_clustering,
+                        center=tuple(st.session_state["geo_center"]),
+                        zoom=int(st.session_state["geo_zoom"]),
+                        auto_fit_bounds=auto_fit,
+                    )
 
-                map_state = st_folium(
-                    fmap,
-                    height=600,
-                    use_container_width=True,
-                    returned_objects=["center", "zoom", "last_active_drawing"],
-                    key="mobility_gis_map",
-                )
+                    map_state = st_folium(
+                        fmap,
+                        height=600,
+                        use_container_width=True,
+                        returned_objects=["center", "zoom", "last_active_drawing"],
+                        key="mobility_gis_map",
+                    )
 
                 # Préserver la position et le niveau de zoom entre interactions filtres
                 if isinstance(map_state, dict):
