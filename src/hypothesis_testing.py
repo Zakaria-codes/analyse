@@ -271,8 +271,8 @@ def compare_two_groups(
     warnings_list: list[str] = []
     if is_time_series:
         warnings_list.append(
-            "Observations temporelles dépendantes (autocorrélation / panel) : la p-value iid nominale n'est pas calibrée "
-            "(AUD-024) ; privilégier la taille d'effet descriptive. Une différence avant/après ne prouve pas un effet causal."
+            "Observations temporelles dépendantes (autocorrélation / panel) : la p-value iid nominale n'est pas calibrée ; "
+            "privilégier la taille d'effet descriptive. Une différence avant/après ne prouve pas un effet causal."
         )
     if is_reconstructed:
         warnings_list.append(
@@ -283,7 +283,7 @@ def compare_two_groups(
     if not p_value_valid:
         interp = (
             f"Lecture descriptive uniquement (p-value nominale iid = {p_val:.4g} non calibrée en présence de dépendance "
-            f"temporelle ou de données reconstruites, AUD-024). L'écart observé est de {diff_mean:+,.2f}{unit_str} en moyenne "
+            f"temporelle ou de données reconstruites). L'écart observé est de {diff_mean:+,.2f}{unit_str} en moyenne "
             f"({diff_median:+,.2f}{unit_str} en médiane) avec une taille d'effet « {eff['magnitude_fr']} »."
         )
     elif reject_h0:

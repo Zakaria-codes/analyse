@@ -86,7 +86,7 @@ def generate_automated_statistical_insights(
         kpis = ts_met["kpis"]
         if desc["cv_pct"] is not None:
             vol_records.append((seg, desc["cv_pct"], len(clean), rel["period_str"], rel["official_pct"]))
-        if kpis.get("cagr_pct") is not None and kpis.get("total_change_pct") is not None:
+        if kpis.get("cagr_pct") is not None and kpis.get("total_change_pct") is not None and len(clean) >= 36:
             growth_records.append((seg, kpis["cagr_pct"], kpis["total_change_pct"], rel["period_str"], rel["official_pct"]))
 
     if len(vol_records) >= 2:

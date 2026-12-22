@@ -222,6 +222,10 @@ def render_sidebar_global_filters(df: pd.DataFrame, show_filters: bool = True) -
         st.sidebar.divider()
         st.sidebar.markdown(
             f"""
+            <div class="mi-sidebar-local-note">
+                <strong>Filtres locaux actifs</strong><br/>
+                Cette page dispose de ses propres paramètres dédiés et n'utilise pas les filtres globaux de la barre latérale.
+            </div>
             <div class="mi-sidebar-stats-box">
                 <div class="mi-sidebar-stats-val">{len(df):,}</div>
                 <div class="mi-sidebar-stats-sub">observations consolidées · {min_y}–{max_y}</div>
@@ -321,7 +325,16 @@ def render_sidebar_global_filters(df: pd.DataFrame, show_filters: bool = True) -
     )
     st.session_state[_persist_key("statuses")] = list(st.session_state["mi_statuses"])
 
-    with st.sidebar.expander("Options calendrier & cadrage", expanded=False):
+    st.sidebar.checkbox(
+        "Exclure les benchmarks nationaux (ONCF / ADM)",
+        key="mi_exclude_national",
+        on_change=_sync_widget_to_persist,
+        args=("exclude_national",),
+        help="Contrôle unique : désactive Train National ONCF et Autoroutes Nationales ADM sur toutes les pages filtrées.",
+    )
+    st.session_state[_persist_key("exclude_national")] = bool(st.session_state["mi_exclude_national"])
+
+    with st.sidebar.expander("Options calendrier (mois)", expanded=False):
         months_avail = sorted(df["Mois"].dropna().astype(int).unique().tolist()) if "Mois" in df.columns else []
         st.session_state["mi_months"] = [m for m in st.session_state.get("mi_months", []) if m in months_avail]
         st.multiselect(
@@ -334,13 +347,6 @@ def render_sidebar_global_filters(df: pd.DataFrame, show_filters: bool = True) -
             args=("months",),
         )
         st.session_state[_persist_key("months")] = list(st.session_state["mi_months"])
-        st.checkbox(
-            "Exclure les benchmarks nationaux (Maroc)",
-            key="mi_exclude_national",
-            on_change=_sync_widget_to_persist,
-            args=("exclude_national",),
-        )
-        st.session_state[_persist_key("exclude_national")] = bool(st.session_state["mi_exclude_national"])
 
     st.sidebar.button(
         "Réinitialiser les filtres",
@@ -394,14 +400,33 @@ def get_active_filter_summary(df: pd.DataFrame) -> list[str]:
     return parts
 
 
+def has_active_filters(df: pd.DataFrame) -> bool:
+    """Indique si au moins un filtre global diffère de l'état par défaut (base complète)."""
+    bounds = _safe_year_bounds(df)
+    if bounds is None:
+        return False
+    min_y, max_y = bounds
+    yr = _read_filter_value("year_range", (min_y, max_y))
+    if yr is not None and tuple(yr) != (min_y, max_y):
+        return True
+    for field in ("families", "modes", "zones", "statuses", "months"):
+        if _read_filter_value(field, []):
+            return True
+    if _read_filter_value("exclude_national", False):
+        return True
+    return False
+
+
 def render_active_filters_bar(df: pd.DataFrame, filtered_df: pd.DataFrame) -> None:
-    """Affiche un bandeau léger résumant les filtres globaux appliqués à la page courante."""
+    """Affiche un bandeau léger résumant les filtres globaux uniquement lorsqu'un filtre est actif."""
+    if not has_active_filters(df):
+        return
     summary_items = get_active_filter_summary(df)
     pills = " · ".join(f"<span>{html.escape(item)}</span>" for item in summary_items)
     st.html(
         f"""
         <div class="mi-active-filters">
-            <strong>Périmètre actif :</strong> {pills}
+            <strong>Filtres actifs :</strong> {pills}
             &nbsp;|&nbsp; <strong>{len(filtered_df):,}</strong> obs. retenues
         </div>
         """.replace(",", " ")

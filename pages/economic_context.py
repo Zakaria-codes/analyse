@@ -1,13 +1,14 @@
-"""07 — Contexte démographique et économique."""
+"""05 — Contexte démographique et économique."""
 
 from __future__ import annotations
 
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 from ui.chart_theme import apply_plotly_theme, format_number, positive_mean, render_plotly
-from ui.components import empty_state, kpi_row, page_footer, reliability_banner, source_caption
+from ui.components import empty_state, kpi_row, page_footer, reliability_banner, section_header, source_caption
 from ui.layouts import render_standard_page_shell
 from ui.theme import COLORS
 
@@ -15,10 +16,10 @@ from ui.theme import COLORS
 def render_page() -> None:
     ctx = render_standard_page_shell(
         category="ANALYSE DES MOBILITÉS",
-        title="07 — Contexte démographique et économique",
+        title="05 — Contexte démographique & économique",
         objective=(
-            "Mettre en perspective les flux de mobilité avec la croissance démographique (RGPH 1960–2024) "
-            "et les indices officiels des prix à la consommation Transport & Carburants (HCP Base 2017, 2017–2026)."
+            "Mettre en perspective les mobilités avec la croissance démographique (RGPH 1960–2024), "
+            "les indices officiels HCP des prix Transport & Carburants (2017–2026) et les indicateurs macro régionaux."
         ),
     )
     if ctx is None:
@@ -33,34 +34,8 @@ def render_page() -> None:
             "Aucune observation démographique ou économique dans la sélection",
             "Activez la famille « Contexte Démo & Économique » ou réinitialisez les filtres latéraux.",
         )
-        page_footer()
+        page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()), df_full=df_full)
         return
-
-    # MI-029 & AUD-013 : utiliser strictement le segment natif Contexte_Economique_IPC et dédupliquer
-    # les covariables annuelles répétées (PIB, chômage, activité) au grain région-année unique (6, 9, 8 ans).
-    kpi_items = []
-    if not eco_df.empty and "IPC_Transport_Base2017" in eco_df.columns and eco_df["IPC_Transport_Base2017"].notna().any():
-        kpi_items.append(
-            {
-                "label": "IPC Transport moyen",
-                "value": format_number(positive_mean(eco_df["IPC_Transport_Base2017"]), 1),
-                "unit": "Base 2017",
-                "period": f"n = {int(eco_df['IPC_Transport_Base2017'].notna().sum())} obs. mensuelles natives",
-                "reliability": "Étiqueté officiel HCP (sans archive locale)",
-                "tone": "teal",
-            }
-        )
-    if not eco_df.empty and "IPC_Carburants_Base2017" in eco_df.columns and eco_df["IPC_Carburants_Base2017"].notna().any():
-        kpi_items.append(
-            {
-                "label": "IPC Carburants moyen",
-                "value": format_number(positive_mean(eco_df["IPC_Carburants_Base2017"]), 1),
-                "unit": "Base 2017",
-                "period": f"n = {int(eco_df['IPC_Carburants_Base2017'].notna().sum())} obs. mensuelles natives",
-                "reliability": "Étiqueté officiel HCP (sans archive locale)",
-                "tone": "amber",
-            }
-        )
 
     def _annual_unique_series(df_in: pd.DataFrame, col_name: str) -> pd.Series:
         if df_in.empty or col_name not in df_in.columns or "Annee" not in df_in.columns:
@@ -70,6 +45,30 @@ def render_page() -> None:
             return pd.Series(dtype=float)
         return sub.groupby("Annee")[col_name].first().sort_index()
 
+    kpi_items = []
+    if not eco_df.empty and "IPC_Transport_Base2017" in eco_df.columns and eco_df["IPC_Transport_Base2017"].notna().any():
+        kpi_items.append(
+            {
+                "label": "IPC Transport moyen",
+                "value": format_number(positive_mean(eco_df["IPC_Transport_Base2017"]), 1),
+                "unit": "Base 2017",
+                "period": f"{int(eco_df['IPC_Transport_Base2017'].notna().sum())} obs. mensuelles natives",
+                "reliability": "Série officielle HCP",
+                "tone": "teal",
+            }
+        )
+    if not eco_df.empty and "IPC_Carburants_Base2017" in eco_df.columns and eco_df["IPC_Carburants_Base2017"].notna().any():
+        kpi_items.append(
+            {
+                "label": "IPC Carburants moyen",
+                "value": format_number(positive_mean(eco_df["IPC_Carburants_Base2017"]), 1),
+                "unit": "Base 2017",
+                "period": f"{int(eco_df['IPC_Carburants_Base2017'].notna().sum())} obs. mensuelles natives",
+                "reliability": "Série officielle HCP",
+                "tone": "amber",
+            }
+        )
+
     chom_ann = _annual_unique_series(eco_df, "Taux_Chomage_Pct")
     if not chom_ann.empty:
         kpi_items.append(
@@ -77,8 +76,8 @@ def render_page() -> None:
                 "label": "Taux de chômage moyen",
                 "value": format_number(float(chom_ann.mean()), 1),
                 "unit": "%",
-                "period": f"n = {len(chom_ann)} années régionales uniques ({int(chom_ann.index.min())}–{int(chom_ann.index.max())})",
-                "reliability": "Palier annuel dédupliqué (AUD-013)",
+                "period": f"{len(chom_ann)} années régionales ({int(chom_ann.index.min())}–{int(chom_ann.index.max())})",
+                "reliability": "Indicateur annuel dédupliqué",
                 "tone": "default",
             }
         )
@@ -89,15 +88,22 @@ def render_page() -> None:
                 "label": "Part du PIB régional",
                 "value": format_number(float(gdp_ann.mean()), 1),
                 "unit": "% PIB national",
-                "period": f"n = {len(gdp_ann)} années régionales uniques ({int(gdp_ann.index.min())}–{int(gdp_ann.index.max())})",
-                "reliability": "Col. PIB_Regional_MDH (unité % non MDH)",
+                "period": f"{len(gdp_ann)} années régionales ({int(gdp_ann.index.min())}–{int(gdp_ann.index.max())})",
+                "reliability": "Comptes régionaux HCP (annuel)",
                 "tone": "success",
             }
         )
+    act_ann = _annual_unique_series(eco_df, "Taux_Activite_Pct")
+
     if kpi_items:
         kpi_row(kpi_items)
 
-    tab_demo, tab_eco = st.tabs(["Démographie, Urbanisation & Ménages (RGPH)", "IPC Transport, Carburants & Indicateurs Macro"])
+    tab_demo, tab_eco = st.tabs(
+        [
+            "Démographie, Urbanisation & Ménages (RGPH)",
+            "IPC Transport, Carburants & Macroéconomie",
+        ]
+    )
 
     with tab_demo:
         if demo_df.empty:
@@ -121,70 +127,118 @@ def render_page() -> None:
                 labels={"Date": "Date", col: chosen, "Zone": "Territoire"},
                 title=f"Trajectoire démographique : {chosen}",
             )
-            render_plotly(apply_plotly_theme(fig, 460))
+            # Annotation claire de la réforme territoriale 2014 (Grand Casablanca → Casablanca–Settat)
+            if not d_plot.empty and int(d_plot["Annee"].min()) <= 2014 <= int(d_plot["Annee"].max()):
+                fig.add_vline(
+                    x=pd.Timestamp("2014-09-01"),
+                    line_dash="dot",
+                    line_color=COLORS["amber"],
+                    line_width=1.6,
+                )
+                fig.add_annotation(
+                    x=pd.Timestamp("2014-09-01"),
+                    y=1.0,
+                    yref="paper",
+                    text="Réforme 2014 (RGPH)",
+                    showarrow=False,
+                    xanchor="left",
+                    yanchor="top",
+                    font=dict(size=10.5, color=COLORS["amber"]),
+                    bgcolor="rgba(255,255,255,0.85)",
+                )
+            render_plotly(apply_plotly_theme(fig, 450), key="p05_demo_line")
             st.caption(
-                "Note : « Grand Casablanca » retrace la série métropolitaine historique (1960–2014), "
-                "tandis que les préfectures et provinces détaillent Casablanca–Settat jusqu'en 2024."
+                "Note : « Grand Casablanca » retrace la série métropolitaine historique (1960–2014), tandis que les 9 préfectures "
+                "et provinces détaillent la région Casablanca–Settat à partir du RGPH 2014 jusqu'en 2024."
             )
 
     with tab_eco:
         if eco_df.empty:
             st.info(
                 "Le segment natif « Contexte Économique & IPC » est exclu par les filtres actifs. "
-                "Les colonnes IPC diffusées sur d'autres segments ne sont volontairement pas lues en remplacement (MI-029)."
+                "Les colonnes IPC diffusées sur d'autres segments ne sont pas utilisées en remplacement."
             )
         else:
             ec1, ec2 = st.columns(2, gap="medium")
             with ec1:
-                fig = px.line(
+                fig_t = px.line(
                     eco_df.sort_values("Date"),
                     x="Date",
                     y="IPC_Transport_Base2017",
                     color="Zone",
                     labels={"Date": "Date", "IPC_Transport_Base2017": "IPC Transport (Base 100 = 2017)", "Zone": "Ville"},
-                    title="IPC Transport (Base 2017 = 100)",
+                    title="IPC Transport — Casablanca & Settat (Base 2017 = 100)",
                 )
-                fig.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
-                render_plotly(apply_plotly_theme(fig, 400))
+                fig_t.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
+                render_plotly(apply_plotly_theme(fig_t, 390), key="p05_ipc_trans")
 
-            act_ann = _annual_unique_series(eco_df, "Taux_Activite_Pct")
-            if not chom_ann.empty or not gdp_ann.empty or not act_ann.empty:
-                st.caption(
-                    "Note AUD-013 : `PIB_Regional_MDH` (part en % du PIB national, "
-                    f"n = {len(gdp_ann)} années), `Taux_Chomage_Pct` (n = {len(chom_ann)} années) et "
-                    f"`Taux_Activite_Pct` (n = {len(act_ann)} années) sont des indicateurs régionaux annuels "
-                    "répétés mensuellement sur Casablanca et Settat ; ils sont dédupliqués au grain région-année "
-                    "pour éviter tout gonflement artificiel d'effectif."
-                )
             with ec2:
-                fig = px.line(
+                fig_f = px.line(
                     eco_df.sort_values("Date"),
                     x="Date",
                     y="IPC_Carburants_Base2017",
                     color="Zone",
                     labels={"Date": "Date", "IPC_Carburants_Base2017": "IPC Carburants (Base 100 = 2017)", "Zone": "Ville"},
-                    title="IPC Carburants (Base 2017 = 100)",
+                    title="IPC Carburants — Casablanca & Settat (Base 2017 = 100)",
                 )
-                fig.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
-                render_plotly(apply_plotly_theme(fig, 400))
+                fig_f.add_hline(y=100, line_dash="dot", line_color=COLORS["muted"])
+                render_plotly(apply_plotly_theme(fig_f, 390), key="p05_ipc_fuel")
 
-            act_ann = _annual_unique_series(eco_df, "Taux_Activite_Pct")
+            # Graphique annuel des indicateurs macroéconomiques régionaux dédupliqués (Chômage, Activité, Part PIB)
             if not chom_ann.empty or not gdp_ann.empty or not act_ann.empty:
+                section_header(
+                    "Indicateurs macroéconomiques régionaux annuels (dédupliqués)",
+                    "Séries annuelles uniques pour la région Casablanca–Settat (sans gonflement mensuel).",
+                )
+                fig_macro = go.Figure()
+                if not gdp_ann.empty:
+                    fig_macro.add_trace(
+                        go.Scatter(
+                            x=gdp_ann.index.astype(int),
+                            y=gdp_ann.values,
+                            mode="lines+markers",
+                            name="Part du PIB national (%)",
+                            line=dict(color=COLORS["teal"], width=2.4),
+                        )
+                    )
+                if not act_ann.empty:
+                    fig_macro.add_trace(
+                        go.Scatter(
+                            x=act_ann.index.astype(int),
+                            y=act_ann.values,
+                            mode="lines+markers",
+                            name="Taux d'activité (%)",
+                            line=dict(color=COLORS["steel"], width=2.2),
+                        )
+                    )
+                if not chom_ann.empty:
+                    fig_macro.add_trace(
+                        go.Scatter(
+                            x=chom_ann.index.astype(int),
+                            y=chom_ann.values,
+                            mode="lines+markers",
+                            name="Taux de chômage (%)",
+                            line=dict(color=COLORS["amber"], width=2.2),
+                        )
+                    )
+                fig_macro.update_xaxes(title_text="Année", dtick=1)
+                fig_macro.update_yaxes(title_text="Pourcentage (%)")
+                fig_macro.update_layout(title="Évolution annuelle : Part du PIB national, Taux d'activité et Chômage (%)")
+                render_plotly(apply_plotly_theme(fig_macro, 360), key="p05_macro_ann")
+
+                # UNE SEULE note méthodologique claire (corrige la note dupliquée)
                 st.caption(
-                    "Note AUD-013 : `PIB_Regional_MDH` (part en % du PIB national, "
-                    f"n = {len(gdp_ann)} années), `Taux_Chomage_Pct` (n = {len(chom_ann)} années) et "
-                    f"`Taux_Activite_Pct` (n = {len(act_ann)} années) sont des indicateurs régionaux annuels "
-                    "répétés mensuellement sur Casablanca et Settat ; ils sont dédupliqués au grain région-année "
-                    "pour éviter tout gonflement artificiel d'effectif."
+                    f"Déduplication annuelle : Part du PIB régional ({len(gdp_ann)} ans), Taux de chômage ({len(chom_ann)} ans) "
+                    f"et Taux d'activité ({len(act_ann)} ans) sont publiés annuellement par le HCP et ramenés au grain région-année unique."
                 )
 
     combined = filtered_df[filtered_df["Segment"].isin({"Contexte_Demographique", "Contexte_Economique_IPC"})]
     reliability_banner(combined if not combined.empty else filtered_df)
     source_caption(
-        "HCP RGPH (1960–2024), HCP Base de Données Statistiques IPC Base 2017 (2017–2026)",
-        "La colonne PIB_Regional_MDH exprime la part du PIB régional dans le PIB national (%).",
+        "HCP RGPH (1960–2024), HCP Base de Données Statistiques IPC Base 2017 (2017–2026) & Comptes régionaux",
+        "La part du PIB régional dans le PIB national est exprimée en %.",
     )
-    page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()))
+    page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()), df_full=df_full)
 
 
 render_page()

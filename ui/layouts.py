@@ -57,7 +57,7 @@ def render_standard_page_shell(
         objective=objective,
         period_str=str(stats["period_str"]),
         n_obs=int(stats["n_obs"]),
-        official_anchored_pct=float(stats["anchored_pct"]),
+        official_anchored_pct=None,
     )
     if show_active_filters:
         render_active_filters_bar(df_full, filtered_df)
@@ -66,6 +66,6 @@ def render_standard_page_shell(
             "Aucune observation pour cette combinaison de filtres",
             "Élargissez la plage d'années ou cliquez sur « Réinitialiser les filtres » dans la barre latérale.",
         )
-        page_footer()
+        page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()), df_full=df_full)
         return None
     return df_full, filtered_df

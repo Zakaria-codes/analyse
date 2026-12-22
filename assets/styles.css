@@ -240,6 +240,21 @@ section[data-testid="stSidebar"] hr {
   margin-top: 0.15rem;
 }
 
+.mi-sidebar-local-note {
+  background: rgba(94, 234, 212, 0.10);
+  border: 1px solid rgba(94, 234, 212, 0.28);
+  border-radius: var(--mi-radius-sm);
+  padding: 0.55rem 0.7rem;
+  margin-bottom: 0.55rem;
+  font-size: 0.76rem;
+  color: #DCEEEB !important;
+  line-height: 1.38;
+}
+
+.mi-sidebar-local-note strong {
+  color: #5EEAD4 !important;
+}
+
 /* ── En-têtes de page & Fil d'Ariane ──────────────────────────────────────── */
 .mi-page-header {
   background: var(--mi-surface);
@@ -477,9 +492,147 @@ div[data-testid="stMetric"] label {
 }
 
 div[data-testid="stMetricValue"] {
-  font-size: 1.32rem !important;
+  font-size: 1.18rem !important;
   font-weight: 700 !important;
   color: var(--mi-navy) !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  overflow-wrap: anywhere !important;
+  line-height: 1.25 !important;
+}
+
+/* Fiche territoire (SIG) & Cartes de recommandation prioritaires */
+.insight-card,
+.mi-territory-card {
+  background: var(--mi-surface);
+  border: 1px solid var(--mi-border);
+  border-left: 4px solid var(--mi-teal);
+  border-radius: var(--mi-radius-md);
+  padding: 0.85rem 1rem;
+  margin-top: 0.4rem;
+  box-shadow: var(--mi-shadow-xs);
+}
+
+.insight-card-title,
+.mi-territory-card-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--mi-navy);
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--mi-border);
+}
+
+.insight-row,
+.mi-territory-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.28rem 0;
+  font-size: 0.82rem;
+  border-bottom: 1px dashed #EBF1EF;
+}
+
+.insight-row:last-child,
+.mi-territory-row:last-child {
+  border-bottom: none;
+}
+
+.insight-label,
+.mi-territory-label {
+  color: var(--mi-text-muted);
+  font-weight: 500;
+}
+
+.insight-value,
+.mi-territory-value {
+  color: var(--mi-navy);
+  font-weight: 700;
+  text-align: right;
+}
+
+.mi-rec-card {
+  background: var(--mi-surface);
+  border: 1px solid var(--mi-border);
+  border-left: 4px solid var(--mi-teal);
+  border-radius: var(--mi-radius-md);
+  padding: 0.95rem 1.15rem;
+  margin-bottom: 0.75rem;
+  box-shadow: var(--mi-shadow-xs);
+}
+
+.mi-rec-card.tone-amber {
+  border-left-color: var(--mi-amber);
+}
+
+.mi-rec-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.mi-rec-badge {
+  display: inline-block;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mi-rec-badge.high {
+  background: var(--mi-amber-soft);
+  color: #8F540F;
+  border: 1px solid var(--mi-amber-border);
+}
+
+.mi-rec-badge.mod {
+  background: var(--mi-teal-soft);
+  color: var(--mi-teal-hover);
+  border: 1px solid #B5DFD9;
+}
+
+.mi-rec-axis {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--mi-navy);
+}
+
+.mi-rec-finding {
+  font-size: 0.90rem;
+  color: var(--mi-text);
+  line-height: 1.48;
+  margin-bottom: 0.35rem;
+}
+
+.mi-rec-action {
+  font-size: 0.87rem;
+  color: var(--mi-navy);
+  background: var(--mi-surface-subtle);
+  border-radius: var(--mi-radius-sm);
+  padding: 0.45rem 0.7rem;
+  margin-bottom: 0.4rem;
+  line-height: 1.45;
+}
+
+.mi-rec-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.77rem;
+  color: var(--mi-text-muted);
+}
+
+.mi-rec-limits {
+  font-size: 0.76rem;
+  color: var(--mi-text-muted);
+  margin-top: 0.25rem;
+  line-height: 1.4;
 }
 
 /* ── Cartes d'insight & Callouts ──────────────────────────────────────────── */

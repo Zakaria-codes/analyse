@@ -1,6 +1,6 @@
 """
-Tests Streamlit AppTest sur les 14 pages fonctionnelles et les cas limites critiques
-(AUD-049, AUD-050, AUD-055, AUD-061).
+Tests Streamlit AppTest sur les 8 pages consolidées et les cas limites critiques
+(colonnes optionnelles absentes, jeu mono-année, absence de codes internes).
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.parametrize("page_spec", ACTIVE_PAGES, ids=[p.url_path for p in ACTIVE_PAGES])
-def test_all_14_pages_render_without_exception_via_apptest(page_spec) -> None:
-    """AUD-061 & AUD-055 : chaque page (01 à 14) se rend sans exception et expose un titre <h1>."""
+def test_all_8_pages_render_without_exception_via_apptest(page_spec) -> None:
+    """Chaque page consolidée (01 à 08) se rend sans exception via Streamlit AppTest."""
     script_path = ROOT / page_spec.script_path
     at = AppTest.from_file(str(script_path), default_timeout=45)
     at.run()

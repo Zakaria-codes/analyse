@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import streamlit as st
 
 from ui.data_context import DATA_FILE, load_mobility_dataset
 from ui.filters import render_sidebar_global_filters
 from ui.navigation import build_navigation_map, get_page_spec_by_url
 from ui.theme import inject_global_styles
+
+LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo_sidebar.svg"
 
 st.set_page_config(
     page_title="Mobility Insights | Casablanca–Settat",
@@ -39,18 +43,14 @@ min_y = int(valid_years.min())
 max_y = int(valid_years.max())
 year_span_label = f"{min_y}" if min_y == max_y else f"{min_y}–{max_y}"
 
-# Identité institutionnelle compacte en haut de la barre latérale
-st.sidebar.markdown(
-    f"""
-    <div class="mi-sidebar-brand">
-        <div class="mi-sidebar-brand-title">MOBILITY <span>INSIGHTS</span></div>
-        <div class="mi-sidebar-brand-sub">Casablanca–Settat · {year_span_label}</div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+# Identité institutionnelle en haut de la barre latérale via st.logo() (au-dessus de la navigation)
+if LOGO_PATH.exists():
+    try:
+        st.logo(str(LOGO_PATH), size="large")
+    except TypeError:
+        st.logo(str(LOGO_PATH))
 
-# Navigation groupée par catégories métier (14 pages fonctionnelles 01 à 14)
+# Navigation groupée par catégories métier (8 pages fonctionnelles 01 à 08, 100 % visibles)
 nav_map = build_navigation_map()
 active_page = st.navigation(nav_map, position="sidebar")
 

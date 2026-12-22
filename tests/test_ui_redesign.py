@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_navigation_structure_and_no_empty_future_pages() -> None:
-    # Exactement 14 pages actives numérotées séquentiellement de 01 à 14 (aucun module réservé non implémenté)
-    assert len(ACTIVE_PAGES) == 14
-    expected_codes = [f"{i:02d}" for i in range(1, 15)]
+    # Exactement 8 pages actives numérotées séquentiellement de 01 à 08 (100 % visibles sans repli 'View more')
+    assert len(ACTIVE_PAGES) == 8
+    expected_codes = [f"{i:02d}" for i in range(1, 9)]
     assert [p.code for p in ACTIVE_PAGES] == expected_codes
 
     import ui.navigation as nav_mod
@@ -34,11 +34,10 @@ def test_navigation_structure_and_no_empty_future_pages() -> None:
 
     categories = [p.category for p in ACTIVE_PAGES]
     for expected_cat in [
-        "PILOTAGE STRATÉGIQUE",
+        "PILOTAGE & DÉCISION",
         "ANALYSE DES MOBILITÉS",
-        "DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
-        "AIDE À LA DÉCISION",
-        "DONNÉES & TRANSPARENCE",
+        "DATA SCIENCE & PRÉVISION",
+        "DONNÉES & MÉTHODOLOGIE",
     ]:
         assert expected_cat in categories
 
@@ -48,7 +47,7 @@ def test_navigation_structure_and_no_empty_future_pages() -> None:
         assert script_file.exists(), f"Page manquante : {spec.script_path}"
         py_compile.compile(str(script_file), doraise=True)
 
-    # Exactement une page par défaut (01 — Tableau de bord stratégique)
+    # Exactement une page par défaut (01 — Synthèse & Recommandations)
     defaults = [p for p in ACTIVE_PAGES if p.is_default]
     assert len(defaults) == 1
     assert defaults[0].code == "01"
@@ -109,6 +108,24 @@ def test_transport_comparison_preserves_exact_analytics() -> None:
     comp = compute_transport_comparison(df, include_benchmarks=False)
     assert not comp.empty
     assert "Train National ONCF (Benchmark)" not in comp["Mode de transport"].values
+    assert "TCSP Combiné (Tramway + Busway)" not in comp["Mode de transport"].values
+    assert len(comp) == 8
     tram = comp[comp["Mode de transport"] == "Tramway de Casablanca"]
     assert not tram.empty
     assert tram["Temps moyen (min)"].iloc[0] == pytest.approx(26.67, abs=0.1)
+
+
+def test_refonte_p0_sanitization_and_full_year_variations() -> None:
+    from ui.chart_theme import compute_full_year_variations, format_compact_number
+    from ui.components import sanitize_ui_text
+
+    assert sanitize_ui_text("Note (AUD-017) et MI-023 : texte propre.") == "Note et texte propre."
+    assert format_compact_number(-4_214_665.5, 2, signed=True) == "−4.21 M"
+
+    df = load_mobility_dataset(str(DATA_FILE))
+    var_df = compute_full_year_variations(df, include_benchmarks=False)
+    tram_row = var_df[var_df["Réseau"] == "Tramway de Casablanca"]
+    assert not tram_row.empty
+    # Exclut déc. 2012 (1 seul mois) : commence en 2013 et n'affiche plus +552 %
+    assert str(tram_row["Années pleines (flux)"].iloc[0]).startswith("2013–")
+    assert float(tram_row["Variation flux journalier (%)"].iloc[0]) < 350.0

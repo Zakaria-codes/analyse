@@ -1,8 +1,9 @@
 """
-Architecture finale de navigation multipage — Mobility Insights Casablanca–Settat.
+Architecture consolidée de navigation multipage — Mobility Insights Casablanca–Settat.
 
-Organise l'application en exactement 14 pages fonctionnelles réparties en 5 catégories métier
-via `st.navigation` et `st.Page` (aucune page vide, aucun lien mort ni module non implémenté).
+Organise l'application en exactement 8 pages fonctionnelles réparties en 4 catégories métier
+via `st.navigation` et `st.Page` (100 % visibles au-dessus du pli dans la barre latérale,
+sans bouton « View more », sans doublon entre pages).
 """
 
 from __future__ import annotations
@@ -26,14 +27,14 @@ class PageSpec:
     is_default: bool = False
 
 
-# Architecture finale : exactement 14 pages fonctionnelles numérotées de 01 à 14
+# Architecture cible : exactement 8 pages fonctionnelles numérotées de 01 à 08 (4 catégories)
 ACTIVE_PAGES: tuple[PageSpec, ...] = (
-    # ── PILOTAGE STRATÉGIQUE ─────────────────────────────────────────────────
+    # ── PILOTAGE & DÉCISION ──────────────────────────────────────────────────
     PageSpec(
         code="01",
-        category="PILOTAGE STRATÉGIQUE",
-        title="01 — Tableau de bord stratégique",
-        nav_label="01 — Tableau de bord",
+        category="PILOTAGE & DÉCISION",
+        title="01 — Synthèse & Recommandations",
+        nav_label="01 — Synthèse & décisions",
         script_path="pages/strategic_dashboard.py",
         url_path="tableau-de-bord",
         icon=":material/dashboard:",
@@ -42,8 +43,8 @@ ACTIVE_PAGES: tuple[PageSpec, ...] = (
     ),
     PageSpec(
         code="02",
-        category="PILOTAGE STRATÉGIQUE",
-        title="02 — Cartographie territoriale",
+        category="PILOTAGE & DÉCISION",
+        title="02 — Cartographie territoriale (SIG)",
         nav_label="02 — Cartographie SIG",
         script_path="pages/territorial_analysis.py",
         url_path="cartographie-territoriale",
@@ -54,125 +55,64 @@ ACTIVE_PAGES: tuple[PageSpec, ...] = (
     PageSpec(
         code="03",
         category="ANALYSE DES MOBILITÉS",
-        title="03 — Dynamique temporelle des déplacements",
-        nav_label="03 — Dynamique temporelle",
+        title="03 — Réseaux de transport",
+        nav_label="03 — Réseaux de transport",
         script_path="pages/temporal_dynamics.py",
-        url_path="dynamique-temporelle",
+        url_path="reseaux-transport",
         icon=":material/timeline:",
         uses_global_filters=True,
     ),
     PageSpec(
         code="04",
         category="ANALYSE DES MOBILITÉS",
-        title="04 — Performance comparative des réseaux",
-        nav_label="04 — Performance réseaux",
-        script_path="pages/network_performance.py",
-        url_path="performance-reseaux",
-        icon=":material/bar_chart:",
-        uses_global_filters=True,
-    ),
-    PageSpec(
-        code="05",
-        category="ANALYSE DES MOBILITÉS",
-        title="05 — Tendances et trajectoires historiques",
-        nav_label="05 — Trajectoires historiques",
-        script_path="pages/historical_trends.py",
-        url_path="trajectoires-historiques",
-        icon=":material/trending_up:",
-        uses_global_filters=True,
-    ),
-    PageSpec(
-        code="06",
-        category="ANALYSE DES MOBILITÉS",
-        title="06 — Parc automobile, réseau routier et sécurité routière",
-        nav_label="06 — Parc, routes & sécurité",
+        title="04 — Motorisation, routes & sécurité",
+        nav_label="04 — Parc, routes & sécurité",
         script_path="pages/road_safety.py",
         url_path="parc-routes-securite",
         icon=":material/directions_car:",
         uses_global_filters=True,
     ),
     PageSpec(
-        code="07",
+        code="05",
         category="ANALYSE DES MOBILITÉS",
-        title="07 — Contexte démographique et économique",
-        nav_label="07 — Démographie & économie",
+        title="05 — Contexte démographique & économique",
+        nav_label="05 — Démographie & économie",
         script_path="pages/economic_context.py",
         url_path="contexte-demographique-economique",
         icon=":material/public:",
         uses_global_filters=True,
     ),
-    # ── DATA SCIENCE & INTELLIGENCE PRÉDICTIVE ───────────────────────────────
+    # ── DATA SCIENCE & PRÉVISION ─────────────────────────────────────────────
     PageSpec(
-        code="08",
-        category="DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
-        title="08 — Analyse statistique avancée",
-        nav_label="08 — Analyse statistique",
+        code="06",
+        category="DATA SCIENCE & PRÉVISION",
+        title="06 — Analyse statistique ciblée",
+        nav_label="06 — Analyse statistique",
         script_path="pages/statistical_intelligence.py",
         url_path="analyse-statistique",
         icon=":material/query_stats:",
         uses_global_filters=False,
     ),
     PageSpec(
-        code="09",
-        category="DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
-        title="09 — Prévisions et intelligence prédictive",
-        nav_label="09 — Prévisions & ML",
+        code="07",
+        category="DATA SCIENCE & PRÉVISION",
+        title="07 — Prévisions et scénarios",
+        nav_label="07 — Prévisions & scénarios",
         script_path="pages/forecasting.py",
         url_path="previsions-mobilite",
         icon=":material/auto_graph:",
         uses_global_filters=False,
     ),
-    # ── AIDE À LA DÉCISION ───────────────────────────────────────────────────
+    # ── DONNÉES & MÉTHODOLOGIE ───────────────────────────────────────────────
     PageSpec(
-        code="10",
-        category="AIDE À LA DÉCISION",
-        title="10 — Synthèse analytique et recommandations",
-        nav_label="10 — Synthèse & décisions",
-        script_path="pages/analytical_summary.py",
-        url_path="synthese-recommandations",
-        icon=":material/insights:",
-        uses_global_filters=True,
-    ),
-    # ── DONNÉES & TRANSPARENCE ───────────────────────────────────────────────
-    PageSpec(
-        code="11",
-        category="DONNÉES & TRANSPARENCE",
-        title="11 — Fiabilité et traçabilité des données",
-        nav_label="11 — Fiabilité & qualité",
-        script_path="pages/data_quality.py",
-        url_path="fiabilite-qualite",
+        code="08",
+        category="DONNÉES & MÉTHODOLOGIE",
+        title="08 — Données, qualité & sources",
+        nav_label="08 — Données & sources",
+        script_path="pages/data_explorer.py",
+        url_path="donnees-methodologie",
         icon=":material/verified:",
         uses_global_filters=True,
-    ),
-    PageSpec(
-        code="12",
-        category="DONNÉES & TRANSPARENCE",
-        title="12 — Exploration et exportation",
-        nav_label="12 — Explorateur & export",
-        script_path="pages/data_explorer.py",
-        url_path="exploration-export",
-        icon=":material/table_view:",
-        uses_global_filters=True,
-    ),
-    PageSpec(
-        code="13",
-        category="DONNÉES & TRANSPARENCE",
-        title="13 — Méthodologie et sources",
-        nav_label="13 — Méthodologie & sources",
-        script_path="pages/methodology.py",
-        url_path="methodologie-sources",
-        icon=":material/menu_book:",
-        uses_global_filters=False,
-    ),
-    PageSpec(
-        code="14",
-        category="DONNÉES & TRANSPARENCE",
-        title="14 — À propos et contributions du groupe",
-        nav_label="14 — À propos & groupe",
-        script_path="pages/about.py",
-        url_path="a-propos-groupe",
-        icon=":material/groups:",
-        uses_global_filters=False,
     ),
 )
 

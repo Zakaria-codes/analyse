@@ -236,6 +236,7 @@ def render_section_09_territorial(
     section_intro: Callable,
     show_header: bool = True,
     show_group_tab: bool = True,
+    show_sources_tab: bool = True,
 ) -> None:
     """Point d'entrée UI complet de la Cartographie territoriale et intelligence géographique."""
     if show_header:
@@ -264,13 +265,18 @@ def render_section_09_territorial(
     tab_labels = [
         "Carte interactive & Territoires",
         "Analyse spatiale & Accessibilité",
-        "Sources SIG, Validation & Couverture",
     ]
+    if show_sources_tab:
+        tab_labels.append("Sources SIG, Validation & Couverture")
     if show_group_tab:
         tab_labels.append("Contributions du groupe & Documents")
     tabs_created = st.tabs(tab_labels)
-    tab_map, tab_spatial, tab_sources = tabs_created[0], tabs_created[1], tabs_created[2]
-    tab_group = tabs_created[3] if show_group_tab else None
+    tab_map, tab_spatial = tabs_created[0], tabs_created[1]
+    next_idx = 2
+    tab_sources = tabs_created[next_idx] if show_sources_tab else None
+    if show_sources_tab:
+        next_idx += 1
+    tab_group = tabs_created[next_idx] if show_group_tab else None
 
     # Initialisation de l'état de vue cartographique (conservation position/zoom)
     st.session_state.setdefault("geo_center", list(DEFAULT_CENTER))
@@ -278,11 +284,16 @@ def render_section_09_territorial(
     st.session_state.setdefault("geo_last_territory_key", "all")
     st.session_state.setdefault("geo_prev_viz_mode", VIZ_MODES[0])
 
-    # Plage d'années issue de la sélection globale ou du dataset
+    # Plage d'années : préférer 2024 par défaut (année RGPH + ouvertures T3/T4/BW1–2, zéro bascule cachée sur 2026)
     avail_years_df = sorted(filtered_df["Annee"].dropna().astype(int).unique().tolist())
     if not avail_years_df:
         avail_years_df = sorted(full_df["Annee"].dropna().astype(int).unique().tolist())
-    default_geo_year = max(avail_years_df) if avail_years_df else 2025
+    if 2024 in avail_years_df:
+        default_geo_year = 2024
+    elif 2025 in avail_years_df:
+        default_geo_year = 2025
+    else:
+        default_geo_year = max(avail_years_df) if avail_years_df else 2024
 
     # =========================================================================
     # ONGLET 1 : CARTE INTERACTIVE & COMPARAISON TERRITORIALE
@@ -309,43 +320,37 @@ def render_section_09_territorial(
             )
             join_diag = validate_csv_geo_join(full_df, provinces_gdf, mapping_df=mapping_df)
 
-            gk1, gk2, gk3, gk4, gk5 = st.columns(5)
+            gk1, gk2, gk3, gk4 = st.columns(4)
             gk1.metric(
                 "Territoires couverts",
                 f"{join_diag['matched_provinces_count']} / {spatial_summary_kpi.get('total_provinces', 9)}",
                 help="Préfectures et provinces de la région Casablanca–Settat présentes en GeoJSON et reliées au CSV.",
             )
             gk2.metric(
-                f"Stations cartographiées ({selected_year_state})",
+                f"Points d'arrêt / quais OSM ({selected_year_state})",
                 _fmt_int(spatial_summary_kpi.get("total_stations", 0)),
                 help=(
                     f"Tramway : {spatial_summary_kpi.get('total_tram_stations', 0)} · "
                     f"Busway : {spatial_summary_kpi.get('total_busway_stations', 0)} · "
                     f"Gares ONCF : {spatial_summary_kpi.get('total_rail_stations', 0)} "
-                    "(stations OSM ouvertes à l'année sélectionnée)."
+                    "(points/quais OSM par sens, distincts des stations commerciales opérateur)."
                 ),
             )
             gk3.metric(
-                f"Axes / lignes ({selected_year_state})",
+                f"Axes / lignes OSM ({selected_year_state})",
                 _fmt_int(spatial_summary_kpi.get("total_routes", 0)),
                 help="Nombre de lignes/axes structurants cartographiés OSM actifs sur l'année sélectionnée.",
             )
             gk4.metric(
-                "Linéaire cartographié OSM",
+                "Linéaire voies OSM (aller-retour)",
                 f"{spatial_summary_kpi.get('total_mapped_km', 0.0):.1f} km",
                 help=(
-                    "Couverture partielle/cartographiée OSM (UTM 29N) : "
+                    "Linéaire cumulé des voies cartographiées OSM en UTM 29N (double voie aller-retour, ≈2× le linéaire commercial) : "
                     f"Tramway {spatial_summary_kpi.get('km_tramway', 0)} km · "
                     f"Busway {spatial_summary_kpi.get('km_busway', 0)} km · "
                     f"Rail ONCF {spatial_summary_kpi.get('km_railway', 0)} km · "
-                    f"Autoroutes {spatial_summary_kpi.get('km_highways', 0)} km. "
-                    "Distinct des totaux commerciaux officiels."
+                    f"Autoroutes {spatial_summary_kpi.get('km_highways', 0)} km."
                 ),
-            )
-            gk5.metric(
-                "Couverture géodata CSV",
-                f"{join_diag['coverage_pct']:.1f}%",
-                help=f"{join_diag['mapped_csv_zones']} / {join_diag['total_csv_zones']} libellés Zone du CSV normalisés dans territory_mapping.csv.",
             )
 
             # Mise en page 75 % carte / 25 % panneau de filtres & infos (adaptatif mobile via Streamlit columns)
@@ -353,24 +358,33 @@ def render_section_09_territorial(
 
             with ctrl_col:
                 st.markdown("#### Paramètres SIG")
+                ui_viz_modes = [
+                    "Carte des infrastructures",
+                    "Choroplèthe territoriale",
+                    "Carte de saturation",
+                    "Carte de sécurité routière",
+                ]
                 viz_mode = st.selectbox(
                     "Mode de visualisation",
-                    options=VIZ_MODES,
+                    options=ui_viz_modes,
                     index=0,
                     key="geo_viz_mode",
                 )
+                ui_basemaps = [k for k in ("Clair (Esri Light Gray)", "Rue standard (OpenStreetMap)") if k in BASEMAPS] or list(BASEMAPS.keys())
                 basemap_name = st.selectbox(
                     "Fond de carte",
-                    options=list(BASEMAPS.keys()),
+                    options=ui_basemaps,
                     index=0,
                     key="geo_basemap",
                 )
 
-                # Filtres temporels
+                # Filtres temporels (défaut 2024 pour éviter la bascule cachée sur 2026)
+                years_desc = sorted(avail_years_df, reverse=True)
+                default_year_idx = years_desc.index(default_geo_year) if default_geo_year in years_desc else 0
                 geo_year = st.selectbox(
                     "Année d'analyse",
-                    options=sorted(avail_years_df, reverse=True),
-                    index=0,
+                    options=years_desc,
+                    index=default_year_idx,
                     key="geo_filter_year",
                 )
                 geo_month_code = st.selectbox(
@@ -395,31 +409,10 @@ def render_section_09_territorial(
                 )
                 selected_province_id = None if sel_prov_key == "all" else sel_prov_key
 
-                # Filtre commune (si disponible)
-                selected_municipality_id = None
-                if muni_gdf is not None and not muni_gdf.empty:
-                    m_sub = (
-                        muni_gdf[muni_gdf["province_id"] == selected_province_id]
-                        if selected_province_id and "province_id" in muni_gdf.columns
-                        else muni_gdf
-                    )
-                    muni_options = {"all": f"Toutes les communes ({len(m_sub)})"}
-                    for _, mr in m_sub.sort_values("name_fr").iterrows():
-                        muni_options[str(mr["municipality_id"])] = str(mr["name_fr"])
-                    sel_muni_key = st.selectbox(
-                        "Commune / Municipalité",
-                        options=list(muni_options.keys()),
-                        format_func=lambda k: muni_options[k],
-                        key="geo_filter_municipality",
-                    )
-                    selected_municipality_id = None if sel_muni_key == "all" else sel_muni_key
-
                 # Sélecteur d'indicateur statistique
                 prov_ind_keys = [k for k, sp in GEO_INDICATORS.items() if sp.granularity == "province"]
                 if viz_mode == "Carte de sécurité routière":
                     ind_choices = ["accidents", "deces", "blesses"]
-                elif viz_mode == "Carte démographique":
-                    ind_choices = ["population_density", "population"]
                 else:
                     ind_choices = prov_ind_keys
 
@@ -433,17 +426,7 @@ def render_section_09_territorial(
                     key=f"geo_ind_{viz_mode}",
                 )
 
-                # Filtre statut de fiabilité
-                st_options = sorted(filtered_df["Statut_Label"].dropna().unique().tolist()) if "Statut_Label" in filtered_df.columns else []
-                geo_statuses = st.multiselect(
-                    "Statut de fiabilité (SIG)",
-                    options=st_options,
-                    default=[],
-                    placeholder="Tous les statuts actifs",
-                    key="geo_filter_statuses",
-                )
-
-                # Couches activables indépendamment (MI-073 : une seule source d'initialisation via session_state)
+                # Couches activables indépendamment
                 mode_changed = st.session_state.get("geo_prev_viz_mode") != viz_mode
                 defaults_for_mode = _default_layers_for_mode(viz_mode)
                 for lk, lv in defaults_for_mode.items():
@@ -453,24 +436,51 @@ def render_section_09_territorial(
                 if mode_changed:
                     st.session_state["geo_prev_viz_mode"] = viz_mode
 
-                with st.expander("Couches géographiques & options", expanded=False):
+                selected_municipality_id = None
+                geo_statuses: list[str] = []
+                with st.expander("Couches géographiques & options avancées", expanded=False):
                     active_layers = {
                         "region": st.checkbox("Limite régionale MA-06", key="geo_layer_region"),
                         "provinces": st.checkbox("Provinces & Préfectures", key="geo_layer_provinces"),
-                        "municipalities": st.checkbox("Communes / Municipalités", key="geo_layer_municipalities"),
-                        "tramway_routes": st.checkbox("Tramway T1–T4 (tracés)", key="geo_layer_tramway_routes"),
-                        "tramway_stations": st.checkbox("Stations Tramway (OSM)", key="geo_layer_tramway_stations"),
-                        "busway_routes": st.checkbox("Busway BW1–BW2 (tracés)", key="geo_layer_busway_routes"),
-                        "busway_stations": st.checkbox("Stations Busway (OSM)", key="geo_layer_busway_stations"),
+                        "municipalities": st.checkbox("Communes / Municipalités (153)", key="geo_layer_municipalities"),
+                        "tramway_routes": st.checkbox("Tramway T1–T4 (voies OSM)", key="geo_layer_tramway_routes"),
+                        "tramway_stations": st.checkbox("Points d'arrêt Tramway (OSM)", key="geo_layer_tramway_stations"),
+                        "busway_routes": st.checkbox("Busway BW1–BW2 (voies OSM)", key="geo_layer_busway_routes"),
+                        "busway_stations": st.checkbox("Points/quais Busway (OSM)", key="geo_layer_busway_stations"),
                         "railway_routes": st.checkbox("Voies ferrées ONCF", key="geo_layer_railway_routes"),
                         "railway_stations": st.checkbox("Gares ferroviaires ONCF", key="geo_layer_railway_stations"),
                         "highways": st.checkbox("Autoroutes ADM (A3, A31…)", key="geo_layer_highways"),
-                        "highway_nodes": st.checkbox("Échangeurs & péages", key="geo_layer_highway_nodes"),
+                        "highway_nodes": st.checkbox("Échangeurs & péages (124)", key="geo_layer_highway_nodes"),
                         "major_roads": st.checkbox("Routes nationales & rég.", key="geo_layer_major_roads"),
                         "buffers": st.checkbox("Zones tampons accessibilité", key="geo_layer_buffers"),
                     }
+                    if muni_gdf is not None and not muni_gdf.empty:
+                        m_sub = (
+                            muni_gdf[muni_gdf["province_id"] == selected_province_id]
+                            if selected_province_id and "province_id" in muni_gdf.columns
+                            else muni_gdf
+                        )
+                        muni_options = {"all": f"Toutes les communes ({len(m_sub)})"}
+                        for _, mr in m_sub.sort_values("name_fr").iterrows():
+                            muni_options[str(mr["municipality_id"])] = str(mr["name_fr"])
+                        sel_muni_key = st.selectbox(
+                            "Zoom commune",
+                            options=list(muni_options.keys()),
+                            format_func=lambda k: muni_options[k],
+                            key="geo_filter_municipality",
+                        )
+                        selected_municipality_id = None if sel_muni_key == "all" else sel_muni_key
+
+                    st_options = sorted(filtered_df["Statut_Label"].dropna().unique().tolist()) if "Statut_Label" in filtered_df.columns else []
+                    geo_statuses = st.multiselect(
+                        "Statut de fiabilité (SIG)",
+                        options=st_options,
+                        default=[],
+                        placeholder="Tous les statuts",
+                        key="geo_filter_statuses",
+                    )
                     allow_fallback = st.checkbox(
-                        "Autoriser la bascule vers la dernière année antérieure disponible",
+                        "Autoriser la bascule vers la dernière année disponible",
                         value=True,
                         key="geo_allow_fallback",
                     )
@@ -483,7 +493,7 @@ def render_section_09_territorial(
                         key="geo_buffer_radius",
                     )
                     use_clustering = st.checkbox(
-                        "Regrouper les stations (Clustering)",
+                        "Regrouper les points d'arrêt (Clustering)",
                         value=True,
                         key="geo_use_clustering",
                     )
@@ -623,11 +633,9 @@ def render_section_09_territorial(
 
                 st.caption(
                     "Sources cartographiques : © OpenStreetMap contributors (ODbL, extrait Geofabrik 2026) · "
-                    "Dates d'ouverture vérifiées (AUD-043) : Tramway T1–T4 (2012–2024), Busway BW1–BW2 (mars 2024), Autoroute A3/A31 (2001 / nov. 2025). "
-                    "Les couches ferroviaires ONCF, routes N/R et nœuds autoroutiers constituent un instantané statique OSM 2026 "
-                    "(dates d'ouverture individuelles non documentées ; les gares ONCF ne sont pas certifiées comme corridor TNR). "
-                    "Dégradation hors ligne (AUD-064) : si les tuiles cartographiques externes (CartoDB / OSM) sont bloquées par le réseau, "
-                    "les classements territoriaux et analyses spatiales GeoPandas ci-dessous restent 100 % accessibles localement."
+                    "Dates d'ouverture vérifiées : Tramway T1–T4 (2012–2024), Busway BW1–BW2 (mars 2024), Autoroute A3/A31 (2001 / nov. 2025). "
+                    "Les couches ferroviaires ONCF, routes N/R et échangeurs constituent un instantané OSM 2026. "
+                    "En mode hors ligne, les classements territoriaux et analyses spatiales GeoPandas ci-dessous restent 100 % accessibles localement."
                 )
 
             # Encadré synthèse du territoire sélectionné dans la colonne de droite
@@ -744,13 +752,20 @@ def render_section_09_territorial(
 
             sc1, sc2, sc3, sc4 = st.columns(4)
             sc1.metric("Points d'arrêt Tramway (OSM)", _fmt_int(spatial_sum.get("total_tram_stations", 0)))
-            sc2.metric("Points d'arrêt Busway (OSM)", _fmt_int(spatial_sum.get("total_busway_stations", 0)))
+            sc2.metric("Points/quais Busway (OSM)", _fmt_int(spatial_sum.get("total_busway_stations", 0)))
             sc3.metric("Gares ONCF (OSM)", _fmt_int(spatial_sum.get("total_rail_stations", 0)))
-            sc4.metric("Linéaire structurant OSM", f"{spatial_sum.get('total_mapped_km', 0.0):.1f} km")
+            sc4.metric("Linéaire voies OSM (aller-retour)", f"{spatial_sum.get('total_mapped_km', 0.0):.1f} km")
 
+            bw_pts = int(spatial_sum.get("total_busway_stations", 0))
+            bw_note = (
+                f" (ex. {bw_pts} points/quais OSM Busway par sens contre 42 stations commerciales dans le CSV)"
+                if bw_pts > 0
+                else ""
+            )
             st.caption(
-                "Distinction MI-023 : les décomptes OSM recensent les points d'arrêt/quais cartographiés "
-                "(ex. 78 points OSM Busway incluant quais par sens contre 42 stations opérateur dans le CSV)."
+                "Précision méthodologique OSM : les décomptes recensent les points d'arrêt/quais par sens"
+                + bw_note
+                + ", et les longueurs cumulent les voies aller-retour cartographiées (distinctes du linéaire commercial)."
             )
 
             st.markdown(
@@ -770,48 +785,49 @@ def render_section_09_territorial(
             )
 
     # =========================================================================
-    # ONGLET 3 : SOURCES SIG, VALIDATION & COUVERTURE
+    # ONGLET 3 : SOURCES SIG, VALIDATION & COUVERTURE (optionnel ; déplacé en P08)
     # =========================================================================
-    with tab_sources:
-        st.markdown("#### Couverture des couches géographiques locales")
-        avail_df = get_layer_availability()
-        render_dataframe(styled_table(avail_df))
+    if tab_sources is not None:
+        with tab_sources:
+            st.markdown("#### Couverture des couches géographiques locales")
+            avail_df = get_layer_availability()
+            render_dataframe(styled_table(avail_df))
 
-        st.markdown("#### Contrôle de validation géométrique et CRS (WGS84 EPSG:4326)")
-        val_results = validate_all_layers()
-        val_rows = [
-            {
-                "Couche": r.layer_key,
-                "Statut": "Valide" if r.is_valid else ("Absente" if not r.exists else "Avertissement"),
-                "Entités": r.feature_count,
-                "CRS WGS84": "Oui" if r.crs_valid else "Non",
-                "Géométries invalides": r.invalid_geometries,
-                "Hors emprise": r.out_of_bounds_geometries,
-                "Doublons ID": r.duplicate_ids,
-            }
-            for r in val_results.values()
-        ]
-        render_dataframe(styled_table(pd.DataFrame(val_rows)))
+            st.markdown("#### Contrôle de validation géométrique et CRS (WGS84 EPSG:4326)")
+            val_results = validate_all_layers()
+            val_rows = [
+                {
+                    "Couche": r.layer_key,
+                    "Statut": "Valide" if r.is_valid else ("Absente" if not r.exists else "Avertissement"),
+                    "Entités": r.feature_count,
+                    "CRS WGS84": "Oui" if r.crs_valid else "Non",
+                    "Géométries invalides": r.invalid_geometries,
+                    "Hors emprise": r.out_of_bounds_geometries,
+                    "Doublons ID": r.duplicate_ids,
+                }
+                for r in val_results.values()
+            ]
+            render_dataframe(styled_table(pd.DataFrame(val_rows)))
 
-        if sources_registry:
-            st.markdown("#### Registre de provenance, licences et limites")
-            ps = sources_registry.get("primary_source", {})
-            st.markdown(
-                f"- **Source géométrique principale** : {ps.get('name', 'OpenStreetMap')} — "
-                f"Licence : `{ps.get('license', 'ODbL 1.0')}` — "
-                f"Date de collecte UTC : `{sources_registry.get('collected_at_utc', '—')}`\n"
-                f"- **Systèmes de coordonnées** : Sortie cartographique `{sources_registry.get('crs_output', 'EPSG:4326')}` · "
-                f"Calculs métriques `{sources_registry.get('crs_metric_calculations', 'EPSG:32629')}`"
-            )
-            lims = sources_registry.get("limitations", [])
-            if lims:
-                st.markdown("**Limites méthodologiques documentées :**")
-                for lim in lims:
-                    st.markdown(f"- {lim}")
+            if sources_registry:
+                st.markdown("#### Registre de provenance, licences et limites")
+                ps = sources_registry.get("primary_source", {})
+                st.markdown(
+                    f"- **Source géométrique principale** : {ps.get('name', 'OpenStreetMap')} — "
+                    f"Licence : `{ps.get('license', 'ODbL 1.0')}` — "
+                    f"Date de collecte UTC : `{sources_registry.get('collected_at_utc', '—')}`\n"
+                    f"- **Systèmes de coordonnées** : Sortie cartographique `{sources_registry.get('crs_output', 'EPSG:4326')}` · "
+                    f"Calculs métriques `{sources_registry.get('crs_metric_calculations', 'EPSG:32629')}`"
+                )
+                lims = sources_registry.get("limitations", [])
+                if lims:
+                    st.markdown("**Limites méthodologiques documentées :**")
+                    for lim in lims:
+                        st.markdown(f"- {lim}")
 
-        if not mapping_df.empty:
-            with st.expander("Table canonique de correspondance CSV <-> GeoJSON (33 zones)"):
-                render_dataframe(styled_table(mapping_df))
+            if not mapping_df.empty:
+                with st.expander("Table canonique de correspondance CSV <-> GeoJSON (33 zones)"):
+                    render_dataframe(styled_table(mapping_df))
 
     # =========================================================================
     # ONGLET 4 : CONTRIBUTIONS DU GROUPE (PRÉSERVÉ SI AFFICHÉ EN MODE AUTONOME)

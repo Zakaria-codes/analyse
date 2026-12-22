@@ -79,22 +79,40 @@ def render_dataframe(dataframe: Any, hide_index: bool = True, **kwargs: Any) -> 
 
 
 def styled_table(dataframe: pd.DataFrame, max_cells: int = 12000):
-    """Applique un formatage typographique uniforme aux DataFrames Pandas."""
+    """Applique un formatage typographique uniforme aux DataFrames Pandas sans afficher 'None'."""
     if dataframe is None or dataframe.empty:
         return dataframe
-    if dataframe.shape[0] * dataframe.shape[1] > max_cells:
-        return dataframe
+    work = dataframe.copy()
+    # Remplacer les valeurs manquantes dans les colonnes textuelles/objets par "—"
+    for col in work.columns:
+        if not pd.api.types.is_numeric_dtype(work[col]) and not pd.api.types.is_datetime64_any_dtype(work[col]):
+            work[col] = work[col].where(work[col].notna(), "—")
+            work[col] = work[col].replace({"None": "—", "nan": "—", "NaN": "—", "": "—"})
 
-    fmt_map: dict[str, str] = {}
-    for col in dataframe.columns:
-        if pd.api.types.is_float_dtype(dataframe[col]):
-            fmt_map[col] = "{:,.2f}"
-        elif pd.api.types.is_integer_dtype(dataframe[col]) and col not in ("Annee", "Année", "Mois", "Première année active", "Dernière année active"):
-            fmt_map[col] = "{:,}"
+    if work.shape[0] * work.shape[1] > max_cells:
+        return work
+
+    year_like_cols = {
+        "Annee",
+        "Année",
+        "Mois",
+        "Première année active",
+        "Dernière année active",
+        "Mois actifs",
+        "Mois communs",
+        "Mois historiques actifs",
+        "Zones",
+    }
+    fmt_map: dict[str, Any] = {}
+    for col in work.columns:
+        if pd.api.types.is_float_dtype(work[col]):
+            fmt_map[col] = lambda v: "—" if pd.isna(v) else f"{v:,.2f}".replace(",", " ")
+        elif pd.api.types.is_integer_dtype(work[col]) and col not in year_like_cols:
+            fmt_map[col] = lambda v: "—" if pd.isna(v) else f"{int(v):,}".replace(",", " ")
     try:
-        return dataframe.style.format(fmt_map, na_rep="—")
+        return work.style.format(fmt_map, na_rep="—")
     except Exception:
-        return dataframe
+        return work
 
 
 def positive_mean(series: pd.Series) -> float | None:
@@ -119,6 +137,22 @@ def format_number(value: float | int | None, decimals: int = 1) -> str:
     if value is None or pd.isna(value):
         return "—"
     return f"{value:,.{decimals}f}".replace(",", " ")
+
+
+def format_compact_number(value: float | int | None, decimals: int = 2, signed: bool = False) -> str:
+    """Formate les grands nombres en k / M / Md pour éviter toute troncature dans les cartes KPI."""
+    if value is None or pd.isna(value):
+        return "—"
+    v = float(value)
+    sign = "+" if (signed and v > 0) else ("−" if v < 0 else "")
+    av = abs(v)
+    if av >= 1e9:
+        return f"{sign}{av / 1e9:.{decimals}f} Md"
+    if av >= 1e6:
+        return f"{sign}{av / 1e6:.{decimals}f} M"
+    if av >= 1e4:
+        return f"{sign}{av / 1e3:.1f} k"
+    return f"{sign}{av:,.{decimals}f}".replace(",", " ")
 
 
 def build_series_column(dataframe: pd.DataFrame) -> pd.DataFrame:
@@ -150,24 +184,24 @@ def apply_plotly_theme(
     if fig.layout.title and fig.layout.title.text:
         raw_title = str(fig.layout.title.text)
 
-    # MI-061 : retour à la ligne contrôlé des titres et sous-titres pour éviter tout débordement SVG à 768 px et 390 px
+    # Retour à la ligne équilibré des titres/sous-titres (évite l'écrasement vertical desktop et le débordement mobile)
     title_lines = 1
     if raw_title and "<br>" not in raw_title and not raw_title.startswith("<b>"):
-        wrapped = textwrap.wrap(raw_title, width=32, break_long_words=False, break_on_hyphens=False)
+        wrapped = textwrap.wrap(raw_title, width=68, break_long_words=False, break_on_hyphens=False)
         title_lines = max(1, len(wrapped))
         wrapped_html = "<br>".join(wrapped)
         if subtitle:
-            sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=38, break_long_words=False))
+            sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=82, break_long_words=False))
             full_title = f"<b>{wrapped_html}</b><br><span style='font-size:11px;color:{COLORS['muted']};'>{sub_wrapped}</span>"
             title_lines += sub_wrapped.count("<br>") + 1
         else:
             full_title = f"<b>{wrapped_html}</b>"
     elif subtitle and raw_title and "<br>" not in raw_title:
-        sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=38, break_long_words=False))
+        sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=82, break_long_words=False))
         full_title = f"<b>{raw_title}</b><br><span style='font-size:11px;color:{COLORS['muted']};'>{sub_wrapped}</span>"
         title_lines = 2 + sub_wrapped.count("<br>")
     elif subtitle and not raw_title:
-        sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=38, break_long_words=False))
+        sub_wrapped = "<br>".join(textwrap.wrap(subtitle, width=82, break_long_words=False))
         full_title = f"<span style='font-size:11px;color:{COLORS['muted']};'>{sub_wrapped}</span>"
         title_lines = 1 + sub_wrapped.count("<br>")
     elif raw_title and not raw_title.startswith("<b>"):
@@ -177,13 +211,14 @@ def apply_plotly_theme(
         full_title = raw_title
         title_lines = max(1, raw_title.count("<br>") + 1) if raw_title else 1
 
-    legend_bottom_margin = 62
+    legend_bottom_margin = 56
     if show_legend and not is_pie and n_traces > 1:
-        legend_bottom_margin = 114 if n_traces <= 6 else 148
+        legend_bottom_margin = 104 if n_traces <= 6 else 138
     if source_note:
-        legend_bottom_margin += 24
+        legend_bottom_margin += 22
 
-    top_margin = max(62, 42 + title_lines * 22)
+    top_margin = max(56, 36 + title_lines * 20)
+    legend_y = -0.30 if (is_bar or n_traces >= 5) else -0.26
     fig.update_layout(
         template="plotly_white",
         autosize=True,
@@ -191,10 +226,10 @@ def apply_plotly_theme(
             text=full_title,
             x=0.0,
             xanchor="left",
-            y=0.96,
+            y=0.97,
             yanchor="top",
             pad=dict(t=4, l=4),
-            font=dict(family=TYPOGRAPHY["font_family"], size=13.0, color=COLORS["navy"]),
+            font=dict(family=TYPOGRAPHY["font_family"], size=13.5, color=COLORS["navy"]),
         ),
         font=dict(family=TYPOGRAPHY["font_family"], size=TYPOGRAPHY["axis_title_size"], color=COLORS["ink"]),
         paper_bgcolor=COLORS["surface"],
@@ -209,7 +244,7 @@ def apply_plotly_theme(
         legend=dict(
             orientation="h",
             yanchor="top",
-            y=-0.34 if not is_bar else -0.36,
+            y=legend_y,
             xanchor="left",
             x=0.0,
             bgcolor="rgba(255,255,255,0)",
@@ -260,12 +295,18 @@ def style_figure(fig: go.Figure, height: int = 410) -> go.Figure:
 def compute_transport_comparison(
     filtered_df: pd.DataFrame,
     include_benchmarks: bool = False,
+    exclude_composite: bool = True,
 ) -> pd.DataFrame:
     """
-    Calcule le tableau comparatif multimodal avec période active réelle (hors zéros pré-ouverture)
-    et agrégation par date pour les segments collectifs multi-zones (MI-026).
+    Calcule le tableau comparatif multimodal avec période active réelle (hors zéros pré-ouverture),
+    exclusion par défaut du segment agrégé TCSP_Casa_Combine (anti-double comptage) et agrégation
+    par date pour les segments collectifs multi-zones.
     """
+    import numpy as np
+
     source = filtered_df[filtered_df["Segment"].isin(TRANSPORT_SEGMENTS)].copy()
+    if exclude_composite:
+        source = source[source["Segment"] != "TCSP_Casa_Combine"]
     if not include_benchmarks:
         source = source[~source["Est_Benchmark_National"]]
     if source.empty:
@@ -290,8 +331,6 @@ def compute_transport_comparison(
         for c in op_cols:
             active_mask = active_mask | (pd.to_numeric(part[c], errors="coerce").fillna(0) > 0)
 
-        # AUD-016 : si la sélection ne contient que des mois pré-ouverture (aucune activité positive),
-        # ne PAS basculer sur `part` en prétendant des mois actifs : déclarer 0 mois actif.
         if not active_mask.any():
             y_min, y_max = int(part["Annee"].min()), int(part["Annee"].max())
             period_str = f"Pré-ouverture ({y_min})" if y_min == y_max else f"Pré-ouverture ({y_min}–{y_max})"
@@ -301,14 +340,14 @@ def compute_transport_comparison(
                     "Période active": period_str,
                     "Mois actifs": 0,
                     "Zones": int(part["Zone"].dropna().nunique()) if "Zone" in part.columns else 1,
-                    "Flux jour moyen": None,
-                    "Voyageurs / mois moyen": None,
-                    "Indice Base 100 moyen": None,
-                    "Temps moyen (min)": None,
-                    "Saturation moyenne (%)": None,
-                    "Réseau moyen (km)": None,
-                    "Flotte moyenne": None,
-                    "Tarif moyen (MAD)": None,
+                    "Flux jour moyen": np.nan,
+                    "Voyageurs / mois moyen": np.nan,
+                    "Indice Base 100 moyen": np.nan,
+                    "Temps moyen (min)": np.nan,
+                    "Saturation moyenne (%)": np.nan,
+                    "Réseau moyen (km)": np.nan,
+                    "Flotte moyenne": np.nan,
+                    "Tarif moyen (MAD)": np.nan,
                 }
             )
             continue
@@ -319,14 +358,12 @@ def compute_transport_comparison(
         segs_part = set(active_part["Segment"].dropna().astype(str).unique()) if "Segment" in active_part.columns else set()
         is_additive_multi_zone = bool(segs_part) and segs_part.issubset(DISJOINT_ADDITIVE_SEGMENTS) and n_zones > 1
 
-        # Pour les flux collectifs multi-zones (ex: Train Régional ONCF 3 provinces), sommer par date avant la moyenne mensuelle
         voy_pos = active_part[pd.to_numeric(active_part["Voyageurs_Mois"], errors="coerce") > 0]
         if not voy_pos.empty and n_zones > 1 and "Date" in voy_pos.columns:
             voy_monthly_mean = float(voy_pos.groupby("Date")["Voyageurs_Mois"].sum().mean())
         else:
             voy_monthly_mean = positive_mean(active_part["Voyageurs_Mois"])
 
-        # AUD-015 & AUD-001 : pondération calendaire exacte (28/29/30/31 j) après somme spatiale si multi-zone additif
         flux_daily_mean = compute_day_weighted_rate(
             active_part,
             "Usagers_ou_Vehicules_Jour_Estime",
@@ -335,8 +372,9 @@ def compute_transport_comparison(
             positive_only=True,
         )
 
-        def _opt_pos_mean(col_name: str, frame: pd.DataFrame = part) -> float | None:
-            return positive_mean(frame[col_name]) if col_name in frame.columns else None
+        def _opt_pos_mean(col_name: str, frame: pd.DataFrame = part) -> float:
+            val = positive_mean(frame[col_name]) if col_name in frame.columns else None
+            return float(val) if val is not None else np.nan
 
         y_min, y_max = int(active_part["Annee"].min()), int(active_part["Annee"].max())
         period_str = f"{y_min}" if y_min == y_max else f"{y_min}–{y_max}"
@@ -346,8 +384,8 @@ def compute_transport_comparison(
                 "Période active": period_str,
                 "Mois actifs": n_active_months,
                 "Zones": n_zones,
-                "Flux jour moyen": flux_daily_mean,
-                "Voyageurs / mois moyen": voy_monthly_mean,
+                "Flux jour moyen": float(flux_daily_mean) if flux_daily_mean is not None else np.nan,
+                "Voyageurs / mois moyen": float(voy_monthly_mean) if voy_monthly_mean is not None else np.nan,
                 "Indice Base 100 moyen": _opt_pos_mean("Indice_Frequentation_Base100"),
                 "Temps moyen (min)": _opt_pos_mean("Temps_Trajet_Moyen_Min"),
                 "Saturation moyenne (%)": _opt_pos_mean("Taux_Saturation_Pct"),
@@ -356,6 +394,62 @@ def compute_transport_comparison(
                 "Tarif moyen (MAD)": _opt_pos_mean("Tarif_Moyen_MAD"),
             }
         )
+    return pd.DataFrame(rows)
+
+
+def compute_full_year_variations(
+    filtered_df: pd.DataFrame,
+    include_benchmarks: bool = False,
+) -> pd.DataFrame:
+    """
+    Calcule les variations historiques uniquement entre années pleines (12 mois actifs) pour éviter
+    des pourcentages artificiels liés à une année de lancement partielle (ex. déc. 2012 Tramway).
+    """
+    import numpy as np
+
+    src = filtered_df[
+        filtered_df["Segment"].isin(TRANSPORT_SEGMENTS)
+        & (filtered_df["Segment"] != "TCSP_Casa_Combine")
+    ].copy()
+    if not include_benchmarks:
+        src = src[~src["Est_Benchmark_National"]]
+    if src.empty:
+        return pd.DataFrame()
+
+    def _full_year_span_chg(frame: pd.DataFrame, col: str) -> tuple[str, float]:
+        if col not in frame.columns:
+            return "—", np.nan
+        pos = frame[pd.to_numeric(frame[col], errors="coerce") > 0].copy()
+        if pos.empty:
+            return "—", np.nan
+        by_y = pos.groupby("Annee").agg(val=(col, "mean"), n_m=("Mois", "nunique")).sort_index()
+        full_y = by_y[by_y["n_m"] >= 12]
+        if len(full_y) < 2:
+            return "—", np.nan
+        # Si la série est strictement constante (ex. temps de trajet de référence), le signaler
+        if np.isclose(float(full_y["val"].min()), float(full_y["val"].max())):
+            return f"{int(full_y.index[0])}–{int(full_y.index[-1])} (constant)", 0.0
+        chg = safe_pct_change(float(full_y["val"].iloc[0]), float(full_y["val"].iloc[-1]))
+        return f"{int(full_y.index[0])}–{int(full_y.index[-1])}", (float(chg) if chg is not None else np.nan)
+
+    rows = []
+    for mode in sorted(src["Mode"].dropna().unique()):
+        mdata = src[src["Mode"] == mode]
+        span_f, cf = _full_year_span_chg(mdata, "Usagers_ou_Vehicules_Jour_Estime")
+        span_s, cs = _full_year_span_chg(mdata, "Taux_Saturation_Pct")
+        span_t, ct = _full_year_span_chg(mdata, "Temps_Trajet_Moyen_Min")
+        if any(pd.notna(v) for v in (cf, cs, ct)):
+            rows.append(
+                {
+                    "Réseau": mode,
+                    "Années pleines (flux)": span_f,
+                    "Variation flux journalier (%)": cf,
+                    "Années pleines (saturation)": span_s,
+                    "Variation saturation (%)": cs,
+                    "Années pleines (temps)": span_t,
+                    "Variation temps moyen (%)": ct,
+                }
+            )
     return pd.DataFrame(rows)
 
 

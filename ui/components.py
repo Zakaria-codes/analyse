@@ -17,10 +17,25 @@ Fournit des composants standardisés et accessibles :
 from __future__ import annotations
 
 import html
+import re
 from typing import Any
 
 import pandas as pd
 import streamlit as st
+
+_AUDIT_TAG_RE = re.compile(
+    r"\s*(?:\((?:AUD|MI)-\d{3}(?:\s*[,;/–-]\s*(?:AUD|MI)-\d{3})*\)|(?:AUD|MI)-\d{3}\s*[:—-]\s*)"
+)
+
+
+def sanitize_ui_text(text: str) -> str:
+    """Retire les identifiants internes de tickets d'audit (AUD-xxx / MI-xxx) des textes affichés à l'utilisateur."""
+    if not text:
+        return ""
+    cleaned = _AUDIT_TAG_RE.sub(" ", str(text))
+    cleaned = re.sub(r"\s+([,.;:?!])", r"\1", cleaned)
+    cleaned = re.sub(r"  +", " ", cleaned)
+    return cleaned.strip()
 
 
 def page_header(
@@ -133,15 +148,48 @@ def insight_card(
 ) -> None:
     """Carte de constat analytique sobre et structurée."""
     tone_cls = f"tone-{tone}" if tone in ("amber", "error", "navy") else ""
-    cat_html = f'<div class="mi-insight-cat">{html.escape(category)}</div>' if category else ""
-    meta_html = f'<div class="mi-insight-meta">{html.escape(meta)}</div>' if meta else ""
+    cat_html = f'<div class="mi-insight-cat">{html.escape(sanitize_ui_text(category))}</div>' if category else ""
+    meta_html = f'<div class="mi-insight-meta">{html.escape(sanitize_ui_text(meta))}</div>' if meta else ""
     st.html(
         f"""
         <div class="mi-insight-card {tone_cls}">
             {cat_html}
-            <div class="mi-insight-title">{html.escape(title)}</div>
-            <div class="mi-insight-body">{html.escape(body)}</div>
+            <div class="mi-insight-title">{html.escape(sanitize_ui_text(title))}</div>
+            <div class="mi-insight-body">{html.escape(sanitize_ui_text(body))}</div>
             {meta_html}
+        </div>
+        """
+    )
+
+
+def recommendation_card(
+    priority: str,
+    axis: str,
+    finding: str,
+    action: str,
+    scope: str,
+    indicator_period: str,
+    limits: str,
+) -> None:
+    """Carte structurée et lisible pour une recommandation prioritaire (remplace les tableaux tronqués)."""
+    is_high = priority.lower().startswith("élev") or priority.lower().startswith("elev")
+    badge_cls = "high" if is_high else "mod"
+    tone_cls = "tone-amber" if is_high else "tone-teal"
+    st.html(
+        f"""
+        <div class="mi-rec-card {tone_cls}">
+            <div class="mi-rec-header">
+                <span class="mi-rec-badge {badge_cls}">Priorité {html.escape(sanitize_ui_text(priority))}</span>
+                <span class="mi-rec-axis">{html.escape(sanitize_ui_text(axis))}</span>
+            </div>
+            <div class="mi-rec-finding">{html.escape(sanitize_ui_text(finding))}</div>
+            <div class="mi-rec-action"><strong>Action recommandée :</strong> {html.escape(sanitize_ui_text(action))}</div>
+            <div class="mi-rec-meta">
+                <span><strong>Périmètre :</strong> {html.escape(sanitize_ui_text(scope))}</span>
+                <span>·</span>
+                <span><strong>Indicateur :</strong> {html.escape(sanitize_ui_text(indicator_period))}</span>
+            </div>
+            <div class="mi-rec-limits"><strong>Fiabilité &amp; limites :</strong> {html.escape(sanitize_ui_text(limits))}</div>
         </div>
         """
     )
@@ -149,7 +197,10 @@ def insight_card(
 
 def callout_box(title: str, text: str, warning: bool = False) -> None:
     cls = "mi-callout mi-callout-warn" if warning else "mi-callout"
-    st.html(f'<div class="{cls}"><strong>{html.escape(title)} :</strong> {html.escape(text)}</div>')
+    st.html(
+        f'<div class="{cls}"><strong>{html.escape(sanitize_ui_text(title))} :</strong> '
+        f"{html.escape(sanitize_ui_text(text))}</div>"
+    )
 
 
 def reliability_banner(df_subset: pd.DataFrame, extra_note: str = "") -> dict[str, float]:
@@ -229,12 +280,22 @@ def export_csv_button(
     )
 
 
-def page_footer(min_year: int = 1960, max_year: int = 2026) -> None:
+def page_footer(min_year: int = 1960, max_year: int = 2026, df_full: pd.DataFrame | None = None) -> None:
+    src_df = df_full if df_full is not None else st.session_state.get("_mi_full_df")
+    if isinstance(src_df, pd.DataFrame) and not src_df.empty:
+        from ui.data_context import INTERNAL_HELPER_COLS
+
+        n_seg = int(src_df["Segment"].nunique()) if "Segment" in src_df.columns else 16
+        n_vars = len([c for c in src_df.columns if c not in INTERNAL_HELPER_COLS])
+        n_src = int(src_df["Source_Reference"].dropna().nunique()) if "Source_Reference" in src_df.columns else 18
+        meta_line = f"Base consolidée {min_year}–{max_year} · {n_seg} segments · {n_vars} variables · {n_src} sources consolidées"
+    else:
+        meta_line = f"Base consolidée {min_year}–{max_year} · 16 segments · 48 variables · 18 sources consolidées"
     st.html(
         f"""
         <div class="mi-footer">
             <div><strong>MOBILITY INSIGHTS — CASABLANCA–SETTAT</strong> · Plateforme d'intelligence territoriale &amp; statistique</div>
-            <div>Base consolidée {min_year}–{max_year} · 16 segments · 48 variables · 18 sources officielles</div>
+            <div>{html.escape(meta_line)}</div>
         </div>
         """
     )

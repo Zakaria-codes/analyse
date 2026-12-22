@@ -942,7 +942,7 @@ def compute_correlation_matrix(
                 else:
                     sig_labels.append("Oui" if rj else "Non")
             ranked.loc[valid_p, "Significatif (FDR)"] = sig_labels
-        ranked["_abs_r"] = ranked["r (brut)"].abs().fillna(-1.0)
+        ranked["_abs_r"] = pd.to_numeric(ranked["r (brut)"], errors="coerce").abs().fillna(-1.0)
         ranked = ranked.sort_values("_abs_r", ascending=False).drop(columns=["_abs_r"]).reset_index(drop=True)
 
     return {

@@ -924,44 +924,57 @@ def build_gis_map(
 
 
 def build_territory_ranking_chart(ranking_df: pd.DataFrame, value_col: str, title: str):
-    """Construit un graphique en barres horizontales classant les territoires."""
+    """Construit un graphique en barres horizontales classant les territoires avec formatage lisible."""
     plot_df = ranking_df.sort_values(value_col, ascending=True).copy()
+    xmax = float(plot_df[value_col].dropna().max()) if not plot_df.empty else 0.0
+    if xmax >= 1000.0:
+        labels_txt = plot_df[value_col].map(lambda v: f"{v:,.0f}".replace(",", " ") if pd.notna(v) else "")
+    else:
+        labels_txt = plot_df[value_col].map(lambda v: f"{v:,.1f}".replace(",", " ") if pd.notna(v) else "")
+
     fig = px.bar(
         plot_df,
         x=value_col,
         y="Territoire",
         orientation="h",
-        text_auto=".1f",
+        text=labels_txt,
         color_discrete_sequence=["#0F766E"],
         title=title,
     )
     fig.update_layout(showlegend=False)
-    fig.update_traces(textposition="outside", cliponaxis=False, marker_line_width=0)
-    xmax = float(plot_df[value_col].dropna().max()) if not plot_df.empty else 0.0
+    fig.update_traces(
+        textposition="outside",
+        textfont=dict(color=GEO_COLORS["navy"], size=11),
+        cliponaxis=False,
+        marker_line_width=0,
+    )
     if xmax > 0:
         fig.update_xaxes(range=[0, xmax * 1.28])
     return fig
 
 
 def build_infrastructure_distribution_chart(spatial_summary: dict[str, Any]):
-    """Graphique de répartition des linéaires cartographiés OSM par mode de transport."""
+    """Graphique de répartition des linéaires de voies OSM (aller-retour) par mode de transport."""
     dist_df = pd.DataFrame(
         [
-            {"Mode": "Tramway (T1–T4)", "Linéaire OSM (km)": spatial_summary.get("km_tramway", 0.0), "Couleur": GEO_COLORS["T1"]},
-            {"Mode": "Busway (BW1–BW2)", "Linéaire OSM (km)": spatial_summary.get("km_busway", 0.0), "Couleur": GEO_COLORS["BW1"]},
-            {"Mode": "Ferroviaire ONCF", "Linéaire OSM (km)": spatial_summary.get("km_railway", 0.0), "Couleur": GEO_COLORS["railway"]},
-            {"Mode": "Autoroutes ADM", "Linéaire OSM (km)": spatial_summary.get("km_highways", 0.0), "Couleur": GEO_COLORS["highway"]},
+            {"Mode": "Tramway (T1–T4)", "Linéaire voies OSM (km)": spatial_summary.get("km_tramway", 0.0), "Couleur": GEO_COLORS["T1"]},
+            {"Mode": "Busway (BW1–BW2)", "Linéaire voies OSM (km)": spatial_summary.get("km_busway", 0.0), "Couleur": GEO_COLORS["BW1"]},
+            {"Mode": "Ferroviaire ONCF", "Linéaire voies OSM (km)": spatial_summary.get("km_railway", 0.0), "Couleur": GEO_COLORS["railway"]},
+            {"Mode": "Autoroutes ADM", "Linéaire voies OSM (km)": spatial_summary.get("km_highways", 0.0), "Couleur": GEO_COLORS["highway"]},
         ]
     )
     color_map = dict(zip(dist_df["Mode"], dist_df["Couleur"]))
     fig = px.bar(
         dist_df,
         x="Mode",
-        y="Linéaire OSM (km)",
+        y="Linéaire voies OSM (km)",
         color="Mode",
         color_discrete_map=color_map,
-        text_auto=".1f",
-        title="Répartition des linéaires cartographiés (OSM) par mode",
+        text=dist_df["Linéaire voies OSM (km)"].map(lambda v: f"{v:.1f} km"),
+        title="Linéaires de voies cartographiées OSM (aller-retour, km)",
     )
+    fig.update_traces(textposition="outside", textfont=dict(color=GEO_COLORS["navy"], size=11), cliponaxis=False)
+    ymax = float(dist_df["Linéaire voies OSM (km)"].max()) if not dist_df.empty else 100.0
+    fig.update_yaxes(range=[0, max(10.0, ymax * 1.18)])
     fig.update_layout(showlegend=False)
     return fig

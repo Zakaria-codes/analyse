@@ -57,14 +57,14 @@ def _apply_stat_layout(
     showlegend: bool = True,
 ) -> go.Figure:
     title_wrapped = (
-        "<br>".join(textwrap.wrap(str(title), width=36, break_long_words=False, break_on_hyphens=False))
+        "<br>".join(textwrap.wrap(str(title), width=68, break_long_words=False, break_on_hyphens=False))
         if title and "<br>" not in str(title)
         else str(title)
     )
     title_lines = max(1, title_wrapped.count("<br>") + 1) if title_wrapped else 0
     if subtitle:
         sub_wrapped = (
-            "<br>".join(textwrap.wrap(str(subtitle), width=42, break_long_words=False))
+            "<br>".join(textwrap.wrap(str(subtitle), width=82, break_long_words=False))
             if "<br>" not in str(subtitle)
             else str(subtitle)
         )
@@ -73,17 +73,18 @@ def _apply_stat_layout(
     else:
         full_title = f"<b>{title_wrapped}</b>"
     top_margin = max(56, 36 + title_lines * 20)
+    bottom_margin = 92 if showlegend else 56
     fig.update_layout(
         autosize=True,
         title=dict(text=full_title, x=0.0, xanchor="left", y=0.98, yanchor="top", font=dict(size=13.5, color=STAT_COLORS["navy"])),
         paper_bgcolor=STAT_COLORS["surface"],
         plot_bgcolor=STAT_COLORS["surface"],
-        font=dict(family="Inter, Segoe UI, sans-serif", size=12, color=STAT_COLORS["navy"]),
+        font=dict(family="DM Sans, Inter, Segoe UI, sans-serif", size=12, color=STAT_COLORS["navy"]),
         height=height,
-        margin=dict(l=54, r=18, t=top_margin, b=66 if showlegend else 48),
+        margin=dict(l=60, r=20, t=top_margin, b=bottom_margin),
         hovermode="closest",
         showlegend=showlegend,
-        legend=dict(orientation="h", yanchor="top", y=-0.20, xanchor="left", x=0.0, font=dict(size=11)),
+        legend=dict(orientation="h", yanchor="top", y=-0.24, xanchor="left", x=0.0, font=dict(size=11)),
     )
     fig.update_xaxes(
         title_text=xaxis_title,
@@ -548,8 +549,13 @@ def plot_regression_diagnostics(pred_df: pd.DataFrame, target_label: str, unit: 
         height=390,
     )
 
-    # 2. Résidus vs Prédit + Q-Q Plot
-    fig2 = make_subplots(rows=1, cols=2, subplot_titles=("Résidus vs Valeurs prédites", "Q–Q Plot des résidus standardisés"))
+    # 2. Résidus vs Prédit + Q-Q Plot (espacement horizontal augmenté pour éviter la collision des titres)
+    fig2 = make_subplots(
+        rows=1,
+        cols=2,
+        horizontal_spacing=0.14,
+        subplot_titles=("Résidus vs Prédit", "Q–Q Plot (résidus std.)"),
+    )
     train_sub = pred_df[pred_df["split"] == "Train"]
     fig2.add_trace(
         go.Scatter(x=train_sub["fitted"], y=train_sub["residual"], mode="markers", marker=dict(color=STAT_COLORS["steel"], size=7), name="Résidus Train"),

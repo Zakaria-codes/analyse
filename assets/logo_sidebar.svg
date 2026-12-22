@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 246 44" width="246" height="44" role="img" aria-label="Mobility Insights Casablanca-Settat">
+  <rect x="0" y="2" width="246" height="40" rx="10" fill="#132F3E"/>
+  <rect x="6" y="7" width="30" height="30" rx="7" fill="#0F766E"/>
+  <path d="M13 28V16h3.0l4.5 7.0L25.0 16H28v12h-2.9v-6.4l-3.5 5.2h-2.2l-3.5-5.2V28H13z" fill="#FFFFFF"/>
+  <text x="45" y="21" font-family="DM Sans, Segoe UI, Arial, sans-serif" font-size="13.8" font-weight="700" letter-spacing="0.6" fill="#FFFFFF">MOBILITY <tspan fill="#5EEAD4">INSIGHTS</tspan></text>
+  <text x="45" y="34.5" font-family="DM Sans, Segoe UI, Arial, sans-serif" font-size="10.0" font-weight="500" fill="#B6D0CE">Casablanca–Settat · 1960–2026</text>
+</svg>

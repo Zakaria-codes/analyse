@@ -1,4 +1,4 @@
-"""09 — Prévisions et intelligence prédictive."""
+"""07 — Prévisions et scénarios (modèles statistiques validés chronologiquement)."""
 
 from __future__ import annotations
 
@@ -20,11 +20,17 @@ from src.forecasting.visualization import (
     plot_annual_2030_bars,
     plot_backtest_trajectories,
     plot_forecast_trajectory,
-    plot_model_comparison_mase,
+    plot_model_comparison_ratio_naive,
     plot_test_residuals,
 )
-from src.indicator_registry import RELIABILITY_MODES
-from ui.chart_theme import format_number, render_dataframe, render_plotly, styled_table
+from src.indicator_registry import RELIABILITY_MODES, get_indicator_spec
+from ui.chart_theme import (
+    format_compact_number,
+    format_number,
+    render_dataframe,
+    render_plotly,
+    styled_table,
+)
 from ui.components import (
     callout_box,
     empty_state,
@@ -33,15 +39,63 @@ from ui.components import (
     kpi_row,
     methodological_note,
     page_footer,
+    sanitize_ui_text,
     section_header,
     source_caption,
 )
 from ui.layouts import render_standard_page_shell
 
+# Catalogue UI épuré : 7 séries actuelles et défendables (défaut = IPC Transport 100 % Officiel)
+# Les séries obsolètes (Accidents 2013, Bus 2022, Immatriculations 2023), trop courtes (Busway 22 m)
+# ou purement interpolées (Population 98,5 %) restent consultables en historique dans les pages 03–05.
+UI_FORECAST_SERIES_ORDER: tuple[str, ...] = (
+    "ipc_transport_casa",
+    "ipc_fuel_casa",
+    "tramway_passengers",
+    "highway_a3_traffic",
+    "permanent_posts_traffic",
+    "tnr_passengers",
+    "tramway_saturation",
+)
+
+# Modèles statistiques éprouvés (suppression de RF, GBDT NumPy et SARIMAX sans gain démontré)
+UI_MODELS_MONTHLY: tuple[str, ...] = (
+    "naive",
+    "seasonal_naive",
+    "moving_average",
+    "exponential_smoothing",
+    "holt_winters",
+    "sarima",
+)
+UI_MODELS_ANNUAL: tuple[str, ...] = (
+    "naive",
+    "moving_average",
+    "exponential_smoothing",
+    "holt_winters",
+    "arima",
+)
+
+
+def _get_ui_catalog() -> list[dict[str, Any]]:
+    by_id = {item["id"]: dict(item) for item in FORECAST_TARGET_CATALOG}
+    curated: list[dict[str, Any]] = []
+    for sid in UI_FORECAST_SERIES_ORDER:
+        if sid in by_id:
+            spec = by_id[sid]
+            if sid == "ipc_transport_casa":
+                spec["label_fr"] = "IPC Transport — Casablanca (100 % Officiel · Qualifié)"
+            elif sid == "tnr_passengers":
+                spec["label_fr"] = "Demande Train TNR Casa–Settat (série modélisée)"
+            curated.append(spec)
+    return curated
+
 
 @st.cache_data(show_spinner=False, max_entries=6)
 def _cached_audit_catalog(df: pd.DataFrame, reliability_mode: str) -> pd.DataFrame:
-    return audit_forecastable_series(df, reliability_mode=reliability_mode)
+    full_audit = audit_forecastable_series(df, reliability_mode=reliability_mode)
+    if full_audit.empty or "id" not in full_audit.columns:
+        return full_audit
+    return full_audit[full_audit["id"].isin(UI_FORECAST_SERIES_ORDER)].reset_index(drop=True)
 
 
 @st.cache_data(show_spinner=False, max_entries=12)
@@ -54,7 +108,6 @@ def _cached_pipeline(
     reliability_mode: str,
     horizon: int,
     allow_non_negative: bool,
-    include_ml_models: bool = False,
 ) -> dict[str, Any]:
     prepared = prepare_forecast_series(
         df,
@@ -66,9 +119,11 @@ def _cached_pipeline(
     )
     if not prepared.is_eligible:
         return {"success": False, "prepared": prepared, "message": prepared.ineligibility_reason}
-    selected_m = None
-    if not include_ml_models:
-        selected_m = [m for m in prepared.eligible_models if m not in ("random_forest", "xgboost")]
+
+    allowed = UI_MODELS_MONTHLY if frequency == "MS" else UI_MODELS_ANNUAL
+    selected_m = [m for m in allowed if m in prepared.eligible_models]
+    if not selected_m:
+        selected_m = [m for m in prepared.eligible_models if m in (set(UI_MODELS_MONTHLY) | set(UI_MODELS_ANNUAL))]
     return run_full_forecasting_pipeline(
         prepared,
         horizon=horizon,
@@ -101,14 +156,22 @@ def _cached_sensitivity(
     )
 
 
+def _fmt_kpi_val(val: float | None, unit: str) -> str:
+    if val is None or pd.isna(val):
+        return "—"
+    if abs(float(val)) >= 100_000:
+        return format_compact_number(val, decimals=2)
+    return format_number(val, 1)
+
+
 def render_page() -> None:
     ctx = render_standard_page_shell(
-        category="DATA SCIENCE & INTELLIGENCE PRÉDICTIVE",
-        title="09 — Prévisions et intelligence prédictive",
+        category="DATA SCIENCE & PRÉVISION",
+        title="07 — Prévisions et scénarios",
         objective=(
-            "Modélisation prédictive chronologique (baselines, lissage exponentiel, Holt-Winters, ARIMA/SARIMA CSS, "
-            "régression Ridge exogène + AR(1), Random Forest CART, GBDT régularisé L2) avec backtesting glissant, "
-            "jeu de test intact et intervalles d'incertitude 80 % / 95 %."
+            "Projections chronologiques sans fuite temporelle sur 5 familles statistiques éprouvées "
+            "(Naïf, Naïf saisonnier, Moyenne mobile, Lissage exponentiel, Holt-Winters, SARIMA/ARIMA), "
+            "évaluées par backtesting à origine glissante et jeu de test final intact."
         ),
         show_active_filters=False,
         require_non_empty=False,
@@ -117,20 +180,12 @@ def render_page() -> None:
         return
     df_full, _ = ctx
 
-    # Bandeau d'avertissement scientifique central sur la fiabilité globale du dataset
-    callout_box(
-        "Limitation majeure de fiabilité (93,1 % de données mixtes, interpolées ou estimées)",
-        "Sur l'ensemble du dataset historique, environ 93,1 % des observations mensuelles ne sont pas des relevés "
-        "mensuels directs mais des désagrégations de bilans officiels, interpolations ou estimations calibrées. "
-        "Les prévisions ci-dessous constituent des projections conditionnelles exploratoires et non des garanties.",
-        warning=True,
-    )
+    ui_catalog = _get_ui_catalog()
+    catalog_by_id = {item["id"]: item for item in ui_catalog}
 
-    # ── Panneau de configuration interactif (formulaire explicite pour éviter les recalculs involontaires) ──
-    catalog_by_id = {item["id"]: item for item in FORECAST_TARGET_CATALOG}
+    # ── Panneau de configuration compact ─────────────────────────────────────
     with st.form("fc_config_form", border=True):
-        st.markdown("##### Paramètres de prévision (cliquez sur « Lancer / Actualiser les prévisions » pour recalculer)")
-        c1, c2, c3, c4 = st.columns([2.2, 1.0, 1.5, 1.0])
+        c1, c2, c3, c4, c5 = st.columns([2.5, 0.95, 1.45, 0.95, 1.0])
         with c1:
             target_id = st.selectbox(
                 "Série cible à prévoir",
@@ -164,16 +219,13 @@ def render_page() -> None:
                 index=2,
                 key="fc_horizon_val",
             )
-        include_ml = st.checkbox(
-            "Inclure les modèles Machine Learning récursifs (Random Forest & GBDT — calcul plus long)",
-            value=False,
-            key="fc_include_ml",
-        )
-        st.form_submit_button("Lancer / Actualiser les prévisions", type="primary")
+        with c5:
+            st.markdown("<div style='height:1.7rem;'></div>", unsafe_allow_html=True)
+            st.form_submit_button("Actualiser", type="primary", use_container_width=True)
 
     target_spec = catalog_by_id[target_id]
 
-    with st.spinner("Exécution du pipeline chronologique (Train / Validation / Backtesting / Test intact)..."):
+    with st.spinner("Calcul des prévisions et du backtesting chronologique..."):
         pipe = _cached_pipeline(
             df_full,
             indicator_key=target_spec["indicator_key"],
@@ -183,227 +235,202 @@ def render_page() -> None:
             reliability_mode=rel_mode,
             horizon=int(horizon),
             allow_non_negative=bool(target_spec["allow_non_negative"]),
-            include_ml_models=bool(include_ml),
         )
 
     prepared = pipe["prepared"]
 
-    # ── Les 6 onglets requis ─────────────────────────────────────────────────
-    tab_synth, tab_inter, tab_comp, tab_bt, tab_unc, tab_interp = st.tabs(
+    # ── 3 onglets synthétiques ───────────────────────────────────────────────
+    tab_main, tab_bench, tab_rel = st.tabs(
         [
-            "Synthèse prédictive",
-            "Prévision interactive",
-            "Comparaison des modèles",
-            "Backtesting et performances",
-            "Incertitude et fiabilité",
-            "Interprétation des résultats",
+            "Prévision & Projection 2030",
+            "Benchmark & Backtesting",
+            "Fiabilité, Sensibilité & Limites",
         ]
     )
 
     if not pipe.get("success"):
-        with tab_synth:
+        with tab_main:
             empty_state(
-                f"Série non éligible à la prévision ({target_spec['label_fr']})",
-                pipe.get("message", "Historique insuffisant ou variable constante."),
+                f"Série non éligible ({target_spec['label_fr']})",
+                sanitize_ui_text(pipe.get("message", "Historique insuffisant pour ce mode de fiabilité.")),
             )
-            section_header("Audit d'éligibilité des séries du catalogue")
-            audit_tbl = _cached_audit_catalog(df_full, reliability_mode=rel_mode)
-            render_dataframe(styled_table(audit_tbl))
-        for t in (tab_inter, tab_comp, tab_bt, tab_unc, tab_interp):
+            st.caption("Conseil : sélectionnez le mode « Toutes les observations » ou une série 100 % officielle (IPC Transport / Carburants).")
+        for t in (tab_bench, tab_rel):
             with t:
                 empty_state(
                     "Prévision non exécutée sur cette sélection",
-                    f"{pipe.get('message', '')} Changez le mode de fiabilité (ex. « Toutes observations ») ou sélectionnez une autre série.",
+                    "Élargissez le mode de fiabilité ou choisissez une autre série cible.",
                 )
-        page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()))
+        page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()), df_full=df_full)
         return
 
     comp_df: pd.DataFrame = pipe["comparison_df"]
     best_key: str = pipe["best_model_key"]
     split_meta: dict[str, Any] = pipe["split_meta"]
     hist_df: pd.DataFrame = prepared.series_df
-
-    # Sélecteur de modèle affiché (par défaut : meilleur modèle sélectionné sur Validation)
     model_options = list(pipe["models"].keys())
     default_idx = model_options.index(best_key) if best_key in model_options else 0
+    qual = pipe.get("qualification", {})
+    vintage_audit = pipe.get("vintage_audit", {})
+    official_pct = float(prepared.reliability.get("official_pct", 0.0))
+    rec_pct_series = float(vintage_audit.get("reconstructed_pct", 0.0))
 
     # =========================================================================
-    # ONGLET 1 : SYNTHÈSE PRÉDICTIVE
+    # ONGLET 1 : PRÉVISION & PROJECTION 2030
     # =========================================================================
-    with tab_synth:
-        best_art = pipe["models"][best_key]
-        t_met = best_art["test_metrics"]
-        fut_df = best_art["future_df"]
-        vintage_audit = pipe.get("vintage_audit", {})
-        rec_pct_series = float(vintage_audit.get("reconstructed_pct", 0.0))
-        if rec_pct_series >= 50.0:
+    with tab_main:
+        # Un SEUL bandeau synthétique de statut (au lieu de 7 bandeaux empilés)
+        if qual.get("is_operationally_qualified", False):
             callout_box(
-                f"Projection exploratoire — série à {rec_pct_series:.1f} % reconstruite",
-                f"{vintage_audit.get('evaluation_regime', '')}. Les métriques de test mesurent l'adéquation sur des "
-                "valeurs mensuelles reconstruites (et non des relevés mensuels directs). La règle de parcimonie privilégie "
-                "les baselines robustes lorsqu'aucun modèle complexe ne démontre de gain net en backtesting.",
+                "Série officielle qualifiée hors échantillon",
+                (
+                    f"Part officielle directe : {official_pct:.1f} % · Modèle retenu en validation chronologique : "
+                    f"{pipe['models'][best_key]['model_label']} · Le jeu de test final est resté strictement intact jusqu'à l'évaluation."
+                ),
+                warning=False,
+            )
+        else:
+            unmet = " · ".join(qual.get("unmet_criteria", []))
+            status_lbl = qual.get("operational_status", "Scénario exploratoire (non qualifié)")
+            callout_box(
+                f"{status_lbl} — {official_pct:.1f} % officiel ({rec_pct_series:.1f} % reconstruit)",
+                (
+                    f"{unmet + '. ' if unmet else ''}"
+                    "Les projections ci-dessous constituent des scénarios conditionnels et non des garanties opérationnelles."
+                ),
                 warning=True,
             )
+
+        sel_m = st.selectbox(
+            "Modèle affiché",
+            options=model_options,
+            index=default_idx,
+            format_func=lambda k: f"{MODEL_LABELS_FR.get(k, k)}" + (" ★ (Retenu en Validation)" if k == best_key else ""),
+            key=f"fc_interactive_model_{target_id}_{freq}_{rel_mode}",
+        )
+        art = pipe["models"][sel_m]
+        t_met = art["test_metrics"]
+        fut_sel = art["future_df"].copy()
+
         last_hist_val = float(hist_df["value"].iloc[-1])
         last_hist_dt = pd.Timestamp(hist_df["date"].iloc[-1]).strftime("%Y-%m")
-        end_fc_val = float(fut_df["forecast"].iloc[-1])
-        end_fc_dt = pd.Timestamp(fut_df["date"].iloc[-1]).strftime("%Y-%m")
+        end_fc_val = float(fut_sel["forecast"].iloc[-1])
+        end_fc_dt = pd.Timestamp(fut_sel["date"].iloc[-1]).strftime("%Y-%m")
         delta_pct = ((end_fc_val - last_hist_val) / abs(last_hist_val) * 100.0) if abs(last_hist_val) > 1e-9 else None
 
-        qual = pipe.get("qualification", {})
-        ratio_naive_te = qual.get("ratio_mae_vs_naive_test")
+        sel_row_cmp = comp_df[comp_df["model_key"] == sel_m]
+        ratio_naive_te = (
+            float(sel_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0])
+            if (not sel_row_cmp.empty and "Ratio MAE vs Naïf (Test)" in sel_row_cmp.columns and pd.notna(sel_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0]))
+            else None
+        )
         ratio_unit = (
-            "< 1 = bat persistance Test"
+            "< 1 = bat Naïf (Test)"
             if (ratio_naive_te is not None and ratio_naive_te < 1.0)
-            else ("≥ 1 = ne bat pas Naïf Test" if ratio_naive_te is not None else "dénominateur nul / N/A")
+            else ("≥ 1 = ne bat pas Naïf" if ratio_naive_te is not None else "N/A")
         )
         n_te_val = int(split_meta["n_test"])
-
-        if qual and not qual.get("is_operationally_qualified", False):
-            callout_box(
-                qual.get("operational_status", "Scénario exploratoire (non qualifié)"),
-                "Critères non satisfaits (AUD-038) : " + " · ".join(qual.get("unmet_criteria", [])) + ".",
-                warning=True,
-            )
 
         kpi_row(
             [
                 {
-                    "label": "Modèle retenu (Validation)",
-                    "value": best_art["model_label"],
-                    "period": f"{len(model_options)} modèles · orig. {prepared.observed_through}",
-                    "reliability": f"n = {prepared.n_observed} obs. (1re proj. {prepared.first_forecast_period})",
+                    "label": "Modèle affiché",
+                    "value": art["model_label"],
+                    "period": f"{len(model_options)} modèles évalués · orig. {prepared.observed_through}",
+                    "reliability": f"n = {prepared.n_observed} obs. ({prepared.first_forecast_period}→)",
                     "tone": "teal",
                 },
                 {
                     "label": "Ratio MAE vs Naïf (Test)",
-                    "value": format_number(ratio_naive_te, 3) if ratio_naive_te is not None else "N/A",
+                    "value": format_number(ratio_naive_te, 3) if ratio_naive_te is not None else "—",
                     "unit": ratio_unit,
-                    "period": f"MASE (éch. Train) : {format_number(t_met['mase'], 3)} · Test n={n_te_val}",
+                    "period": f"MASE Test : {format_number(t_met['mase'], 3)} (n = {n_te_val})",
                     "tone": "success" if (ratio_naive_te is not None and ratio_naive_te < 1.0) else "amber",
                 },
                 {
                     "label": "Test sMAPE",
                     "value": format_number(t_met["smape"], 1),
                     "unit": "%",
-                    "period": f"MAE : {format_number(t_met['mae'], 1)} ({split_meta['test_start']} → {split_meta['test_end']})",
+                    "period": f"MAE : {_fmt_kpi_val(t_met['mae'], prepared.unit)} ({split_meta['test_start']}→{split_meta['test_end']})",
                     "tone": "default",
                 },
                 {
                     "label": f"Couv. IC 95 % (n={n_te_val})",
                     "value": format_number(t_met["picp_95"], 1),
-                    "unit": "% (heuristique)",
-                    "period": f"IC 80 % : {format_number(t_met['picp_80'], 1)} % (n={n_te_val})",
+                    "unit": "%",
+                    "period": f"IC 80 % : {format_number(t_met['picp_80'], 1)} % (bandes heuristiques)",
                     "tone": "teal" if (t_met["picp_95"] is not None and t_met["picp_95"] >= 80.0) else "amber",
                 },
                 {
                     "label": f"Fin d'horizon ({end_fc_dt})",
-                    "value": format_number(end_fc_val, 1),
+                    "value": _fmt_kpi_val(end_fc_val, prepared.unit),
                     "unit": prepared.unit,
                     "delta": f"{delta_pct:+.1f} % vs {last_hist_dt}" if delta_pct is not None else None,
                     "delta_tone": "pos" if (delta_pct or 0) > 0 else ("neg" if (delta_pct or 0) < 0 else "neu"),
-                    "period": f"Part officielle : {prepared.reliability.get('official_pct', 0.0):.1f} %",
+                    "period": f"Part officielle : {official_pct:.1f} %",
                     "tone": "default",
                 },
             ]
         )
 
-        st.info(pipe["selection_rationale_fr"])
-        for w in prepared.warnings:
-            st.warning(w)
-
+        # Graphique principal pleine hauteur, lisible dès l'ouverture
         fig_main = plot_forecast_trajectory(
-            hist_df=hist_df,
-            test_df=best_art["test_df"],
-            future_df=fut_df,
-            split_meta=split_meta,
-            title=f"Trajectoire historique et prévision ({horizon} {'mois' if freq == 'MS' else 'an(s)'}) — {target_spec['label_fr']}",
-            unit=prepared.unit,
-            model_label=best_art["model_label"],
-            subtitle=f"Dernière observation : {last_hist_dt} | Part officielle : {prepared.reliability.get('official_pct', 0.0):.1f} % | Bandes heuristiques IC 80 % et 95 %",
-            val_df=best_art.get("val_df"),
-        )
-        render_plotly(fig_main, key=f"fc_plot_main_{target_id}_{freq}_{rel_mode}_{horizon}")
-
-        section_header(
-            "Audit d'éligibilité des séries prévisibles (catalogue complet — à la demande)",
-            "Calcul différé sur demande afin d'accélérer le chargement initial de la page (AUD-052).",
-        )
-        if st.checkbox("Charger l'audit complet d'éligibilité des 13 séries du catalogue", value=False, key="fc_load_catalog_audit"):
-            audit_tbl = _cached_audit_catalog(df_full, reliability_mode=rel_mode)
-            render_dataframe(styled_table(audit_tbl))
-
-    # =========================================================================
-    # ONGLET 2 : PRÉVISION INTERACTIVE (MENSUELLE & PROJECTION 2030)
-    # =========================================================================
-    with tab_inter:
-        sel_m = st.selectbox(
-            "Modèle à visualiser et exporter",
-            options=model_options,
-            index=default_idx,
-            format_func=lambda k: f"{MODEL_LABELS_FR.get(k, k)}" + (" ★ (Recommandé Validation)" if k == best_key else ""),
-            key=f"fc_interactive_model_{target_id}_{freq}_{rel_mode}",
-        )
-        art = pipe["models"][sel_m]
-        fut_sel = art["future_df"].copy()
-
-        if freq == "MS" and horizon > prepared.n_observed * 0.5:
-            callout_box(
-                "Horizon long par rapport à l'historique",
-                f"L'horizon demandé ({horizon} mois) dépasse 50 % de la longueur historique ({prepared.n_observed} mois) : "
-                "l'incertitude s'élargit fortement et la trajectoire repose essentiellement sur l'extrapolation tendancielle.",
-                warning=True,
-            )
-
-        fig_int = plot_forecast_trajectory(
             hist_df=hist_df,
             test_df=art["test_df"],
             future_df=fut_sel,
             split_meta=split_meta,
-            title=f"Prévision interactive ({art['model_label']}) — {prepared.indicator_label}",
+            title=f"Prévision ({horizon} {'mois' if freq == 'MS' else 'an(s)'}) — {target_spec['label_fr']}",
             unit=prepared.unit,
             model_label=art["model_label"],
-            subtitle=f"Hyperparamètres retenus sur Validation : {art['hyperparams'] or 'Par défaut'}",
+            subtitle=f"Dernière obs. : {last_hist_dt} · Officiel : {official_pct:.1f} % · Bandes heuristiques IC 80 % / 95 %",
             val_df=art.get("val_df"),
         )
-        render_plotly(fig_int, key=f"fc_plot_interactive_{target_id}_{sel_m}_{freq}_{rel_mode}_{horizon}")
+        render_plotly(fig_main, key=f"fc_plot_main_{target_id}_{sel_m}_{freq}_{rel_mode}_{horizon}")
 
-        section_header("Tableau des prévisions futures et intervalles d'incertitude")
-        disp_fut = fut_sel.copy()
-        disp_fut["Date"] = disp_fut["date"].dt.strftime("%Y-%m")
-        disp_fut = disp_fut[["Date", "forecast", "lower_80", "upper_80", "lower_95", "upper_95"]].rename(
-            columns={
-                "forecast": f"Prévision ({prepared.unit})",
-                "lower_80": "IC 80 % bas",
-                "upper_80": "IC 80 % haut",
-                "lower_95": "IC 95 % bas",
-                "upper_95": "IC 95 % haut",
-            }
-        )
-        render_dataframe(styled_table(disp_fut.round(2)))
-        export_csv_button(
-            disp_fut.round(2),
-            f"previsions_{target_id}_{sel_m}_{horizon}{'m' if freq == 'MS' else 'y'}.csv",
-            "Exporter les prévisions futures (CSV)",
-            key="fc_export_csv",
-        )
+        if prepared.warnings or (freq == "MS" and horizon > prepared.n_observed * 0.5):
+            with st.expander("Notes de préparation et d'horizon", expanded=False):
+                if freq == "MS" and horizon > prepared.n_observed * 0.5:
+                    st.warning(
+                        f"L'horizon demandé ({horizon} mois) dépasse 50 % de l'historique ({prepared.n_observed} mois) : "
+                        "les bandes d'incertitude s'élargissent fortement."
+                    )
+                for w in prepared.warnings:
+                    st.info(sanitize_ui_text(w))
 
-        # Projection annuelle jusqu'en 2030 (uniquement si statistiquement justifiée)
+        with st.expander("Consulter et exporter le tableau détaillé des prévisions futures", expanded=False):
+            disp_fut = fut_sel.copy()
+            disp_fut["Date"] = disp_fut["date"].dt.strftime("%Y-%m")
+            disp_fut = disp_fut[["Date", "forecast", "lower_80", "upper_80", "lower_95", "upper_95"]].rename(
+                columns={
+                    "forecast": f"Prévision ({prepared.unit})",
+                    "lower_80": "IC 80 % bas",
+                    "upper_80": "IC 80 % haut",
+                    "lower_95": "IC 95 % bas",
+                    "upper_95": "IC 95 % haut",
+                }
+            )
+            render_dataframe(styled_table(disp_fut.round(2)))
+            export_csv_button(
+                disp_fut.round(2),
+                f"previsions_{target_id}_{sel_m}_{horizon}{'m' if freq == 'MS' else 'y'}.csv",
+                "Exporter les prévisions futures (CSV)",
+                key="fc_export_csv",
+            )
+
+        # Projection annuelle 2030 (si justifiée)
+        proj_2030 = pipe["projection_2030_df"]
         section_header(
             "Projection annuelle conditionnelle jusqu'en 2030",
-            prepared.projection_2030_reason,
+            sanitize_ui_text(prepared.projection_2030_reason),
         )
-        proj_2030 = pipe["projection_2030_df"]
         if prepared.projection_2030_justified and not proj_2030.empty:
-            from src.indicator_registry import get_indicator_spec
-
             _sp_2030 = get_indicator_spec(prepared.indicator_key)
             if _sp_2030.stock_or_flow == "flux" and _sp_2030.valid_aggregation == "mean":
-                ann_unit_lbl = f"{_sp_2030.unit} (TMJA pondéré calendaire)"
+                ann_unit_lbl = f"{_sp_2030.unit} (TMJA pondéré)"
             elif _sp_2030.stock_or_flow == "flux" and _sp_2030.valid_aggregation == "sum":
                 ann_unit_lbl = _sp_2030.unit.replace("/mois", "/an")
             elif _sp_2030.stock_or_flow == "stock":
-                ann_unit_lbl = f"{_sp_2030.unit} (stock fin d'année)"
+                ann_unit_lbl = f"{_sp_2030.unit} (fin d'année)"
             else:
                 ann_unit_lbl = f"{_sp_2030.unit} (moyenne annuelle)"
             fig_2030 = plot_annual_2030_bars(
@@ -412,56 +439,59 @@ def render_page() -> None:
                 unit=ann_unit_lbl,
             )
             render_plotly(fig_2030, key=f"fc_plot_2030_{target_id}_{freq}_{rel_mode}")
-            render_dataframe(styled_table(proj_2030))
-            export_csv_button(
-                proj_2030,
-                f"projection_annuelle_2030_{target_id}.csv",
-                "Exporter la projection annuelle 2030 (CSV)",
-                key="fc_export_2030",
-            )
+            with st.expander("Tableau annuel 2030 & export CSV", expanded=False):
+                render_dataframe(styled_table(proj_2030))
+                export_csv_button(
+                    proj_2030,
+                    f"projection_annuelle_2030_{target_id}.csv",
+                    "Exporter la projection 2030 (CSV)",
+                    key="fc_export_2030",
+                )
         else:
             callout_box("Projection 2030 non générée", prepared.projection_2030_reason, warning=True)
 
     # =========================================================================
-    # ONGLET 3 : COMPARAISON DES MODÈLES
+    # ONGLET 2 : BENCHMARK & BACKTESTING
     # =========================================================================
-    with tab_comp:
+    with tab_bench:
         section_header(
-            "Benchmark multi-modèles (Validation, Backtesting & Test final intact)",
-            "Tous les modèles sont comparés sur les mêmes dates de Test via `Ratio MAE vs Naïf (Test)` (< 1 = bat la persistance hors échantillon) et via MASE (rapporté à l'erreur saisonnière d'entraînement).",
+            "Comparaison des modèles statistiques (Validation & Test final intact)",
+            (
+                f"Train : {split_meta['train_start']} → {split_meta['train_end']} (n={split_meta['n_train']}) · "
+                f"Validation : {split_meta['val_start']} → {split_meta['val_end']} (n={split_meta['n_val']}) · "
+                f"Test intact : {split_meta['test_start']} → {split_meta['test_end']} (n={split_meta['n_test']})."
+            ),
         )
-        fig_mase = plot_model_comparison_mase(comp_df, best_model_key=best_key)
-        render_plotly(fig_mase, key=f"fc_plot_mase_{target_id}_{freq}_{rel_mode}")
+        fig_cmp = plot_model_comparison_ratio_naive(comp_df, best_model_key=best_key)
+        render_plotly(fig_cmp, key=f"fc_plot_ratio_{target_id}_{freq}_{rel_mode}")
 
-        disp_comp = comp_df.drop(columns=["model_key"]).copy()
-        render_dataframe(styled_table(disp_comp))
-        export_csv_button(disp_comp, f"comparaison_modeles_{target_id}.csv", "Exporter le benchmark (CSV)", key="fc_export_comp")
-
-        # Transparence sur les modèles exclus et dépendances optionnelles
-        excl_rows = [
-            {"Modèle": MODEL_TIERS[k]["label_fr"], "Raison d'exclusion scientifique": reason}
-            for k, reason in prepared.excluded_models.items()
+        # Tableau synthétique à 7 colonnes clés (zéro scroll horizontal)
+        key_cols = [
+            c
+            for c in (
+                "Modèle",
+                "Famille",
+                "Ratio MAE vs Naïf (Test)",
+                "Test sMAPE (%)",
+                "Test MAE",
+                "Val MASE",
+                "Couv. IC 95 %",
+            )
+            if c in comp_df.columns
         ]
-        if excl_rows:
-            with st.expander("Modèles non exécutés sur cette série (garde-fous scientifiques)", expanded=False):
-                render_dataframe(pd.DataFrame(excl_rows))
-        st.caption(
-            "Moteurs actifs (AUD-063) : statistiques exactes (NumPy/SciPy) · GBDT L2 déterministe (NumPy/SciPy par défaut ; "
-            "XGBoost natif opt-in via `MI_USE_NATIVE_XGBOOST=1`) · Prophet non routé dans ce pipeline."
+        disp_comp = comp_df[key_cols].copy()
+        render_dataframe(styled_table(disp_comp))
+        export_csv_button(
+            comp_df.drop(columns=["model_key"], errors="ignore"),
+            f"comparaison_modeles_{target_id}.csv",
+            "Exporter le benchmark complet (CSV)",
+            key="fc_export_comp",
         )
 
-    # =========================================================================
-    # ONGLET 4 : BACKTESTING ET PERFORMANCES
-    # =========================================================================
-    with tab_bt:
-        section_header(
-            "Protocole chronologique Train / Validation / Test intact & Rolling-Origin Backtesting",
-            f"Train : {split_meta['train_start']} → {split_meta['train_end']} (n={split_meta['n_train']}) · "
-            f"Validation : {split_meta['val_start']} → {split_meta['val_end']} (n={split_meta['n_val']}) · "
-            f"Test intact : {split_meta['test_start']} → {split_meta['test_end']} (n={split_meta['n_test']}).",
-        )
+        # Backtesting rolling-origin & résidus Test
+        section_header("Backtesting à origine glissante & erreurs sur le jeu Test")
         bt_model = st.selectbox(
-            "Modèle à inspecter en backtesting",
+            "Modèle inspecté en backtesting",
             options=model_options,
             index=default_idx,
             format_func=lambda k: MODEL_LABELS_FR.get(k, k),
@@ -484,27 +514,93 @@ def render_page() -> None:
             render_plotly(fig_res, key=f"fc_plot_res_{target_id}_{bt_model}_{freq}_{rel_mode}")
 
         if not bt_data["folds_df"].empty:
-            section_header("Performances détaillées par origine de backtesting (fenêtre expansive)")
-            render_dataframe(styled_table(bt_data["folds_df"]))
-            export_csv_button(
-                bt_data["folds_df"],
-                f"backtesting_folds_{target_id}_{bt_model}.csv",
-                "Exporter les folds de backtesting (CSV)",
-                key="fc_export_bt",
-            )
+            with st.expander("Détail des fenêtres de backtesting (folds) & export CSV", expanded=False):
+                render_dataframe(styled_table(bt_data["folds_df"]))
+                export_csv_button(
+                    bt_data["folds_df"],
+                    f"backtesting_folds_{target_id}_{bt_model}.csv",
+                    "Exporter les folds (CSV)",
+                    key="fc_export_bt",
+                )
         else:
             st.info("Historique insuffisant pour découper plusieurs fenêtres de backtesting.")
 
     # =========================================================================
-    # ONGLET 5 : INCERTITUDE ET FIABILITÉ
+    # ONGLET 3 : FIABILITÉ, SENSIBILITÉ & LIMITES
     # =========================================================================
-    with tab_unc:
-        section_header(
-            "Sensibilité aux données reconstruites & calibration des intervalles de prévision",
-            "Compare la trajectoire prévue selon les 3 niveaux de fiabilité des données sources (calcul à la demande, AUD-052).",
-        )
+    with tab_rel:
         best_art = pipe["models"][best_key]
-        if st.checkbox("Exécuter l'analyse de sensibilité aux 3 modes de fiabilité", value=False, key="fc_load_sensitivity"):
+        t_met_b = best_art["test_metrics"]
+        fut_b = best_art["future_df"]
+        last_val = float(hist_df["value"].iloc[-1])
+        end_val = float(fut_b["forecast"].iloc[-1])
+        lo95_end = float(fut_b["lower_95"].iloc[-1])
+        hi95_end = float(fut_b["upper_95"].iloc[-1])
+        chg = ((end_val - last_val) / abs(last_val) * 100.0) if abs(last_val) > 1e-9 else 0.0
+
+        section_header(
+            "Interprétation décisionnelle & limites de fiabilité",
+            "Lecture fondée exclusivement sur les performances hors échantillon mesurées.",
+        )
+
+        direction = "haussière" if chg > 2.0 else ("baissière" if chg < -2.0 else "quasi stable")
+        insight_card(
+            category="Trajectoire projetée",
+            title=f"Tendance {direction} ({chg:+.1f} % à horizon {horizon} {'mois' if freq == 'MS' else 'an(s)'})",
+            body=(
+                f"Le modèle « {best_art['model_label']} » projette une évolution de {_fmt_kpi_val(last_val, prepared.unit)} "
+                f"à {_fmt_kpi_val(end_val, prepared.unit)} {prepared.unit}, dans une fourchette indicative à 95 % "
+                f"[{_fmt_kpi_val(lo95_end, prepared.unit)} ; {_fmt_kpi_val(hi95_end, prepared.unit)}]."
+            ),
+            meta=f"Série : {target_spec['label_fr']} · Historique : {prepared.reliability.get('period_str', '—')}",
+            tone="teal",
+        )
+
+        best_row_cmp = comp_df[comp_df["model_key"] == best_key]
+        mae_ratio_b = (
+            float(best_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0])
+            if (not best_row_cmp.empty and "Ratio MAE vs Naïf (Test)" in best_row_cmp.columns and pd.notna(best_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0]))
+            else None
+        )
+        if mae_ratio_b is not None and mae_ratio_b < 1.0:
+            perf_body = (
+                f"Sur le jeu Test intact ({split_meta['test_start']} → {split_meta['test_end']}, n = {split_meta['n_test']}), "
+                f"le modèle bat la persistance naïve (Ratio MAE = {mae_ratio_b:.3f}, sMAPE = {format_number(t_met_b['smape'], 1)} %)."
+            )
+            perf_tone = "teal"
+        else:
+            ratio_txt = f"Ratio MAE = {mae_ratio_b:.3f} (≥ 1,00)" if mae_ratio_b is not None else "comparaison indisponible"
+            perf_body = (
+                f"Sur le jeu Test intact ({split_meta['test_start']} → {split_meta['test_end']}, n = {split_meta['n_test']}), "
+                f"le modèle n'améliore pas la persistance naïve ({ratio_txt} ; sMAPE = {format_number(t_met_b['smape'], 1)} %) : "
+                "interpréter la projection avec prudence."
+            )
+            perf_tone = "amber"
+        insight_card(
+            category="Validité hors échantillon",
+            title="Performance face au modèle Naïf",
+            body=perf_body,
+            meta=pipe["selection_rationale_fr"],
+            tone=perf_tone,
+        )
+
+        insight_card(
+            category="Gouvernance & limites",
+            title="Qualité des données sources & chocs exogènes",
+            body=(
+                f"Part officielle directe : {official_pct:.1f} % (part reconstruite/mixte : {rec_pct_series:.1f} %). "
+                f"Régime d'évaluation : {vintage_audit.get('evaluation_regime', '—')}. "
+                "Les modèles statistiques ne prédisent pas les futures ouvertures de lignes, réformes tarifaires ou chocs macroéconomiques."
+            ),
+            meta="Bandes 80 % / 95 % heuristiques calibrées sur résidus hors échantillon (sans propager l'erreur latente de reconstruction).",
+            tone="error" if official_pct < 30.0 else "navy",
+        )
+
+        section_header(
+            "Sensibilité aux 3 modes de fiabilité des données",
+            "Compare la prévision du modèle retenu sur origine commune en incluant ou excluant les données reconstruites.",
+        )
+        if st.checkbox("Lancer l'analyse de sensibilité aux 3 modes de fiabilité", value=False, key="fc_load_sensitivity"):
             hp_items = tuple(sorted((k, str(v) if isinstance(v, (list, dict)) else v) for k, v in best_art["hyperparams"].items()))
             sens_df, sens_summary = _cached_sensitivity(
                 df_full,
@@ -516,158 +612,30 @@ def render_page() -> None:
                 frequency=freq,
                 hyperparams_items=hp_items,
             )
-            callout_box("Diagnostic de sensibilité aux données reconstruites", sens_summary, warning=True)
+            callout_box("Diagnostic de sensibilité", sens_summary, warning=True)
             render_dataframe(styled_table(sens_df))
             export_csv_button(sens_df, f"sensibilite_prevision_{target_id}.csv", "Exporter la sensibilité (CSV)", key="fc_export_sens")
 
-        vintage_audit = pipe.get("vintage_audit", {})
-        if vintage_audit:
-            callout_box(
-                "Audit de fuite temporelle liée à la reconstruction (Vintage-Aware)",
-                f"Régime d'évaluation : {vintage_audit.get('evaluation_regime', '—')} · "
-                f"Coupures backtesting alignées sur fin d'année civile (décembre) : "
-                f"{vintage_audit.get('alignment_label_fr', 'Non précisé')}. "
-                "Les intervalles 80 % / 95 % sont des bandes heuristiques (σ₁ · h^γ) et ne propagent pas l'erreur "
-                "de reconstruction latente : pour un horizon supérieur à la fenêtre de test validée, ils servent uniquement de repère indicatif.",
-                warning=bool(vintage_audit.get("reconstructed_pct", 0.0) >= 50.0 or int(horizon) > int(split_meta["n_test"])),
-            )
-
-        # Contrôle empirique de couverture d'intervalle sur Test (avec effectif n — AUD-039, AUD-040)
-        t_met = best_art["test_metrics"]
-        n_te_unc = int(split_meta["n_test"])
-        kpi_row(
-            [
-                {
-                    "label": "Part officielle de la série",
-                    "value": f"{prepared.reliability.get('official_pct', 0.0):.1f}",
-                    "unit": "%",
-                    "period": f"Reconstruite : {prepared.seasonality_audit.get('reconstructed_pct', 0.0):.1f} %",
-                    "tone": "success" if prepared.reliability.get("official_pct", 0.0) >= 70.0 else "amber",
-                },
-                {
-                    "label": f"Couv. empirique IC 80 % (n={n_te_unc})",
-                    "value": format_number(t_met["picp_80"], 1),
-                    "unit": "% (heuristique)",
-                    "period": "Cible nominale : 80 % (bandes pré-test)",
-                    "tone": "teal",
-                },
-                {
-                    "label": f"Couv. empirique IC 95 % (n={n_te_unc})",
-                    "value": format_number(t_met["picp_95"], 1),
-                    "unit": "% (heuristique)",
-                    "period": "Cible nominale : 95 % (bandes pré-test)",
-                    "tone": "teal",
-                },
-                {
-                    "label": "Échelle σ₁ (pré-test / prod.)",
-                    "value": f"{format_number(best_art.get('sigma_pretest', best_art['sigma_fut']), 1)} / {format_number(best_art['sigma_fut'], 1)}",
-                    "unit": prepared.unit,
-                    "period": "Pré-test (figé) / Ré-ajustement 100 % historique (AUD-040)",
-                    "tone": "default",
-                },
-            ]
-        )
-
-        # Hypothèses exogènes documentées si SARIMAX / ML a utilisé des variables exogènes
-        exog_notes = best_art.get("exog_assumptions") or {}
-        if not exog_notes and "sarimax" in pipe["models"]:
-            exog_notes = pipe["models"]["sarimax"].get("exog_assumptions") or {}
-        if exog_notes:
-            with st.expander("Hypothèses causales sur les variables exogènes futures (SARIMAX / ML)", expanded=True):
-                for col_ex, desc in exog_notes.items():
-                    st.markdown(f"- **`{col_ex}`** : {desc}")
-
-    # =========================================================================
-    # ONGLET 6 : INTERPRÉTATION DES RÉSULTATS
-    # =========================================================================
-    with tab_interp:
-        best_art = pipe["models"][best_key]
-        t_met = best_art["test_metrics"]
-        fut_df = best_art["future_df"]
-        last_val = float(hist_df["value"].iloc[-1])
-        end_val = float(fut_df["forecast"].iloc[-1])
-        lo95_end = float(fut_df["lower_95"].iloc[-1])
-        hi95_end = float(fut_df["upper_95"].iloc[-1])
-        chg = ((end_val - last_val) / abs(last_val) * 100.0) if abs(last_val) > 1e-9 else 0.0
-
-        section_header(
-            "Synthèse interprétative et limites d'aide à la décision",
-            "Conclusions strictement ancrées sur les métriques hors échantillon calculées.",
-        )
-
-        direction = "haussière" if chg > 2.0 else ("baissière" if chg < -2.0 else "quasi stable")
-        insight_card(
-            category="Trajectoire projetée",
-            title=f"Tendance {direction} ({chg:+.1f} % à horizon {horizon} {'mois' if freq == 'MS' else 'an(s)'})",
-            body=(
-                f"Le modèle « {best_art['model_label']} » projette un passage de {format_number(last_val, 1)} à "
-                f"{format_number(end_val, 1)} {prepared.unit} en fin d'horizon, avec un intervalle d'incertitude à 95 % "
-                f"compris entre {format_number(lo95_end, 1)} et {format_number(hi95_end, 1)} {prepared.unit}."
-            ),
-            meta=f"Série : {target_spec['label_fr']} | Période historique : {prepared.reliability.get('period_str', '—')}",
-            tone="teal",
-        )
-
-        mase_te = t_met["mase"]
-        best_row_cmp = comp_df[comp_df["model_key"] == best_key]
-        mae_ratio = (
-            float(best_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0])
-            if (not best_row_cmp.empty and "Ratio MAE vs Naïf (Test)" in best_row_cmp.columns and pd.notna(best_row_cmp["Ratio MAE vs Naïf (Test)"].iloc[0]))
-            else None
-        )
-        beats_naive_test = mae_ratio is not None and mae_ratio < 1.0
-        if beats_naive_test:
-            perf_body = (
-                f"Sur le jeu de test final intact ({split_meta['test_start']} → {split_meta['test_end']}, n={split_meta['n_test']}), "
-                f"le modèle bat directement la persistance naïve sur les mêmes dates (Ratio MAE Test vs Naïf = {mae_ratio:.3f}, "
-                f"MASE = {format_number(mase_te, 3)}, sMAPE = {format_number(t_met['smape'], 1)} %)."
-            )
-            perf_tone = "teal"
-        else:
-            ratio_txt = f"Ratio MAE Test vs Naïf = {mae_ratio:.3f} (≥ 1,0)" if mae_ratio is not None else "comparaison naïve indisponible"
-            perf_body = (
-                f"Sur le jeu de test final intact ({split_meta['test_start']} → {split_meta['test_end']}, n={split_meta['n_test']}), "
-                f"le modèle n'améliore pas la persistance naïve sur les dates de test ({ratio_txt} ; "
-                f"MASE = {format_number(mase_te, 3)}, sMAPE = {format_number(t_met['smape'], 1)} %) : "
-                "interpréter la projection avec prudence."
-            )
-            perf_tone = "amber"
-        insight_card(
-            category="Validité hors échantillon",
-            title="Comparaison aux modèles de référence (Baselines)",
-            body=perf_body,
-            meta=pipe["selection_rationale_fr"],
-            tone=perf_tone,
-        )
-
-        insight_card(
-            category="Limites scientifiques & gouvernance",
-            title="Précautions obligatoires avant toute décision opérationnelle",
-            body=(
-                f"Part officielle directe de cette série : {prepared.reliability.get('official_pct', 0.0):.1f} % "
-                f"(part reconstruite/mixte : {prepared.seasonality_audit.get('reconstructed_pct', 0.0):.1f} %). "
-                "Aucune prévision statistique n'anticipe les décisions d'investissement futures (ouverture de nouvelles lignes, "
-                "changements tarifaires majeurs ou chocs macroéconomiques). Les résultats doivent être croisés avec des scénarios."
-            ),
-            meta="Protocole sans fuite temporelle : hyperparamètres calibrés sur Validation uniquement, test final intact.",
-            tone="error" if prepared.reliability.get("official_pct", 0.0) < 30.0 else "navy",
-        )
+        with st.expander("Audit d'éligibilité des 7 séries du catalogue", expanded=False):
+            if st.checkbox("Afficher le tableau d'éligibilité", value=False, key="fc_load_catalog_audit"):
+                audit_tbl = _cached_audit_catalog(df_full, reliability_mode=rel_mode)
+                render_dataframe(styled_table(audit_tbl))
 
         methodological_note(
-            "Détails techniques du protocole de prévision",
+            "Protocole technique sans fuite temporelle",
             (
-                "- **Prévention du Data Leakage** : tous les lags (`lag_1..12`), moyennes/écarts-types glissants et indicateurs de croissance sont calculés sur les seules observations passées (`<= t - 1`) et mis à jour récursivement.\n"
-                "- **Exogènes causales** : les variables macroéconomiques/démographiques futures (IPC, chômage, population) sont projetées indépendamment depuis le passé d'entraînement uniquement.\n"
-                "- **Validation stricte** : séparation chronologique Train / Validation (tuning) / Test final intact + backtesting à origine glissante (4 fenêtres expansives).\n"
-                "- **Intervalles 80 % / 95 %** : calibrés sur les résidus hors échantillon avec élargissement croissant selon l'horizon $h$."
+                "- **Séparation chronologique stricte** : Train (estimation) / Validation (choix des hyperparamètres et du modèle) / Test final intact.\n"
+                "- **Backtesting à origine glissante** : 4 fenêtres expansives avec calibration imbriquée.\n"
+                "- **Parcimonie scientifique** : seuls 5 modèles statistiques éprouvés sont retenus ; les modèles complexes (RF, GBDT, SARIMAX) sans gain hors échantillon démontré face au Naïf ont été écartés.\n"
+                "- **Intervalles 80 % / 95 %** : calibrés sur les résidus pré-test figés avec élargissement croissant selon l'horizon."
             ),
         )
 
     source_caption(
         ", ".join(prepared.reliability.get("sources", [])[:3]) or "mobilite_casa_settat_final.csv",
-        "Prévisions statistiques conditionnelles — ne constituent pas une garantie de réalisation future.",
+        "Projections statistiques conditionnelles — ne constituent pas une garantie de réalisation future.",
     )
-    page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()))
+    page_footer(int(df_full["Annee"].min()), int(df_full["Annee"].max()), df_full=df_full)
 
 
 render_page()

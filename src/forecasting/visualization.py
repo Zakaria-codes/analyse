@@ -159,7 +159,52 @@ def plot_forecast_trajectory(
     fig.update_layout(title=title)
     fig.update_xaxes(title_text="Date")
     fig.update_yaxes(title_text=unit)
-    return apply_plotly_theme(fig, height=450, subtitle=subtitle)
+    return apply_plotly_theme(fig, height=460, subtitle=subtitle)
+
+
+def plot_model_comparison_ratio_naive(comparison_df: pd.DataFrame, best_model_key: str) -> go.Figure:
+    """Barres horizontales comparant le Ratio MAE vs Naïf sur Test (< 1 = bat la persistance)."""
+    col_ratio = "Ratio MAE vs Naïf (Test)"
+    if col_ratio not in comparison_df.columns or comparison_df[col_ratio].dropna().empty:
+        return plot_model_comparison_mase(comparison_df, best_model_key=best_model_key)
+
+    df_plot = comparison_df.dropna(subset=[col_ratio]).sort_values(col_ratio, ascending=False).copy()
+    fig = go.Figure()
+    colors_bar = [
+        COLORS["teal"] if k == best_model_key else (COLORS["steel"] if float(v) < 1.0 else COLORS["amber"])
+        for k, v in zip(df_plot["model_key"], df_plot[col_ratio])
+    ]
+    fig.add_trace(
+        go.Bar(
+            y=df_plot["Modèle"],
+            x=df_plot[col_ratio],
+            orientation="h",
+            name="Ratio MAE vs Naïf (Test intact)",
+            marker_color=colors_bar,
+            text=df_plot[col_ratio].map(lambda v: f"{v:.3f}"),
+            textposition="outside",
+            textfont=dict(color=COLORS["navy"], size=11.5),
+            cliponaxis=False,
+        )
+    )
+    fig.add_vline(
+        x=1.0,
+        line_dash="dash",
+        line_color=COLORS["coral"],
+        annotation_text="Référence Naïf = 1,00 (< 1 = gain réel)",
+        annotation_position="top right",
+        annotation=dict(bgcolor="rgba(255,255,255,0.92)", borderpad=3, font=dict(size=11, color=COLORS["coral"])),
+    )
+    xmax = float(df_plot[col_ratio].max()) if not df_plot.empty else 1.2
+    fig.update_xaxes(
+        title_text="Ratio MAE Test / MAE Naïf (< 1,00 = bat la persistance hors échantillon)",
+        range=[0, max(1.25, xmax * 1.18)],
+    )
+    fig.update_layout(
+        showlegend=False,
+        title="Performance hors échantillon : Ratio MAE vs Naïf (jeu Test intact)",
+    )
+    return apply_plotly_theme(fig, height=max(320, 44 * len(df_plot) + 110))
 
 
 def plot_model_comparison_mase(comparison_df: pd.DataFrame, best_model_key: str) -> go.Figure:
