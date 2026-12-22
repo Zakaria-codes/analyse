@@ -6,9 +6,16 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from src.derived_layer import (
+    ANALYTICAL_EXTRA_EXPORT_COLS,
+    DERIVED_HELPER_COLS,
+    build_analytical_export_df,
+    build_raw_export_df,
+)
 from src.geo_loader import get_layer_availability, load_geo_sources, load_territory_mapping
 from src.geo_validation import validate_all_layers
 from src.indicator_registry import registry_as_dataframe
+from src.provenance import compute_provenance_breakdown
 from src.reconstruction.provenance import (
     CONSOLIDATED_CSV_SHA256_LF,
     verify_original_dataset_immutability,
@@ -36,6 +43,7 @@ from ui.data_context import (
     load_reconstruction_change_log,
     load_reconstruction_metadata,
     load_reconstruction_validation_results,
+    load_source_evidence_register,
 )
 from ui.layouts import render_standard_page_shell
 from ui.theme import COLORS, STATUS_COLORS
@@ -49,6 +57,9 @@ _SHORT_REL_LABELS = {
     "Reconstruit (empiriquement validé)": "Reconstruit (validé)",
     "Reconstruit (validation extrapolée)": "Reconstruit (extrapolé)",
 }
+
+
+ANALYTICAL_EXTRA_COLS: tuple[str, ...] = ANALYTICAL_EXTRA_EXPORT_COLS
 
 
 def _shorten_rel_label(val: str) -> str:
@@ -88,7 +99,30 @@ def render_page() -> None:
     # ONGLET 1 : EXPLORATEUR & EXPORT CSV (ex-Page 12, trié 2026 → 1960)
     # =========================================================================
     with tab_exp:
-        export_columns = [c for c in filtered_df.columns if c not in INTERNAL_HELPER_COLS]
+        raw_columns = [c for c in filtered_df.columns if c not in INTERNAL_HELPER_COLS]
+        derived_avail = [c for c in ANALYTICAL_EXTRA_COLS if c in filtered_df.columns]
+        selectable_columns = raw_columns + derived_avail
+
+        opt1, opt2 = st.columns([1.25, 1.75])
+        with opt1:
+            show_effective_lineage = st.checkbox(
+                "Inclure méthode effective & provenance (export analytique)",
+                value=True,
+                key="p08_show_eff_method",
+            )
+        with opt2:
+            export_basis = st.radio(
+                "Mode d'affichage et d'export principal",
+                options=[
+                    "Export analytique (valeurs originales traçables + urbanisation corrigée + variations recalculées)",
+                    "Export brut (48 colonnes originales strictement préservées)",
+                ],
+                index=0,
+                horizontal=True,
+                key="p08_export_basis",
+            )
+        use_raw_basis = export_basis.startswith("Export brut")
+
         default_cols = [
             c
             for c in (
@@ -99,17 +133,20 @@ def render_page() -> None:
                 "Usagers_ou_Vehicules_Jour_Estime",
                 "Voyageurs_Mois",
                 "Taux_Saturation_Pct",
+                "Variation_Mensuelle_Pct",
+                *(("Variation_Mensuelle_Recalculee_Pct", "Variation_Annuelle_Recalculee_Pct", "Base_Variation_Recalculee") if not use_raw_basis else ()),
                 "Statut_Donnee",
                 "Source_Reference",
             )
-            if c in export_columns
+            if c in (raw_columns if use_raw_basis else selectable_columns)
         ]
 
         c1, c2 = st.columns([2.2, 1.0])
         with c1:
+            col_pool = raw_columns if use_raw_basis else selectable_columns
             selected_cols = st.multiselect(
-                f"Colonnes affichées (vide = toutes les {len(export_columns)} colonnes)",
-                options=export_columns,
+                f"Colonnes affichées (vide = toutes les {len(col_pool)} colonnes du mode)",
+                options=col_pool,
                 default=default_cols,
                 placeholder="Toutes les colonnes",
                 key="p08_cols",
@@ -122,27 +159,6 @@ def render_page() -> None:
                 key="p08_search",
             )
 
-        opt1, opt2 = st.columns([1.3, 1.7])
-        with opt1:
-            show_effective_lineage = st.checkbox(
-                "Inclure la méthode effective de reconstruction",
-                value=True,
-                key="p08_show_eff_method",
-            )
-        with opt2:
-            export_basis = st.radio(
-                "Version des valeurs exportées",
-                options=[
-                    "Analytique dérivée (urbanisation cohérente + taux recalculés)",
-                    "Brut fidèle (`mobilite_casa_settat_final.csv` strictement identique)",
-                ],
-                index=0,
-                horizontal=True,
-                key="p08_export_basis",
-            )
-        use_raw_basis = export_basis.startswith("Brut fidèle")
-
-        cols_to_show = selected_cols if selected_cols else export_columns
         # Tri par défaut du plus récent au plus ancien (évite un 1er écran 1960 vide)
         work = attach_effective_reconstruction_methods(filtered_df).sort_values(
             ["Date", "Segment", "Zone"], ascending=[False, True, True]
@@ -158,25 +174,27 @@ def render_page() -> None:
                 mask = mask | work["Evenement_Reel_Verifie"].fillna("").astype(str).str.lower().str.contains(q, regex=False)
             work = work[mask]
 
-        if use_raw_basis and "Taux_Urbanisation_Pct_Source" in work.columns and "Taux_Urbanisation_Pct" in work.columns:
-            work = work.copy()
-            work["Taux_Urbanisation_Pct"] = work["Taux_Urbanisation_Pct_Source"]
+        raw_export_df = build_raw_export_df(work)
+        analytical_export_df = build_analytical_export_df(
+            work,
+            include_effective_lineage=show_effective_lineage,
+            include_provenance=show_effective_lineage,
+        )
+        active_export_df = raw_export_df if use_raw_basis else analytical_export_df
 
-        preview_cols = list(cols_to_show)
-        if show_effective_lineage and "Methode_Effective_Cellule" not in preview_cols and "Methode_Effective_Cellule" in work.columns:
-            preview_cols.append("Methode_Effective_Cellule")
+        cols_to_show = [c for c in (selected_cols if selected_cols else col_pool) if c in active_export_df.columns]
+        if (not use_raw_basis) and show_effective_lineage:
+            for extra_c in ("Provenance_Ligne", "Methode_Effective_Cellule"):
+                if extra_c in active_export_df.columns and extra_c not in cols_to_show:
+                    cols_to_show.append(extra_c)
 
-        preview_df = work[preview_cols].copy()
-        if "Date" in preview_df.columns and hasattr(preview_df["Date"], "dt"):
-            preview_df["Date"] = preview_df["Date"].dt.strftime("%Y-%m")
-        if "Trimestre" in preview_df.columns and "Trimestre_Raw" in work.columns:
-            preview_df["Trimestre"] = work["Trimestre_Raw"]
+        preview_df = active_export_df[cols_to_show].copy()
 
         kpi_row(
             [
                 {"label": "Périmètre sidebar", "value": f"{len(filtered_df):,}".replace(",", " "), "unit": f"/ {len(df_full):,}".replace(",", " "), "tone": "default"},
                 {"label": "Lignes affichées", "value": f"{len(preview_df):,}".replace(",", " "), "unit": "lignes" + (" (recherche)" if search_txt.strip() else ""), "tone": "teal"},
-                {"label": "Colonnes aperçu", "value": str(len(preview_df.columns)), "unit": f"/ {len(export_columns)} brutes", "tone": "teal"},
+                {"label": "Colonnes export", "value": str(len(active_export_df.columns)), "unit": "brutes (48)" if use_raw_basis else f"analytiques (48 + {len(active_export_df.columns) - len(raw_columns)})", "tone": "teal"},
                 {"label": "Segments / Zones", "value": f"{int(work['Segment'].nunique())} / {int(work['Zone'].nunique())}" if not work.empty else "0 / 0", "tone": "default"},
             ]
         )
@@ -195,31 +213,43 @@ def render_page() -> None:
             if len(preview_df) > 1000:
                 st.caption(f"Aperçu limité aux 1 000 observations les plus récentes sur {len(preview_df):,} lignes. Les exports CSV contiennent 100 % des lignes.".replace(",", " "))
 
-        # Exports CSV fidèles (toutes les lignes filtrées)
-        export_df = work[export_columns].copy()
-        if "Date" in export_df.columns and hasattr(export_df["Date"], "dt"):
-            export_df["Date"] = export_df["Date"].dt.strftime("%Y-%m")
-        if "Trimestre" in export_df.columns and "Trimestre_Raw" in work.columns:
-            export_df["Trimestre"] = work["Trimestre_Raw"]
-
-        full_fname = "mobilite_casa_settat_brut_fidele_filtre.csv" if use_raw_basis else "mobilite_casa_settat_analytique_filtre.csv"
-        full_tag = "brut fidèle" if use_raw_basis else "analytique dérivé"
-
-        e1, e2 = st.columns(2)
+        # Deux exports distincts toujours accessibles + téléchargement direct du fichier source original exact
+        section_header(
+            "Exports CSV (compatibles Excel UTF-8 BOM)",
+            "Distingue l'export brut (48 colonnes originales intactes) de l'export analytique (incluant urbanisation corrigée et variations recalculées).",
+        )
+        e1, e2, e3 = st.columns(3)
         with e1:
             export_csv_button(
-                export_df,
-                full_fname,
-                f"Télécharger {len(export_df):,} lignes × {len(export_df.columns)} col. ({full_tag}, CSV)".replace(",", " "),
-                key="p08_dl_full",
+                analytical_export_df,
+                "mobilite_casa_settat_analytique_filtre.csv",
+                f"Export analytique ({len(analytical_export_df):,} × {len(analytical_export_df.columns)} col.)".replace(",", " "),
+                key="p08_dl_analytical",
             )
         with e2:
             export_csv_button(
-                preview_df,
-                "mobilite_casa_settat_apercu_colonnes.csv",
-                f"Télécharger l'aperçu : {len(preview_df):,} lignes × {len(preview_df.columns)} col. (CSV)".replace(",", " "),
-                key="p08_dl_view",
+                raw_export_df,
+                "mobilite_casa_settat_brut_fidele_filtre.csv",
+                f"Export brut filtré ({len(raw_export_df):,} × {len(raw_export_df.columns)} col.)".replace(",", " "),
+                key="p08_dl_raw",
             )
+        with e3:
+            if DATA_FILE.exists():
+                st.download_button(
+                    label="Fichier source original exact (6 724 × 48)",
+                    data=DATA_FILE.read_bytes(),
+                    file_name="mobilite_casa_settat_final.csv",
+                    mime="text/csv",
+                    key="p08_dl_exact_original",
+                )
+
+        export_csv_button(
+            preview_df,
+            "mobilite_casa_settat_apercu_colonnes.csv",
+            f"Exporter uniquement les colonnes de l'aperçu ({len(preview_df):,} × {len(preview_df.columns)} col.)".replace(",", " "),
+            key="p08_dl_view",
+        )
+        _ = DERIVED_HELPER_COLS
 
         reliability_banner(work if not work.empty else filtered_df)
 
@@ -239,17 +269,13 @@ def render_page() -> None:
         status_data["Pourcentage"] = (status_data["Nombre"] / total_n * 100.0) if total_n else 0.0
 
         source_count = int(filtered_df["Source_Reference"].dropna().nunique())
-        st_raw = filtered_df["Statut_Donnee"].fillna("").astype(str).str.strip()
-        direct_n = int((st_raw == "Reelle_Officielle").sum())
-        calc_n = int((st_raw == "Calculee_Donnees_Reelles").sum())
-        mix_pct = float((st_raw == "Mixte_Reelle_Estimee").mean() * 100.0)
-        pre_zeros_n = int(
-            (
-                (st_raw == "Reelle_Officielle")
-                & (filtered_df["Segment"].isin({"Tramway_Casa", "Busway_Casa", "TCSP_Casa_Combine"}))
-                & (pd.to_numeric(filtered_df["Voyageurs_Mois"], errors="coerce").fillna(-1) == 0)
-            ).sum()
-        )
+        pb_qual = compute_provenance_breakdown(filtered_df)
+        direct_ver_n = pb_qual["direct_verified_n"]
+        direct_dec_n = pb_qual["direct_declared_n"]
+        calc_n = pb_qual["calculated_n"]
+        pre_zeros_n = pb_qual["structural_zero_n"]
+        mix_pct = pb_qual["mixed_pct"]
+        active_direct_pct = pb_qual["active_direct_or_calc_pct"]
 
         # Contrôles physiques en direct sur le dataset chargé
         live_phys = verify_physical_constraints(df_full)
@@ -268,13 +294,13 @@ def render_page() -> None:
             [
                 {"label": "Sources actives", "value": str(source_count), "unit": "/ 18 libellés", "tone": "teal"},
                 {
-                    "label": "Officielles & calculées",
-                    "value": f"{(direct_n + calc_n) / max(1, total_n) * 100.0:.2f}",
+                    "label": "Directes & calculées (hors pré-ouv.)",
+                    "value": f"{active_direct_pct:.2f}",
                     "unit": "%",
-                    "period": f"{direct_n} directes (dont {pre_zeros_n} zéros pré-ouv.) · {calc_n} calculées",
-                    "tone": "success",
+                    "period": f"{direct_ver_n} vérif. + {direct_dec_n} décl. + {calc_n} calc. (hors {pre_zeros_n} zéros pré-ouv.)",
+                    "tone": "success" if active_direct_pct >= 50.0 else "amber",
                 },
-                {"label": "Mixtes (bilans réels)", "value": f"{mix_pct:.1f}", "unit": "%", "period": f"Ancrage total : {mix_pct + (direct_n + calc_n) / max(1, total_n) * 100.0:.1f} %", "tone": "amber"},
+                {"label": "Mixtes (bilans désagrégés)", "value": f"{mix_pct:.1f}", "unit": "%", "period": f"Interpolées : {pb_qual['interpolated_pct']:.1f} % · Modélisées : {pb_qual['modeled_pct']:.1f} %", "tone": "amber"},
                 {
                     "label": "Contrôle physique direct",
                     "value": f"{live_frac} / {live_tcsp_str}",
@@ -510,8 +536,15 @@ def render_page() -> None:
         render_dataframe(styled_table(sources_all), height=460)
         st.caption(
             "Note de transparence : les documents primaires bruts (PDF HCP, NARSA, Casa Transports, ONCF, ADM) ne sont pas archivés localement ; "
-            "18 cellules RGPH 2024 sont recoupées en vérification externe, et les 12 couches géographiques OSM sont vérifiées localement."
+            "18 cellules RGPH 2024 sont recoupées sur hcp.ma (7 688 967 hab. ; 2 021 032 ménages), les jalons d'ouverture TCSP/A31 sont vérifiés, "
+            "et les 12 couches géographiques OSM sont validées localement."
         )
+
+        ev_df = load_source_evidence_register()
+        if not ev_df.empty:
+            with st.expander(f"Registre de preuves documentaires vérifiées & sources non vérifiées ({len(ev_df)} entrées)", expanded=False):
+                render_dataframe(styled_table(ev_df), height=360)
+                export_csv_button(ev_df, "SOURCE_EVIDENCE_REGISTER.csv", "Exporter le registre de preuves (CSV)", key="p08_dl_evidence")
 
         # Validation SIG & Mapping canonique (déplacés depuis ex-Page 02 Onglet 3)
         with st.expander("Validation géométrique SIG (12 couches) & table de correspondance (33 zones)", expanded=False):

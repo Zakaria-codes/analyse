@@ -30,6 +30,7 @@ def _resolve_csv_artifact(base_csv: Path) -> Path:
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_FILE = BASE_DIR / "mobilite_casa_settat_final.csv"
 SOURCE_REGISTER_FILE = BASE_DIR / "SOURCE_REGISTER.csv"
+SOURCE_EVIDENCE_REGISTER_FILE = BASE_DIR / "SOURCE_EVIDENCE_REGISTER.csv"
 RECONSTRUCTION_DIR = BASE_DIR / "data" / "reconstruction"
 RECONSTRUCTION_METADATA_FILE = _resolve_csv_artifact(RECONSTRUCTION_DIR / "reconstruction_metadata.csv")
 RECONSTRUCTION_VALIDATION_FILE = RECONSTRUCTION_DIR / "reconstruction_validation_results.csv"
@@ -124,11 +125,11 @@ MODE_TRANSPORT_LABELS = {
 }
 
 STATUS_LABELS = {
-    "Reelle_Officielle": "Réelle officielle",
-    "Calculee_Donnees_Reelles": "Calculée sur données réelles",
-    "Mixte_Reelle_Estimee": "Mixte (bilan réel + désagrégation)",
+    "Reelle_Officielle": "Déclarée officielle (relevé direct)",
+    "Calculee_Donnees_Reelles": "Calculée sur valeurs réelles",
+    "Mixte_Reelle_Estimee": "Mixte (bilan annuel désagrégé)",
     "Interpolee": "Interpolée (intercensitaire / série)",
-    "Estimee_Modele": "Estimée par modèle calibré",
+    "Estimee_Modele": "Modélisée (estimation calibrée)",
 }
 
 OBS_TYPE_LABELS = {
@@ -514,6 +515,14 @@ def load_mobility_dataset(file_path: str | None = None) -> pd.DataFrame:
 def load_source_register(file_path: str | Path | None = None) -> pd.DataFrame:
     """Charge `SOURCE_REGISTER.csv` avec cache lié au contenu (AUD-006, AUD-032)."""
     target = Path(file_path) if file_path else SOURCE_REGISTER_FILE
+    if not target.exists():
+        return pd.DataFrame()
+    return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
+
+
+def load_source_evidence_register(file_path: str | Path | None = None) -> pd.DataFrame:
+    """Charge le registre de preuves documentaires `SOURCE_EVIDENCE_REGISTER.csv`."""
+    target = Path(file_path) if file_path else SOURCE_EVIDENCE_REGISTER_FILE
     if not target.exists():
         return pd.DataFrame()
     return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))

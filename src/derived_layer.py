@@ -35,6 +35,89 @@ DERIVED_HELPER_COLS = frozenset(
     }
 )
 
+ANALYTICAL_EXTRA_EXPORT_COLS: tuple[str, ...] = (
+    "Taux_Urbanisation_Pct_Source",
+    "Taux_Urbanisation_Derived_Flag",
+    "Variation_Mensuelle_Recalculee_Pct",
+    "Variation_Annuelle_Recalculee_Pct",
+    "Base_Variation_Recalculee",
+)
+
+_UI_HELPER_ONLY_COLS = frozenset(
+    {
+        "Mode",
+        "Famille",
+        "Mode_Transport_Label",
+        "Statut_Label",
+        "Type_Observation_Label",
+        "Est_Benchmark_National",
+        "Trimestre_Raw",
+        "Methode_Effective_Cellule",
+    }
+)
+
+
+def _format_export_calendar(frame: pd.DataFrame, source_work: pd.DataFrame) -> pd.DataFrame:
+    out = frame.copy()
+    if "Date" in out.columns and hasattr(out["Date"], "dt"):
+        out["Date"] = out["Date"].dt.strftime("%Y-%m")
+    if "Trimestre" in out.columns and "Trimestre_Raw" in source_work.columns:
+        out["Trimestre"] = source_work.loc[out.index, "Trimestre_Raw"]
+    return out
+
+
+def build_raw_export_df(work_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Construit l'EXPORT BRUT (strictement 48 colonnes originales, valeurs sources préservées
+    sans aucune modification analytique ni colonne calculée ajoutée).
+    """
+    excluded = _UI_HELPER_ONLY_COLS | DERIVED_HELPER_COLS
+    raw_cols = [c for c in work_df.columns if c not in excluded]
+    out = work_df[raw_cols].copy()
+    if "Taux_Urbanisation_Pct_Source" in work_df.columns and "Taux_Urbanisation_Pct" in out.columns:
+        out["Taux_Urbanisation_Pct"] = work_df["Taux_Urbanisation_Pct_Source"]
+    return _format_export_calendar(out, work_df)
+
+
+def build_analytical_export_df(
+    work_df: pd.DataFrame,
+    include_effective_lineage: bool = True,
+    include_provenance: bool = True,
+) -> pd.DataFrame:
+    """
+    Construit l'EXPORT ANALYTIQUE enrichi :
+      - Conserve les 48 colonnes traçables (avec `Taux_Urbanisation_Pct` réconcilié)
+      - Inclut explicitement `Taux_Urbanisation_Pct_Source`, `Taux_Urbanisation_Derived_Flag`,
+        `Variation_Mensuelle_Recalculee_Pct`, `Variation_Annuelle_Recalculee_Pct` et `Base_Variation_Recalculee`
+      - Ajoute optionnellement `Provenance_Ligne` et `Methode_Effective_Cellule`.
+    """
+    from src.provenance import PROVENANCE_LABELS_FR, is_pre_service_structural_zero_mask
+
+    excluded = _UI_HELPER_ONLY_COLS | DERIVED_HELPER_COLS
+    raw_cols = [c for c in work_df.columns if c not in excluded]
+    extra_cols = [c for c in ANALYTICAL_EXTRA_EXPORT_COLS if c in work_df.columns]
+    out = work_df[raw_cols + extra_cols].copy()
+    if include_provenance and not work_df.empty:
+        pre_mask = is_pre_service_structural_zero_mask(work_df)
+        row_st = (
+            work_df["Statut_Donnee"].fillna("").astype(str).str.strip()
+            if "Statut_Donnee" in work_df.columns
+            else pd.Series("", index=work_df.index)
+        )
+        prov_map = {
+            "Reelle_Officielle": PROVENANCE_LABELS_FR["OFFICIELLE_DECLAREE_SANS_DOCUMENT"],
+            "Calculee_Donnees_Reelles": PROVENANCE_LABELS_FR["CALCULEE_SUR_REELLES"],
+            "Mixte_Reelle_Estimee": PROVENANCE_LABELS_FR["BILAN_ANNUEL_DESAGREGE"],
+            "Interpolee": PROVENANCE_LABELS_FR["INTERPOLEE"],
+            "Estimee_Modele": PROVENANCE_LABELS_FR["MODELISEE"],
+        }
+        prov_s = row_st.map(prov_map).fillna(PROVENANCE_LABELS_FR["MODELISEE"])
+        prov_s = prov_s.where(~pre_mask, PROVENANCE_LABELS_FR["ZERO_STRUCTUREL_PRE_OUVERTURE"])
+        out["Provenance_Ligne"] = prov_s
+    if include_effective_lineage and "Methode_Effective_Cellule" in work_df.columns:
+        out["Methode_Effective_Cellule"] = work_df["Methode_Effective_Cellule"]
+    return _format_export_calendar(out, work_df)
+
 # Bases primaires explicites par segment pour le recalcul reproductible des variations MoM / YoY (AUD-009)
 SEGMENT_PRIMARY_GROWTH_COL: dict[str, str] = {
     "Contexte_Demographique": "Population_Totale",

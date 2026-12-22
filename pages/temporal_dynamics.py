@@ -13,7 +13,6 @@ from ui.chart_theme import (
     compute_full_year_variations,
     compute_transport_comparison,
     format_compact_number,
-    format_number,
     render_dataframe,
     render_plotly,
     styled_table,

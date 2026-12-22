@@ -66,10 +66,14 @@ MODE_COLORS = {
 }
 
 STATUS_COLORS = {
+    "Déclarée officielle (relevé direct)": "#0F766E",
     "Réelle officielle": "#0F766E",
+    "Calculée sur valeurs réelles": "#2E8B57",
     "Calculée sur données réelles": "#2E8B57",
+    "Mixte (bilan annuel désagrégé)": "#236B8E",
     "Mixte (bilan réel + désagrégation)": "#236B8E",
     "Interpolée (intercensitaire / série)": "#C97A1D",
+    "Modélisée (estimation calibrée)": "#C2553E",
     "Estimée par modèle calibré": "#C2553E",
     "Non renseigné": "#7D919E",
 }

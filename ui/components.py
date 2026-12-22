@@ -56,7 +56,7 @@ def page_header(
         chips_html.append(f'<span class="mi-chip">{obs_fmt} observations</span>')
     if official_anchored_pct is not None:
         tone_cls = "mi-chip-teal" if official_anchored_pct >= 60.0 else "mi-chip-amber"
-        chips_html.append(f'<span class="mi-chip {tone_cls}">Ancrage bilans &amp; réel : {official_anchored_pct:.1f} %</span>')
+        chips_html.append(f'<span class="mi-chip {tone_cls}">Directes + bilans désagrégés : {official_anchored_pct:.1f} %</span>')
     for chip_text, chip_cls in extra_chips or []:
         chips_html.append(f'<span class="mi-chip {html.escape(chip_cls)}">{html.escape(chip_text)}</span>')
 
@@ -203,29 +203,59 @@ def callout_box(title: str, text: str, warning: bool = False) -> None:
     )
 
 
-def reliability_banner(df_subset: pd.DataFrame, extra_note: str = "") -> dict[str, float]:
-    """Affiche un bandeau accessible résumant la composition de fiabilité d'un sous-ensemble."""
-    if df_subset is None or df_subset.empty:
-        return {"official_pct": 0.0, "mixed_pct": 0.0, "estimated_pct": 0.0, "anchored_pct": 0.0}
+def reliability_banner(df_subset: pd.DataFrame, extra_note: str = "") -> dict[str, float | int]:
+    """Affiche un bandeau accessible résumant la composition de fiabilité (hors zéros pré-ouverture confondus)."""
+    from src.provenance import compute_provenance_breakdown
 
-    n = len(df_subset)
-    st_col = df_subset["Statut_Donnee"].fillna("").astype(str).str.strip()
-    off_pct = float(st_col.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"]).mean() * 100.0)
-    mix_pct = float((st_col == "Mixte_Reelle_Estimee").mean() * 100.0)
-    est_pct = float(st_col.isin(["Interpolee", "Estimee_Modele"]).mean() * 100.0)
+    if df_subset is None or df_subset.empty:
+        return {
+            "official_pct": 0.0,
+            "mixed_pct": 0.0,
+            "estimated_pct": 0.0,
+            "anchored_pct": 0.0,
+            "direct_verified_n": 0,
+            "direct_declared_n": 0,
+            "calculated_n": 0,
+            "structural_zero_n": 0,
+            "active_rows": 0,
+        }
+
+    pb = compute_provenance_breakdown(df_subset)
+    n = pb["total_rows"]
+    active_n = pb["active_rows"]
+    direct_ver_n = pb["direct_verified_n"]
+    direct_dec_n = pb["direct_declared_n"]
+    calc_n = pb["calculated_n"]
+    struct_z_n = pb["structural_zero_n"]
+    mix_n = pb["mixed_n"]
+    interp_n = pb["interpolated_n"]
+    mod_n = pb["modeled_n"]
+
+    denom = max(1, active_n) if active_n > 0 else max(1, n)
+    off_pct = float((direct_ver_n + direct_dec_n + calc_n) / denom * 100.0) if active_n > 0 else 0.0
+    mix_pct = float(mix_n / denom * 100.0) if active_n > 0 else 0.0
+    est_pct = float((interp_n + mod_n) / denom * 100.0) if active_n > 0 else 0.0
     anchored_pct = off_pct + mix_pct
 
     n_sources = int(df_subset["Source_Reference"].dropna().nunique()) if "Source_Reference" in df_subset.columns else 0
     note_txt = f" · {html.escape(extra_note)}" if extra_note else ""
+    pills = [
+        f'<span class="mi-rel-pill official">Déclarées directes / calculées (actives) : {off_pct:.1f} %</span>',
+        f'<span class="mi-rel-pill mixed">Mixtes (bilans désagrégés) : {mix_pct:.1f} %</span>',
+        f'<span class="mi-rel-pill estimated">Interpolées ({interp_n}) / modélisées ({mod_n}) : {est_pct:.1f} %</span>',
+    ]
+    if direct_ver_n > 0:
+        pills.insert(0, f'<span class="mi-rel-pill official">Primaires vérifiées : {direct_ver_n}</span>')
+    if struct_z_n > 0:
+        pills.append(f'<span class="mi-rel-pill estimated">Zéros pré-ouverture (hors service) : {struct_z_n}</span>')
+
     st.html(
         f"""
         <div class="mi-reliability-bar">
             <div class="mi-rel-pills">
-                <span class="mi-rel-pill official">Officielles / calculées : {off_pct:.1f} %</span>
-                <span class="mi-rel-pill mixed">Mixtes (bilans réels) : {mix_pct:.1f} %</span>
-                <span class="mi-rel-pill estimated">Interpolées / modélisées : {est_pct:.1f} %</span>
+                {"".join(pills)}
             </div>
-            <div><strong>{n:,}</strong> obs. · <strong>{n_sources}</strong> source(s){note_txt}</div>
+            <div><strong>{n:,}</strong> obs. ({active_n:,} actives) · <strong>{n_sources}</strong> source(s){note_txt}</div>
         </div>
         """.replace(",", " ")
     )
@@ -234,6 +264,11 @@ def reliability_banner(df_subset: pd.DataFrame, extra_note: str = "") -> dict[st
         "mixed_pct": round(mix_pct, 1),
         "estimated_pct": round(est_pct, 1),
         "anchored_pct": round(anchored_pct, 1),
+        "direct_verified_n": direct_ver_n,
+        "direct_declared_n": direct_dec_n,
+        "calculated_n": calc_n,
+        "structural_zero_n": struct_z_n,
+        "active_rows": active_n,
     }
 
 

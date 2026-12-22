@@ -17,6 +17,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.indicator_registry import DISJOINT_ADDITIVE_SEGMENTS
+from src.provenance import is_pre_service_structural_zero_mask
 from src.time_series_analysis import compute_day_weighted_rate
 from ui.data_context import TRANSPORT_SEGMENTS
 from ui.theme import COLORS, PALETTE_CATEGORICAL, TYPOGRAPHY
@@ -83,11 +84,15 @@ def styled_table(dataframe: pd.DataFrame, max_cells: int = 12000):
     if dataframe is None or dataframe.empty:
         return dataframe
     work = dataframe.copy()
-    # Remplacer les valeurs manquantes dans les colonnes textuelles/objets par "—"
+    # Remplacer les valeurs manquantes ou non finies par "—" (zéro 'None', 'NaN', 'inf')
+    import numpy as np
+
     for col in work.columns:
-        if not pd.api.types.is_numeric_dtype(work[col]) and not pd.api.types.is_datetime64_any_dtype(work[col]):
+        if pd.api.types.is_float_dtype(work[col]):
+            work[col] = work[col].replace([np.inf, -np.inf], np.nan)
+        elif not pd.api.types.is_numeric_dtype(work[col]) and not pd.api.types.is_datetime64_any_dtype(work[col]):
             work[col] = work[col].where(work[col].notna(), "—")
-            work[col] = work[col].replace({"None": "—", "nan": "—", "NaN": "—", "": "—"})
+            work[col] = work[col].replace({"None": "—", "nan": "—", "NaN": "—", "inf": "—", "-inf": "—", "Infinity": "—", "": "—"})
 
     if work.shape[0] * work.shape[1] > max_cells:
         return work
@@ -134,16 +139,25 @@ def safe_pct_change(first: float | None, last: float | None) -> float | None:
 
 
 def format_number(value: float | int | None, decimals: int = 1) -> str:
+    import numpy as np
+
     if value is None or pd.isna(value):
         return "—"
-    return f"{value:,.{decimals}f}".replace(",", " ")
+    fval = float(value)
+    if not np.isfinite(fval):
+        return "—"
+    return f"{fval:,.{decimals}f}".replace(",", " ")
 
 
 def format_compact_number(value: float | int | None, decimals: int = 2, signed: bool = False) -> str:
     """Formate les grands nombres en k / M / Md pour éviter toute troncature dans les cartes KPI."""
+    import numpy as np
+
     if value is None or pd.isna(value):
         return "—"
     v = float(value)
+    if not np.isfinite(v):
+        return "—"
     sign = "+" if (signed and v > 0) else ("−" if v < 0 else "")
     av = abs(v)
     if av >= 1e9:
@@ -330,6 +344,8 @@ def compute_transport_comparison(
         active_mask = pd.Series(False, index=part.index)
         for c in op_cols:
             active_mask = active_mask | (pd.to_numeric(part[c], errors="coerce").fillna(0) > 0)
+        pre_zero_mask = is_pre_service_structural_zero_mask(part)
+        active_mask = active_mask & (~pre_zero_mask)
 
         if not active_mask.any():
             y_min, y_max = int(part["Annee"].min()), int(part["Annee"].max())
@@ -473,13 +489,23 @@ def compute_common_window_saturation(filtered_df: pd.DataFrame) -> tuple[pd.Data
         return pd.DataFrame(), {"has_common_window": False}
 
     modes = sorted(src["Mode"].dropna().unique().tolist())
+    if len(modes) == 1:
+        uniq_dates = sorted(src["Date"].dropna().unique().tolist())
+        return pd.DataFrame(), {
+            "has_common_window": False,
+            "n_common_months": int(len(uniq_dates)),
+            "single_mode_only": True,
+            "single_mode_name": modes[0],
+            "window_start": pd.Timestamp(uniq_dates[0]).strftime("%Y-%m") if uniq_dates else "—",
+            "window_end": pd.Timestamp(uniq_dates[-1]).strftime("%Y-%m") if uniq_dates else "—",
+        }
     if len(modes) < 2:
-        return pd.DataFrame(), {"has_common_window": False}
+        return pd.DataFrame(), {"has_common_window": False, "n_common_months": 0}
 
     date_sets = [set(src.loc[src["Mode"] == m, "Date"].dropna().tolist()) for m in modes]
     common_dates = sorted(set.intersection(*date_sets)) if date_sets else []
-    if len(common_dates) < 3:
-        return pd.DataFrame(), {"has_common_window": False, "n_common_months": len(common_dates)}
+    if len(common_dates) < 1:
+        return pd.DataFrame(), {"has_common_window": False, "n_common_months": 0}
 
     sub_common = src[src["Date"].isin(common_dates)].copy()
     rows = []
@@ -502,5 +528,6 @@ def compute_common_window_saturation(filtered_df: pd.DataFrame) -> tuple[pd.Data
         "window_start": pd.Timestamp(common_dates[0]).strftime("%Y-%m"),
         "window_end": pd.Timestamp(common_dates[-1]).strftime("%Y-%m"),
         "n_common_months": int(len(common_dates)),
+        "is_short_window": len(common_dates) < 3,
     }
     return out_df, meta
