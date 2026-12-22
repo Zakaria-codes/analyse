@@ -1,3 +1,5 @@
+> **Archive historique (v1.1.0 / 2026-12-15)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # Résultats de la Suite de Tests Automatisés — Mobility Insights v1.1.0
 
 > **Commande exécutée :** `python -m pytest tests/ -v`  

@@ -17,7 +17,8 @@
 | `src/geo_*.py` & `src/section_09_territorial.py` | Pipeline SIG : chargement GeoJSON, validation CRS/géométries, jointures territoriales, buffers UTM 29N, rendu Folium |
 | `src/indicator_registry.py` & `src/statistical_*.py` | Registre de 22 indicateurs, audit, descriptives, corrélations FDR, séries temporelles, saisonnalité, inférence, régressions, ACP/clustering, fiabilité Block Bootstrap, insights |
 | `src/forecasting/` | `data_preparation.py`, `features.py`, `models.py`, `evaluation.py`, `backtesting.py`, `uncertainty.py`, `visualization.py` |
-| `tests/` | 10 suites Pytest automatisées (`55` tests) |
+| `src/derived_layer.py` & `data/derived/` | Couche analytique dérivée réversible v1.2.0 (`515` taux d'urbanisation recalculés sur lignes interpolées, journal & manifeste SHA-256) |
+| `tests/` | 14 modules Pytest automatisés (**155 tests**, **71 %** de couverture combinée — voir [README.md](../README.md) et la CI) |
 | `.github/workflows/ci.yml` & `.streamlit/config.toml` | Validation CI continue Python natif (3.11/3.12) et configuration Streamlit Community Cloud |
 
 ## 3. Contrats internes clés

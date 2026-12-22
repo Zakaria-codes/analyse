@@ -1,14 +1,25 @@
 # Changelog — Mobility Insights Casablanca–Settat
 
-Toutes les évolutions notables du projet sont documentées ci-dessous.
+Toutes les évolutions notables du projet sont documentées ci-dessous. Pour l'état actuel vérifié des tests, de la couverture et du lint, consulter le [README.md](README.md) et la CI `.github/workflows/ci.yml`.
+
+## [Non publié] — Consolidation post-audit (`AUD-001` à `AUD-066`)
+
+### Added
+- **Couche analytique dérivée réversible (`src/derived_layer.py`, `data/derived/`, v1.2.0)** : recalcul des `515` taux d'urbanisation interpolés incohérents (`0` ligne officielle modifiée, écart max `0,0109 pp`), variations calendaires recalculées et double export brut v1.1.0 / analytique v1.2.0 sur la Page 12.
+- **Contrôles de contrats et `AppTest` 14 pages** : `tests/test_audit_contracts.py` (`38` tests, dont les `15` contrôles indépendants) et `tests/test_pages_apptest.py` (`16` tests), portant la suite vérifiée à **155 passed, 0 failed, 0 skipped** (**71 %** de couverture combinée `src/ui/pages`, **0 erreur** `ruff` sur `E9,F63,F7,F82,F841`).
+- **Traçabilité consolidée** : `CORRECTION_STATUS.csv` (66 constats uniques), `SOURCE_REGISTER.csv` (jointure verbatim 18/18), `data/reconstruction/` régénéré (`112` tests de validation, `15 929` métadonnées, `7 870` cellules au journal) et réorganisation documentaire (`docs/releases/`, `reports/archive/`).
+
+### Fixed
+- **5 défauts P0 résolus et vérifiés** : somme multi-zones `Train_Regional_ONCF` (`AUD-001`), cohérence urbanisation sur couche dérivée (`AUD-002`), blocage du mélange `voyageurs/jour` vs `véhicules/jour` (`AUD-003`), clés 4-uplets de validation/calibration (`AUD-004`), compatibilité plancher `Streamlit 1.36.0` jusqu'à `1.68.0` (`AUD-005`).
+- **Statistiques, prévisions, SIG & UI** : découpages CV internes par dates calendaires entières, réglage prédictif imbriqué sans fuite, `sigma_pretest` gelé, porte de qualification opérationnelle, caches SIG empreintés SHA-256, chargement paresseux Pages 09/10, contrastes `#132F3E`, balises `<h1>`/`<h2>` accessibles et quota d'upload `15 Mo`.
 
 ## [1.1.0] — Consolidated Scientific Release (`feature/final-consolidated-release`)
 
 ### Added
 - **Consolidation sélective définitive (`mobilite_casa_settat_final.csv`, SHA-256 `af24a1f1...`)** : 5 groupes directement validés ou comptablement exacts intégrés (`3 799` modifications primaires + `4 071` KPI dépendants recalculés) ; `462 / 462` observations officielles préservées bit-à-bit (`6,87 %` inchangé).
 - **Package `src/reconstruction/` (12 modules) & CLI hors-ligne (`scripts/run_reconstruction_pipeline.py`)** : audit forensique, banc de `106` expériences de validation empirique sur 5 séries officielles, Denton–Cholette, Chow–Lin, Kalman RTS, arrondi entier Hamilton, calibration d'incertitude Moving-Block Bootstrap (`3 615` intervalles calibrés), sensibilité statistique.
-- **Rapports scientifiques & audit final** : `reports/FINAL_DATASET_VALIDATION.md`, `reports/FINAL_RELEASE_AUDIT.md`, `reports/RECONSTRUCTION_BASELINE_AUDIT.md`, `reports/RECONSTRUCTION_VALIDATION.md`, `reports/DATASET_COMPARISON.md`, `reports/STATISTICAL_SENSITIVITY_ANALYSIS.md`, `reports/FORECASTING_RELIABILITY_COMPARISON.md`, `docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md`, `RELEASE_NOTES_v1.1.0.md`.
-- **12 nouveaux tests scientifiques** dans `tests/test_reconstruction.py` portant la suite à **67 / 67 tests Pytest réussis**.
+- **Rapports scientifiques & audit final (instantané v1.1.0)** : `reports/archive/FINAL_DATASET_VALIDATION.md`, `reports/archive/FINAL_RELEASE_AUDIT.md`, `reports/RECONSTRUCTION_BASELINE_AUDIT.md`, `reports/RECONSTRUCTION_VALIDATION.md`, `reports/DATASET_COMPARISON.md`, `reports/STATISTICAL_SENSITIVITY_ANALYSIS.md`, `reports/FORECASTING_RELIABILITY_COMPARISON.md`, `docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md`, `docs/releases/RELEASE_NOTES_v1.1.0.md`.
+- **12 nouveaux tests scientifiques** dans `tests/test_reconstruction.py` (instantané historique v1.1.0 : 67 tests à cette date ; voir `README.md` pour le compteur courant vérifié).
 
 ### Changed
 - **Architecture à jeu de données unique** : suppression du CSV candidat temporaire de l'arbre de production (`data/reconstruction/mobilite_casa_settat_candidate.csv`, préservé dans l'historique Git) et suppression des sélecteurs temporaires Original/Candidat dans `ui/data_context.py`, `pages/statistical_intelligence.py`, `pages/forecasting.py` et `pages/data_explorer.py`.
@@ -29,8 +40,8 @@ Toutes les évolutions notables du projet sont documentées ci-dessous.
 - **Module Prévisions & ML (`09 — Prévisions et intelligence prédictive`, `src/forecasting/`)** : 10 modèles (Naive, Seasonal Naive, Moving Average, SES, Holt-Winters, ARIMA, SARIMA, SARIMAX, Random Forest, GBDT régularisé L2 + Prophet optionnel), features causales zéro-leakage, split Train/Validation/Test intact, backtesting à origine glissante, intervalles 80/95 % pré-test, sensibilité aux données reconstruites et projections annuelles 2030 conditionnelles.
 - **Synthèse décisionnelle transversale (`10 — Synthèse analytique et recommandations`)** : intégration BI + SIG + Statistiques + Prévisions et tableau de recommandations exportable.
 - **CI/CD & Préparation Cloud** : `.github/workflows/ci.yml` (Python 3.11 & 3.12 natif), configuration `.streamlit/config.toml` et bornage mémoire des caches pour déploiement direct sur **Streamlit Community Cloud**.
-- **Suite de documentation complète** : `README.md` (diagrammes Mermaid & captures réelles), `docs/PROJECT_OVERVIEW.md`, `docs/ARCHITECTURE.md`, `docs/DATASET_DOCUMENTATION.md`, `docs/GIS_METHODOLOGY.md`, `docs/USER_GUIDE.md`, `docs/DEPLOYMENT.md`, `docs/ACADEMIC_REPORT.md`, `docs/PRESENTATION_OUTLINE.md`, `reports/FINAL_AUDIT.md`, `reports/MODEL_EVALUATION.md`, `reports/PERFORMANCE_BENCHMARK.md`, `reports/TEST_RESULTS.md`.
-- **Tests automatisés (`55` tests Pytest)** couvrant SIG, statistiques, prévisions, anti-leakage, navigation et UI.
+- **Suite de documentation complète (instantané v1.0.0)** : `README.md` (diagrammes Mermaid & captures réelles), `docs/PROJECT_OVERVIEW.md`, `docs/ARCHITECTURE.md`, `docs/DATASET_DOCUMENTATION.md`, `docs/GIS_METHODOLOGY.md`, `docs/USER_GUIDE.md`, `docs/DEPLOYMENT.md`, `docs/ACADEMIC_REPORT.md`, `docs/PRESENTATION_OUTLINE.md`, `reports/archive/FINAL_AUDIT.md`, `reports/MODEL_EVALUATION.md`, `reports/archive/PERFORMANCE_BENCHMARK.md`, `reports/archive/TEST_RESULTS.md`.
+- **Tests automatisés (instantané historique v1.0.0)** : 55 tests initiaux couvrant SIG, statistiques, prévisions, anti-leakage, navigation et UI (voir `README.md` pour l'état courant vérifié).
 
 ### Changed
 - **Refonte UI/UX multipage** (`ui/`, `assets/styles.css`) : design system centralisé (`DM Sans`, Navy `#132F3E`, Teal `#0F766E`, Amber `#C97A1D`), exécution paresseuse réduisant le chargement initial de `6,81 s` à `2,56 s` (−62,4 %) et la hauteur d'accueil de `14 571 px` à `2 306 px` (−84,2 %).

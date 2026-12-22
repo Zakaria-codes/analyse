@@ -1,3 +1,5 @@
+> **Archive historique (v1.0.0-rc / 2026-12)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # Audit Final du Projet — Mobility Insights Casablanca–Settat (v1.0.0-rc)
 
 > Audit complet conduit sur l'ensemble du dépôt (`62` fichiers Python, `14` pages Streamlit, `12` couches GeoJSON, dataset consolidé `6 724 × 48`) sur la branche `feature/final-project-release`.

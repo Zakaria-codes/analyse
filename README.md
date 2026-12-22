@@ -103,7 +103,7 @@ python -m streamlit run app.py
 ```bash
 python -m pytest tests/ -v --cov=src --cov=ui --cov=pages
 ```
-Résultat vérifié : **155 passed, 0 failed, 0 skipped** (**71 %** de couverture combinée `src/`, `ui/`, `pages/`, incluant les 15 contrôles indépendants d'audit et les 14 tests `AppTest` multi-pages ; 0 erreur sur les règles critiques `ruff` ; compatibilité navigateur vérifiée sur `Streamlit 1.68.0` et plancher `Streamlit 1.36.0` — détails dans [RAPPORT_CORRECTIONS.md](RAPPORT_CORRECTIONS.md), [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv) et `tests/`).
+Résultat vérifié : **155 passed, 0 failed, 0 skipped** (**71 %** de couverture combinée `src/`, `ui/`, `pages/`, incluant les 15 contrôles indépendants d'audit et les 14 tests `AppTest` multi-pages ; **0 erreur** `ruff` sur `E9,F63,F7,F82,F841` ; compatibilité navigateur vérifiée sur `Streamlit 1.68.0` et plancher `Streamlit 1.36.0` — détails dans [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv), [reports/archive/RAPPORT_CORRECTIONS.md](reports/archive/RAPPORT_CORRECTIONS.md) et la CI `.github/workflows/ci.yml`).
 
 ### Déploiement sur Streamlit Community Cloud (sans Docker)
 
@@ -135,29 +135,18 @@ Voir [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) pour le statut exact de vérific
 
 | Document | Contenu |
 | --- | --- |
-| [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) | Vision produit, contexte territorial et périmètre |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture logicielle, modules et flux de données |
-| [docs/DATASET_DOCUMENTATION.md](docs/DATASET_DOCUMENTATION.md) | Dictionnaire du dataset, statuts et règles d'agrégation |
-| [docs/GIS_METHODOLOGY.md](docs/GIS_METHODOLOGY.md) | Méthodologie SIG, CRS, licences OSM et limites |
+| [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) & [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Vision produit, contexte territorial, architecture logicielle et modules |
+| [docs/DATASET_DOCUMENTATION.md](docs/DATASET_DOCUMENTATION.md) & [KPI_DICTIONARY.md](KPI_DICTIONARY.md) | Dictionnaire du dataset, statuts, couche dérivée `data/derived/` et règles KPI |
+| [SOURCE_REGISTER.csv](SOURCE_REGISTER.csv) & [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv) | Registre verbatim des 18 sources et suivi vérifié des 66 constats (`AUD-001`–`AUD-066`) |
+| [docs/GIS_METHODOLOGY.md](docs/GIS_METHODOLOGY.md) | Méthodologie SIG, architecture `data/geographic/`, CRS UTM 29N et limites |
 | [docs/STATISTICAL_METHODOLOGY.md](docs/STATISTICAL_METHODOLOGY.md) | Méthodologie statistique avancée (5 pôles / 10 modules) |
-| [docs/FORECASTING_METHODOLOGY.md](docs/FORECASTING_METHODOLOGY.md) | Protocole prédictif, zéro leakage, backtesting et incertitude |
+| [docs/FORECASTING_METHODOLOGY.md](docs/FORECASTING_METHODOLOGY.md) | Protocole prédictif, zéro leakage, backtesting imbriqué et qualification |
 | [docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md](docs/HISTORICAL_RECONSTRUCTION_METHODOLOGY.md) | Méthodologie de reconstruction historique, validation empirique & réconciliation |
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Guide utilisateur des 14 pages et filtres |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Installation locale, Streamlit Community Cloud & dépannage |
-| [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) | Rapport académique complet en français (25 sections) |
-| [docs/PRESENTATION_OUTLINE.md](docs/PRESENTATION_OUTLINE.md) | Plan de soutenance et scénario de démonstration en direct |
-| [reports/FINAL_DATASET_VALIDATION.md](reports/FINAL_DATASET_VALIDATION.md) | Validation finale du dataset consolidé v1.1.0 (acceptées / rejetées) |
-| [RAPPORT_CORRECTIONS.md](RAPPORT_CORRECTIONS.md) & [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv) | Rapport complet et suivi vérifié des 66 constats d'audit (`AUD-001` à `AUD-066`) |
-| [reports/FINAL_RELEASE_AUDIT.md](reports/FINAL_RELEASE_AUDIT.md) | Instantané historique de publication v1.1.0 (remplacé par `RAPPORT_CORRECTIONS.md`) |
-| [reports/RECONSTRUCTION_BASELINE_AUDIT.md](reports/RECONSTRUCTION_BASELINE_AUDIT.md) | Audit forensique de référence de l'archive v1.0.0 |
-| [reports/RECONSTRUCTION_VALIDATION.md](reports/RECONSTRUCTION_VALIDATION.md) | Résultats des 106 expériences empiriques sur séries officielles |
-| [reports/DATASET_COMPARISON.md](reports/DATASET_COMPARISON.md) | Comparaison scientifique archive v1.0.0 vs consolidation |
-| [reports/STATISTICAL_SENSITIVITY_ANALYSIS.md](reports/STATISTICAL_SENSITIVITY_ANALYSIS.md) | Sensibilité des corrélations et distributions à la reconstruction |
-| [reports/FORECASTING_RELIABILITY_COMPARISON.md](reports/FORECASTING_RELIABILITY_COMPARISON.md) | Comparaison de fiabilité prédictive (v1.0.0 vs consolidé v1.1.0) |
-| [reports/FINAL_AUDIT.md](reports/FINAL_AUDIT.md) | Audit final v1.0.0 et résolutions |
-| [reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md) | Benchmarks réels des modèles de prévision (v1.1.0) |
-| [reports/PERFORMANCE_BENCHMARK.md](reports/PERFORMANCE_BENCHMARK.md) | Mesures réelles de performance et mémoire (`86,7 Mo` pic) |
-| [CHANGELOG.md](CHANGELOG.md) & [RELEASE_NOTES_v1.1.0.md](RELEASE_NOTES_v1.1.0.md) | Historique et notes de version `v1.1.0` |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) & [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Guide utilisateur des 14 pages, installation locale et Streamlit Community Cloud |
+| [docs/ACADEMIC_REPORT.md](docs/ACADEMIC_REPORT.md) & [docs/PRESENTATION_OUTLINE.md](docs/PRESENTATION_OUTLINE.md) | Rapport académique (25 sections) et plan de soutenance en direct |
+| [reports/MODEL_EVALUATION.md](reports/MODEL_EVALUATION.md) & [reports/RECONSTRUCTION_VALIDATION.md](reports/RECONSTRUCTION_VALIDATION.md) | Rapports techniques générés par les pipelines (prévisions & reconstruction) |
+| [CHANGELOG.md](CHANGELOG.md) & [docs/releases/RELEASE_NOTES_v1.1.0.md](docs/releases/RELEASE_NOTES_v1.1.0.md) | Historique des versions et notes de publication (`docs/releases/`) |
+| [reports/archive/README.md](reports/archive/README.md) | Archives historiques figées des audits, bilans et benchmarks antérieurs |
 
 ## Contexte académique & licence
 

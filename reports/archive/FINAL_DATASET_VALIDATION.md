@@ -1,3 +1,5 @@
+> **Archive historique (v1.1.0 / 2026-12-15)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # Validation Finale du Jeu de Données Consolidé — Mobility Insights v1.1.0
 
 > **Date de validation** : 2026-12-15  
@@ -66,6 +68,6 @@ Exclusivement sur les lignes reconstruites affectées (aucune ligne officielle m
 
 ## 4. Métadonnées et incertitude associées
 
-- [data/reconstruction/reconstruction_metadata.csv](../data/reconstruction/reconstruction_metadata.csv) : **15 929** cellules tracées (`0` doublon de clé), dont **3 615** dotées d'intervalles d'incertitude à 80 % calibrés sur résidus empiriques de validation ou écart-type a posteriori Kalman RTS.
-- [data/reconstruction/reconstruction_change_log.csv](../data/reconstruction/reconstruction_change_log.csv) : **3 799** modifications primaires tracées ligne par ligne.
-- [data/reconstruction/reconstruction_validation_results.csv](../data/reconstruction/reconstruction_validation_results.csv) : **106** expériences reproductibles (`seed = 42`).
+- [data/reconstruction/reconstruction_metadata.csv](../../data/reconstruction/reconstruction_metadata.csv) : **15 929** cellules tracées (`0` doublon de clé), dont **3 615** dotées d'intervalles d'incertitude à 80 % calibrés sur résidus empiriques de validation ou écart-type a posteriori Kalman RTS.
+- [data/reconstruction/reconstruction_change_log.csv](../../data/reconstruction/reconstruction_change_log.csv) : **3 799** modifications primaires tracées ligne par ligne.
+- [data/reconstruction/reconstruction_validation_results.csv](../../data/reconstruction/reconstruction_validation_results.csv) : **106** expériences reproductibles (`seed = 42`).

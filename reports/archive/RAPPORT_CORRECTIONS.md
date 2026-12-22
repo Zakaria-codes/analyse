@@ -1,9 +1,11 @@
+> **Archive historique (v1.2.0-audit / 2026-12-21)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # Rapport de Corrections et de Validation Empirique — Mobility Insights Casablanca–Settat
 
 **Référence Git auditée** : `Zakaria-codes/analyse`, commit `487c074fd57fcc9cb0fbeac1f88507d25f07acb3` (`main`)  
 **Périmètre traité** : Intégralité des **66 constats d'audit (`AUD-001` à `AUD-066`)** (`5 P0`, `34 P1`, `25 P2`, `2 P3` ; `62 Confirmed`, `3 Suspected risk`, `1 Optional improvement`)  
-**Suivi tabulaire détaillé** : [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv) (66 identifiants uniques, 0 doublon)  
-**Données brutes** : [mobilite_casa_settat_final.csv](mobilite_casa_settat_final.csv) strictement préservé en lecture seule (`SHA-256` disque CRLF `af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706`, `SHA-256` canonique LF `77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c`)
+**Suivi tabulaire détaillé** : [CORRECTION_STATUS.csv](../../CORRECTION_STATUS.csv) (66 identifiants uniques, 0 doublon)  
+**Données brutes** : [mobilite_casa_settat_final.csv](../../mobilite_casa_settat_final.csv) strictement préservé en lecture seule (`SHA-256` disque CRLF `af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706`, `SHA-256` canonique LF `77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c`)
 
 ---
 
@@ -249,7 +251,7 @@ Toutes les 13 cibles du catalogue (`FORECAST_TARGET_CATALOG`) ont été rejouée
 
 ## 10. Bilan sans doublon des 66 identifiants et contrôle des régressions
 
-- **Total traité et consigné dans [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv)** : **66 identifiants uniques** (`AUD-001` à `AUD-066`), **0 doublon**, **0 omission**.
+- **Total traité et consigné dans [CORRECTION_STATUS.csv](../../CORRECTION_STATUS.csv)** : **66 identifiants uniques** (`AUD-001` à `AUD-066`), **0 doublon**, **0 omission**.
 - **Répartition par gravité initiale** : `5 P0` (5/5 `corrigé et vérifié`), `34 P1` (`32` `corrigé et vérifié`, `2` `partiellement traité` sur dépendances externes `AUD-006`, `AUD-034`), `25 P2` (`22` `corrigé et vérifié`, `3` `partiellement traité` : `AUD-014`, `AUD-045`, `AUD-062`), `2 P3` (`2/2` `corrigé et vérifié`).
 - **Régressions détectées et éliminées avant clôture** :
   1. Un déballage 3-uplet attendu par `tests/test_audit_fixes.py` sur `_fit_ridge_cv_numpy` avait été cassé lors de l'ajout de `fold_dates` → corrigé proprement par paramètre `return_folds: bool = False` (100 % rétrocompatible).

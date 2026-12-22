@@ -1,3 +1,5 @@
+> **Archive historique (v1.1.0-corrections / 2026-12)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # Bilan détaillé de correction — Mobility Insights Casablanca–Settat
 
 > **Statut de livraison :** espace de travail local vérifié — **aucun commit Git**, **aucun push GitHub**, **aucun déploiement externe** et **aucune infrastructure Docker** ajoutés.

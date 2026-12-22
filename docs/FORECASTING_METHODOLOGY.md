@@ -36,7 +36,7 @@ Ce document décrit le protocole scientifique du module `09 — Prévisions et i
    - **Test final intact** : évaluation hors échantillon stricte, jamais consultée pendant le tuning.
 2. **Rolling-Origin Backtesting (`TimeSeriesSplit` expansif)** : jusqu'à 4 fenêtres chronologiques glissantes dans le périmètre pré-test afin de mesurer la stabilité (`Backtest std MASE`) et calibrer l'échelle d'erreur hors échantillon.
 3. **Métriques calculées (`src/forecasting/evaluation.py`)** :
-   - `MAE`, `RMSE`, `MAPE` (désactivé si valeurs nulles), `sMAPE`, **`MASE`** (rapport MAE / MAE naïve en échantillon ; $\text{MASE} < 1,0$ démontre un gain par rapport au naïf), `R²` (complémentaire) et **couverture empirique des intervalles de prévision** (`PICP 80 %`, `PICP 95 %`).
+   - `MAE`, `RMSE`, `MAPE` (désactivé si valeurs nulles), `sMAPE`, **`MASE`** (rapport MAE / MAE naïve en échantillon d'entraînement ; pour conclure qu'un modèle bat la persistance hors échantillon, utiliser le **`Ratio MAE vs Naïf (Test)`** sur les mêmes dates de test), `R²` (complémentaire) et **couverture empirique des intervalles de prévision** (`PICP 80 %`, `PICP 95 %`, affichée avec la taille d'échantillon `n_test`).
 4. **Règle de parcimonie** : si un modèle complexe améliore le meilleur modèle de référence simple de moins de 2 % sur la Validation, le modèle simple est automatiquement privilégié.
 
 ---
@@ -46,4 +46,4 @@ Ce document décrit le protocole scientifique du module `09 — Prévisions et i
 - **Intervalles de prévision 80 % et 95 %** : échelle résiduelle robuste calibrée sur les résidus hors échantillon (moyenne écart-type / MAD) avec élargissement croissant en $h^{\gamma}$ ($\gamma \in [0,42 ; 0,50]$) et contrainte de non-négativité sur les volumes/taux positifs.
 - **Sensibilité aux données reconstruites** : comparaison systématique entre les modes `1. Officielles uniquement`, `2. Officielles + Mixtes` et `3. Toutes observations`.
 - **Projections annuelles 2030** : autorisées uniquement si la série se termine $\ge 2022$ et dispose d'un historique suffisant ($n \ge 36$ mois ou $\ge 6$ ans), avec agrégation stricte **Flux (`sum`) vs Stock (`last`) vs Taux/Indice (`mean`)**.
-- **Portabilité Windows / Linux** : les algorithmes utilisent nativement `xgboost`/`prophet` lorsqu'ils sont installés et autorisés par la politique système, et disposent d'implémentations mathématiques exactes en NumPy/SciPy pur lorsque des extensions Cython sont bloquées.
+- **Portabilité & déterminisme Windows / Linux** : par défaut, le modèle de boosting utilise l'implémentation déterministe `gbdt_l2_numpy` en NumPy/SciPy pur afin de garantir des prédictions identiques d'une machine à l'autre (`xgboost` natif n'est activé que sur opt-in explicite `MI_USE_NATIVE_XGBOOST=1` ; `Prophet` n'est pas utilisé dans le pipeline actif).

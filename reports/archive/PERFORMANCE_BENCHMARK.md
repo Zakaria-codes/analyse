@@ -1,3 +1,5 @@
+> **Archive historique (v1.1.0 / 2026-12-15)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # Benchmark de Performance & Empreinte Cloud — Mobility Insights v1.1.0
 
 > **Mesures réelles exécutées le 2026-12-15** sur le jeu de données unique consolidé `mobilite_casa_settat_final.csv` (`6 724 × 48`, v1.1.0, Python 3.12.10, Windows 11 local). Aucune valeur estimée ou fabriquée.

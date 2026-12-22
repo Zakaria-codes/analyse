@@ -1,3 +1,5 @@
+> **Archive historique (v0.3.0 pré-refonte / 2026-12)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # Audit UI/UX complet — Mobility Insights Casablanca–Settat (Avant Refonte)
 
 > Audit réalisé sur l'application monolithique initiale (`app.py`, 3 291 lignes, 12 sections séquentielles) avant la refonte multipage sur la branche `feature/ui-ux-redesign`.

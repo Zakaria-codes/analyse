@@ -1,3 +1,5 @@
+> **Archive historique (v1.1.0-verif b1e5a99 / 2026-12-21)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # FINAL INDEPENDENT VERIFICATION — Mobility Insights Casablanca–Settat
 
 **Date de vérification :** 2026-12-21  

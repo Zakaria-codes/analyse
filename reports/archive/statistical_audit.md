@@ -1,3 +1,5 @@
+> **Archive historique (v0.3.0 / 2026-12)** — Instantané figé. Pour l'état actuel vérifié des tests et de la couverture, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+
 # Audit statistique complet — Mobility Insights Casablanca–Settat
 
 > Rapport généré automatiquement à partir de `mobilite_casa_settat_final.csv` (conservé intact, sans modification).

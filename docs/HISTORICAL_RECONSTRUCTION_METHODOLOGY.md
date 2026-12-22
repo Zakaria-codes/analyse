@@ -53,7 +53,7 @@ Le package `src/reconstruction/` implémente deux grandes familles d'algorithmes
 
 ## 5. Expériences de validation empirique (`reports/RECONSTRUCTION_VALIDATION.md`)
 
-**106 expériences contrôlées** (`seed = 42`) ont été exécutées exclusivement sur les **5 bancs d'observations officielles vérifiées** du CSV :
+**112 expériences contrôlées** (`seed = 42`, incluant le banc non saisonnier `kalman_state_space_nonseasonal` pour `Securite_Routiere` 2008–2011) ont été exécutées exclusivement sur les **5 bancs d'observations officielles vérifiées** du CSV :
 
 | Famille (Banc officiel) | Expérience | Méthode de référence | Méthode retenue | sMAPE réf. → retenue | Gain relatif |
 | --- | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ Le package `src/reconstruction/` implémente deux grandes familles d'algorithmes
 
 ---
 
-## 6. Sélection sélective et consolidation définitive v1.1.0 (`reconciliation.py`, `reports/FINAL_DATASET_VALIDATION.md`)
+## 6. Sélection sélective et consolidation définitive v1.1.0 (`reconciliation.py`, `reports/archive/FINAL_DATASET_VALIDATION.md`)
 
 Seules les 5 familles bénéficiant d'une **validation empirique directe sur leurs propres séries officielles** ou d'une **réconciliation comptable exacte** ont été consolidées dans `mobilite_casa_settat_final.csv` (**3 799 cellules primaires modifiées** + **4 071 KPI dépendants synchronisés** sur **15 929 cellules tracées**). Tous les transferts inter-segments non validés (`Tramway 2013–2024`, `Autoroute_A3_A31`, `ADM`, `ONCF National`, et `209` saturations) ont été **explicitement rejetés** :
 
@@ -119,6 +119,6 @@ python scripts/run_reconstruction_pipeline.py --full
 # Benchmark comparatif de fiabilité prédictive (Phase 11)
 python scripts/evaluate_forecasting_reliability.py
 
-# Suite complète de tests automatisés (67 tests)
-python -m pytest tests/ -v
+# Suite complète de tests automatisés (155 passed, 71 % de couverture — voir README.md et CI)
+python -m pytest tests/ -v --cov=src --cov=ui --cov=pages
 ```

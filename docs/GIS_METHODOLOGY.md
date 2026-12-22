@@ -24,4 +24,28 @@ Toutes les couches vectorielles stockées dans `data/geographic/` sont extraites
   2. Les indicateurs régionaux ou de corridor ne sont jamais attribués individuellement aux stations sans comptages par station.
   3. Les tampons d'accessibilité 400 m, 500 m et 800 m constituent des **approximations à vol d'oiseau (euclidiennes)** et non des isochrones piétonnes sur graphe routier.
 
-Pour les détails d'extraction (`scripts/collect_geographic_data.py` et `scripts/extract_from_geofabrik.py`), voir également `GEOGRAPHIC_MODULE.md`.
+## 4. Architecture du module SIG & rafraîchissement
+
+```text
+data/geographic/
+├── boundaries/ (region.geojson, provinces.geojson, municipalities.geojson)
+├── transport/  (tramway_*, busway_*, railway_*, highways.geojson, highway_nodes.geojson, major_roads.geojson)
+├── territory_mapping.csv   # Correspondance canonique des 33 zones CSV <-> GeoJSON
+└── sources.json            # Registre des sources, dates de collecte, licences et limites
+
+src/
+├── geo_loader.py           # Chargement local mis en cache avec empreinte SHA-256
+├── geo_validation.py       # Validation CRS WGS84, géométries, emprise & jointures
+├── geo_processing.py       # Jointures CSV <-> GeoJSON, métriques UTM 29N unifiées & buffers
+├── geo_visualization.py    # Cartes Folium (7 modes, 4 fonds) & graphiques Plotly
+└── section_09_territorial.py
+```
+
+```powershell
+# Vérification à sec de l'extracteur Geofabrik (sans écriture ni PYTHONPATH requis)
+python scripts/extract_from_geofabrik.py --dry-run
+
+# Re-collecte Overpass optionnelle & suite de tests géographiques
+python scripts/collect_geographic_data.py
+python -m pytest tests/test_geographic_data.py -v
+```

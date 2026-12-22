@@ -7,7 +7,7 @@
 - **Période** : **1960-01 → 2026-08** (67 années civiles, fréquence mensuelle).
 - **Intégrité structurelle & physique** : `0` doublon complet, `0` doublon `(Date, Segment, Zone)`, `0` date invalide, `0` valeur infinie (`±inf`), `0` comptage décimal interdit (vs `1 490` en v1.0.0), `0` écart TCSP 2025 (vs `520`), `0` écart géographique régional sécurité routière.
 - **Segments analytiques** : `16` segments couvrant `33` libellés de zones normalisés via `data/geographic/territory_mapping.csv`.
-- **Fichiers de support associés** (non alternatifs) : `data/reconstruction/reconstruction_metadata.csv` (`15 929` cellules tracées, `3 615` intervalles d'incertitude calibrés), `reconstruction_validation_results.csv` (`106` expériences) et `reconstruction_change_log.csv` (`3 799` modifications primaires).
+- **Fichiers de support associés** (non alternatifs) : `data/reconstruction/reconstruction_metadata.csv` (`15 929` cellules tracées, `3 615` intervalles d'incertitude calibrés), `reconstruction_validation_results.csv` (`112` expériences), `reconstruction_change_log.csv` (`7 870` cellules modifiées primaires + dérivées) et la couche analytique dérivée réversible `data/derived/` (`515` taux d'urbanisation recalculés sur lignes interpolées uniquement).
 
 ## 2. Répartition exacte des statuts de fiabilité
 
@@ -34,4 +34,4 @@
 4. **Anomalie de nommage documentée** : `PIB_Regional_MDH` stocke la **part du PIB régional dans le PIB national (%)** (`31,30 %` à `32,30 %`) et non un montant en MDH. Le CSV original est conservé intact et l'unité réelle est corrigée dans le registre.
 5. **Zéros pré-ouverture** : 49 lignes nulles (`Tramway_Casa` 2012-01..2012-11, `Busway_Casa` 2021-01..2024-02) sont exclues des moyennes et modèles sans jamais convertir `NaN → 0`.
 
-Pour le profil complet des 48 colonnes, consulter `reports/statistical_audit.md`.
+Pour le profil historique détaillé des 48 colonnes, consulter [reports/archive/statistical_audit.md](../reports/archive/statistical_audit.md).

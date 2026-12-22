@@ -63,7 +63,7 @@ Un banc automatisé de **106 expériences reproductibles (`seed = 42`)** a été
 
 ## 10. Réconciliation des observations
 
-La consolidation sélective v1.1.0 (`SHA-256 : af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706`) **accepte uniquement** les 5 groupes directement validés ou comptablement exacts (**3 799 cellules primaires** + **4 071 KPI dépendants recalculés**) et **rejette explicitement** les transferts non validés (`Tramway 2013–2024`, `Autoroute_A3_A31`, `ADM`, `ONCF National`, éliminant les `209` modifications non validées de `Taux_Saturation_Pct`). Résultats vérifiés (`reports/FINAL_DATASET_VALIDATION.md`) :
+La consolidation sélective v1.1.0 (`SHA-256 : af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706`) **accepte uniquement** les 5 groupes directement validés ou comptablement exacts (**3 799 cellules primaires** + **4 071 KPI dépendants recalculés**, soit **7 870 entrées** au journal) et **rejette explicitement** les transferts non validés (`Tramway 2013–2024`, `Autoroute_A3_A31`, `ADM`, `ONCF National`, éliminant les `209` modifications non validées de `Taux_Saturation_Pct`). En complément, une couche analytique dérivée réversible (`data/derived/`, v1.2.0) recalcule les `515` taux d'urbanisation interpolés incohérents sans modifier le CSV brut. Résultats vérifiés (`reports/archive/FINAL_DATASET_VALIDATION.md`, `reports/archive/RAPPORT_CORRECTIONS.md`) :
 - **462 / 462 observations officielles** préservées bit-à-bit ; authenticité strictement inchangée à **6,87 %**.
 - Comptages décimaux interdits : **1 490 → 0** ; sommes annuelles non entières : **91 → 0** ; écart régional/provincial sécurité routière : **0,40 → 0,00** ; écart mensuel max TCSP 2025 : **520 → 0 voyageur**.
 - Saut artificiel décembre→janvier : `Bus_Casa` **41,66 % → 9,46 %** (`4,96× → 1,09×`), `Postes Permanents` **34,23 % → 16,49 %** (`2,41× → 1,21×`, CAGR identique `−3,65 %`).
@@ -74,7 +74,7 @@ Les métadonnées de provenance au niveau cellule (`data/reconstruction/reconstr
 
 ## 12. Architecture technique
 
-L'application repose sur une architecture Python/Streamlit native (sans Docker) organisée autour d'un point d'entrée unique (`app.py`, `st.navigation` + `st.Page` sur **14 pages exactes**), un chargeur centralisé unique (`ui/data_context.py`), un design system partagé (`ui/theme.py`, `ui/components.py`, `ui/chart_theme.py`, `assets/styles.css`) et quatre packages métier : `src/geo_*` (SIG), `src/statistical_*` (statistiques), `src/forecasting/` (prévisions) et `src/reconstruction/` (audit, validation, réconciliation, incertitude). Les mesures réelles (`reports/PERFORMANCE_BENCHMARK.md`) confirment un pic mémoire Python de **86,7 Mo** et `12,61 Mo` d'assets embarqués, compatibles avec Streamlit Community Cloud.
+L'application repose sur une architecture Python/Streamlit native (sans Docker) organisée autour d'un point d'entrée unique (`app.py`, `st.navigation` + `st.Page` sur **14 pages exactes**), un chargeur centralisé unique (`ui/data_context.py`), un design system partagé (`ui/theme.py`, `ui/components.py`, `ui/chart_theme.py`, `assets/styles.css`) et quatre packages métier : `src/geo_*` (SIG), `src/statistical_*` (statistiques), `src/forecasting/` (prévisions) et `src/reconstruction/` (audit, validation, réconciliation, incertitude), complétés par `src/derived_layer.py` (couche analytique dérivée). Les mesures réelles (`reports/archive/PERFORMANCE_BENCHMARK.md`) confirment un pic mémoire Python de **86,7 Mo** et `12,61 Mo` d'assets embarqués, compatibles avec Streamlit Community Cloud.
 
 ## 13. Business Intelligence
 
@@ -116,14 +116,14 @@ La validation chronologique imbriquée (−12 mois) confirme la stabilité des r
 
 ## 19. Interface utilisateur
 
-Le design system centralisé (`#132F3E`, `#1B4154`, `#0F766E`, `#C97A1D`, `#F4F7F6`, typographie `DM Sans`) unifie les 14 pages en 5 catégories, sans aucun sélecteur temporaire de version de dataset. La Page `11 — Fiabilité et traçabilité des données` expose de façon transparente la provenance cellule par cellule, les 106 tests de validation et le tableau des décisions acceptées/rejetées de la consolidation v1.1.0.
+Le design system centralisé (`#132F3E`, `#1B4154`, `#0F766E`, `#C97A1D`, `#F4F7F6`, typographie `DM Sans`) unifie les 14 pages en 5 catégories, sans aucun sélecteur temporaire de version de dataset. La Page `11 — Fiabilité et traçabilité des données` expose de façon transparente la provenance cellule par cellule, les **112 tests de validation empirique**, les contrôles physiques calculés en direct et le tableau des décisions acceptées/rejetées de la consolidation.
 
 ![Audit de reconstruction v1.1.0 sur la page 11](../assets/images/page11_reconstruction_v110.png)
 
 ## 20. Tests et validation
 
-- **Tests automatisés (`python -m pytest tests/ -v`)** : **101 passed, 0 failed, 0 skipped** (dont 34 tests de non-régression ciblés dans `tests/test_audit_fixes.py`, voir `FINAL_INDEPENDENT_VERIFICATION.md`), incluant le contrôle SHA-256 consolidé, la préservation bit-à-bit des 462 lignes officielles, l'absence de fuite temporelle et la conformité physique globale.
-- **Validation navigateur en direct (`http://localhost:8510`)** : **14 / 14 pages validées** (`0` exception Streamlit, `0` erreur console) et **5 / 5 résolutions responsive validées** (`1920×1080`, `1440×900`, `1366×768`, `768×1024`, `390×844`, `0` débordement horizontal).
+- **Tests automatisés & analyse statique** : **155 passed, 0 failed, 0 skipped** (**71 %** de couverture combinée `src/`, `ui/`, `pages/` — `0` erreur critique `ruff` sur `E9,F63,F7,F82,F841`), incluant les 15 contrôles indépendants d'audit (`tests/test_audit_contracts.py`), les 14 tests `AppTest` multi-pages (`tests/test_pages_apptest.py`), le contrôle SHA-256 consolidé, la préservation bit-à-bit des 462 lignes officielles, l'absence de fuite temporelle et la conformité physique globale (voir [README.md](../README.md), [CORRECTION_STATUS.csv](../CORRECTION_STATUS.csv) et la CI `.github/workflows/ci.yml`).
+- **Validation navigateur en direct (Playwright Chromium)** : **14 / 14 pages validées** sans exception sur la pile courante (`Streamlit 1.68.0`, 27 onglets, 5 pôles statistiques, 7 exports CSV) et sur le plancher `Streamlit 1.36.0`, avec **0 px de débordement horizontal** sur `1440×950`, `820×1100` et `390×844`.
 
 ## 21. Résultats obtenus
 

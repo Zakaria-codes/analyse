@@ -66,7 +66,7 @@ Exécuté automatiquement sur chaque `push` et `pull_request` (Ubuntu + Python 3
 1. Installation de `requirements.txt` + `requirements-dev.txt`.
 2. Vérification statique `ruff` (`E9,F63,F7,F82,F841,F401`) et AST de tous les fichiers Python.
 3. Contrôle d'intégrité SHA-256 LF-canonique du dataset brut (`6 724 × 48`, 0 doublon) et de la couche dérivée `data/derived/`.
-4. Exécution de la suite complète `pytest` (**155 tests**, dont les 15 contrôles indépendants d'audit et les 14 tests `AppTest` multi-pages) avec couverture `--cov=src --cov=ui --cov=pages --cov-fail-under=50`.
+4. Exécution de la suite complète `pytest` (**155 passed, 0 failed, 0 skipped**, **71 %** de couverture combinée `src/ui/pages`, incluant les 15 contrôles indépendants d'audit et les 14 tests `AppTest` multi-pages) avec `--cov=src --cov=ui --cov=pages --cov-fail-under=50`.
 5. Smoke test d'importation (14 pages, 12 couches SIG, `scripts/extract_from_geofabrik.py --dry-run`).
 
 ---

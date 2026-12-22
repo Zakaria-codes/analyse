@@ -58,9 +58,9 @@ def render_page() -> None:
             **Livrables scientifiques et techniques inclus dans le dépôt :**
             - `KPI_DICTIONARY.md` & `KPI_VALIDATION.csv` : dictionnaire des KPI et validation indépendante.
             - `SOURCE_REGISTER.csv` : registre transparent de vérification des 18 libellés sources + couches SIG OSM.
-            - `CORRECTION_TRACKER.csv` : suivi complet des 80 points d'audit et tests de régression.
+            - `CORRECTION_STATUS.csv` & `CORRECTION_TRACKER.csv` : suivi consolidé des audits (`AUD-001` à `AUD-066` et `MI-001` à `MI-080`).
             - `docs/ACADEMIC_REPORT.md`, `docs/STATISTICAL_METHODOLOGY.md`, `docs/FORECASTING_METHODOLOGY.md`, `docs/GIS_METHODOLOGY.md`.
-            - `reports/RAPPORT_FACTUEL_TRAVAUX.md` : rapport factuel des travaux réalisés.
+            - `reports/archive/` : archives historiques des audits et bilans (dont `RAPPORT_CORRECTIONS.md` et `RAPPORT_FACTUEL_TRAVAUX.md`).
             """
         )
 
