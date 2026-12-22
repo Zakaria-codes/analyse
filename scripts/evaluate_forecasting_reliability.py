@@ -32,17 +32,9 @@ if str(ROOT) not in sys.path:
 from src.forecasting.backtesting import run_full_forecasting_pipeline
 from src.forecasting.data_preparation import prepare_forecast_series
 from src.forecasting.models import fit_and_forecast
+from src.reconstruction.comparison import render_markdown_table as _md_table
 from src.reconstruction.uncertainty import generate_reconciled_trajectories
 from src.reconstruction.validation import run_all_validation_experiments
-
-
-def _md_table(rows: list[dict], cols: list[str]) -> str:
-    if not rows:
-        return "_Aucune donnée._\n"
-    lines = ["| " + " | ".join(cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
-    for r in rows:
-        lines.append("| " + " | ".join(str(r.get(c, "—")).replace("|", "\\|") for c in cols) + " |")
-    return "\n".join(lines) + "\n"
 
 
 def _load_archived_v10_df() -> pd.DataFrame:

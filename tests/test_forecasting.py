@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -24,13 +22,6 @@ from src.forecasting.uncertainty import (
     compute_interval_coverage,
     compute_prediction_intervals,
 )
-
-DATA_PATH = Path(__file__).resolve().parents[1] / "mobilite_casa_settat_final.csv"
-
-
-@pytest.fixture(scope="module")
-def real_df() -> pd.DataFrame:
-    return pd.read_csv(DATA_PATH)
 
 
 def test_series_eligibility_and_complex_model_guards(real_df: pd.DataFrame) -> None:

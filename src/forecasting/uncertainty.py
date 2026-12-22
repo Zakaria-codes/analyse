@@ -21,6 +21,34 @@ from src.forecasting.models import fit_and_forecast
 Z_80 = 1.28155
 Z_95 = 1.95996
 
+# Seuils explicites de calibration conforme pré-test (échantillon fini : ceil((n+1)*(1-alpha))/n)
+MIN_CONFORMAL_CAL_80 = 12
+MIN_CONFORMAL_CAL_95 = 18
+
+
+def get_horizon_growth_exponent(model_key: str) -> float:
+    """Exposant d'élargissement d'incertitude `h ** gamma` selon la famille de modèle."""
+    if model_key in ("naive", "seasonal_naive"):
+        return 0.50  # marche aléatoire : écart-type ~ sqrt(h)
+    if model_key in ("exponential_smoothing", "holt_winters", "arima", "sarima", "sarimax"):
+        return 0.45
+    return 0.42
+
+
+def _conformal_quantile_finite_sample(abs_scores: np.ndarray, alpha: float) -> float:
+    """
+    Quantile conforme à échantillon fini :
+    `k = ceil((n + 1) * (1 - alpha))`, puis k-ième statistique d'ordre (bornée à max si k > n).
+    """
+    s = np.sort(np.asarray(abs_scores, dtype=float))
+    s = s[np.isfinite(s)]
+    n = len(s)
+    if n == 0:
+        return 0.0
+    k = int(np.ceil((n + 1) * (1.0 - alpha)))
+    idx = min(max(k - 1, 0), n - 1)
+    return float(s[idx])
+
 
 def estimate_residual_scale(
     in_sample_residuals: np.ndarray,
@@ -97,31 +125,115 @@ def compute_prediction_intervals(
     sigma_1: float,
     model_key: str = "arima",
     allow_non_negative: bool = True,
-) -> dict[str, np.ndarray]:
+    calibration_residuals: np.ndarray | None = None,
+    calibration_horizons: np.ndarray | None = None,
+    reconstructed_pct: float = 0.0,
+) -> dict[str, Any]:
     """
-    Calcule les bornes inférieures et supérieures à 80 % et 95 % avec croissance d'incertitude
-    proportionnelle à l'horizon h (`h ** gamma`).
+    Calcule les bornes inférieures et supérieures à 80 % et 95 % STRICTEMENT pré-test :
+      - Si un échantillon suffisant de résidus hors échantillon antérieurs est fourni
+        (`n_cal >= 12` pour IC 80 %, `n_cal >= 18` pour IC 95 %), applique une **calibration
+        conforme empirique à échantillon fini** sur les scores normalisés `|e_i| / h_i^gamma`
+        (sans jamais consulter le jeu de test évalué).
+      - Sinon, bascule explicitement sur des bandes **heuristiques pré-test** (`Z · sigma_1 · h^gamma`)
+        ou **non calibrables** (`sigma_1 <= 0`), en renseignant intégralement les métadonnées.
     """
     preds = np.asarray(point_forecast, dtype=float)
     h_idx = np.arange(1, len(preds) + 1, dtype=float)
+    gamma = get_horizon_growth_exponent(model_key)
+    scale_curve = h_idx ** gamma
 
-    # Exposant d'élargissement d'incertitude adapté à la famille de modèle
-    if model_key in ("naive", "seasonal_naive"):
-        gamma = 0.50  # marche aléatoire : écart-type ~ sqrt(h)
-    elif model_key in ("exponential_smoothing", "holt_winters", "arima", "sarima", "sarimax"):
-        gamma = 0.45
+    # Extraire les scores de non-conformité normalisés strictement pré-test
+    norm_scores = np.array([], dtype=float)
+    if calibration_residuals is not None and len(calibration_residuals) > 0:
+        cal_r = np.asarray(calibration_residuals, dtype=float)
+        if calibration_horizons is not None and len(calibration_horizons) == len(cal_r):
+            cal_h = np.maximum(1.0, np.asarray(calibration_horizons, dtype=float))
+        else:
+            cal_h = np.ones(len(cal_r), dtype=float)
+        valid_c = np.isfinite(cal_r) & np.isfinite(cal_h) & (cal_h > 0)
+        if np.any(valid_c):
+            norm_scores = np.abs(cal_r[valid_c]) / (cal_h[valid_c] ** gamma)
+
+    n_cal = int(len(norm_scores))
+    sig_ok = bool(np.isfinite(sigma_1) and sigma_1 > 1e-12)
+    sigmas_h = (float(sigma_1) if sig_ok else 0.0) * scale_curve
+
+    # Niveau 80 %
+    if n_cal >= MIN_CONFORMAL_CAL_80:
+        q80_conf = _conformal_quantile_finite_sample(norm_scores, alpha=0.20)
+        q80_floor = 0.85 * Z_80 * float(sigma_1) if sig_ok else 0.0
+        q80 = max(q80_conf, q80_floor)
+        method_80 = f"Calibration conforme empirique pré-test (n_cal = {n_cal}, scores |e|/h^{gamma:.2f})"
+        is_cal_80 = True
+    elif sig_ok:
+        q80 = Z_80 * float(sigma_1)
+        method_80 = f"Heuristique pré-test (Z_80·σ₁·h^{gamma:.2f} ; n_cal = {n_cal} < {MIN_CONFORMAL_CAL_80})"
+        is_cal_80 = False
     else:
-        gamma = 0.42
+        q80 = 0.0
+        method_80 = "Non calibrable (dispersion pré-test nulle ou indisponible)"
+        is_cal_80 = False
 
-    sigmas_h = sigma_1 * (h_idx ** gamma)
-    lo_80 = preds - Z_80 * sigmas_h
-    hi_80 = preds + Z_80 * sigmas_h
-    lo_95 = preds - Z_95 * sigmas_h
-    hi_95 = preds + Z_95 * sigmas_h
+    # Niveau 95 %
+    if n_cal >= MIN_CONFORMAL_CAL_95:
+        q95_conf = _conformal_quantile_finite_sample(norm_scores, alpha=0.05)
+        q95_floor = 0.85 * Z_95 * float(sigma_1) if sig_ok else 0.0
+        q95 = max(q95_conf, q95_floor, q80 * 1.15)
+        method_95 = f"Calibration conforme empirique pré-test (n_cal = {n_cal}, scores |e|/h^{gamma:.2f})"
+        is_cal_95 = True
+    elif sig_ok:
+        q95 = max(Z_95 * float(sigma_1), q80 * 1.20)
+        method_95 = f"Heuristique pré-test (Z_95·σ₁·h^{gamma:.2f} ; n_cal = {n_cal} < {MIN_CONFORMAL_CAL_95})"
+        is_cal_95 = False
+    else:
+        q95 = 0.0
+        method_95 = "Non calibrable (dispersion pré-test nulle ou indisponible)"
+        is_cal_95 = False
+
+    half_80 = q80 * scale_curve
+    half_95 = q95 * scale_curve
+    lo_80 = preds - half_80
+    hi_80 = preds + half_80
+    lo_95 = preds - half_95
+    hi_95 = preds + half_95
 
     if allow_non_negative:
         lo_80 = np.maximum(0.0, lo_80)
         lo_95 = np.maximum(0.0, lo_95)
+
+    # Garantir l'emboîtement monotone strict des bandes (lo_95 <= lo_80 <= preds <= hi_80 <= hi_95)
+    lo_80 = np.minimum(lo_80, preds)
+    hi_80 = np.maximum(hi_80, preds)
+    lo_95 = np.minimum(lo_95, lo_80)
+    hi_95 = np.maximum(hi_95, hi_80)
+
+    limits: list[str] = [
+        "Calibration strictement pré-test : aucune observation du jeu d'évaluation n'est utilisée.",
+    ]
+    if not is_cal_95:
+        limits.append(
+            f"Échantillon de calibration hors échantillon limité (n_cal = {n_cal} < {MIN_CONFORMAL_CAL_95}) : "
+            "l'intervalle à 95 % repose sur une approximation heuristique gaussienne."
+        )
+    else:
+        limits.append(
+            "Validité conforme sous hypothèse d'échangeabilité approximative des résidus normalisés ; "
+            "les ruptures de régime soudaines (chocs macro, ouvertures de lignes) peuvent réduire la couverture."
+        )
+    if reconstructed_pct >= 50.0:
+        limits.append(
+            f"Série reconstruite à {reconstructed_pct:.1f} % : les bandes ne propagent pas l'incertitude latente de reconstruction."
+        )
+
+    if is_cal_80 and is_cal_95:
+        basis_short = f"Calibration conforme pré-test (n_cal = {n_cal}, h^{gamma:.2f})"
+    elif is_cal_80:
+        basis_short = f"Mixte pré-test : IC 80 % conforme (n_cal = {n_cal}) · IC 95 % heuristique"
+    elif sig_ok:
+        basis_short = f"Heuristique pré-test (σ₁ · h^{gamma:.2f}, n_cal = {n_cal})"
+    else:
+        basis_short = "Non calibrable (dispersion pré-test nulle)"
 
     return {
         "lower_80": lo_80,
@@ -129,7 +241,20 @@ def compute_prediction_intervals(
         "lower_95": lo_95,
         "upper_95": hi_95,
         "sigma_h": sigmas_h,
-        "calibration_basis": f"Heuristique pré-test (σ₁ · h^{gamma:.2f}) — ne propage pas l'erreur de reconstruction",
+        "calibration_basis": basis_short,
+        "interval_meta": {
+            "nominal_80": 80.0,
+            "nominal_95": 95.0,
+            "calibration_sample_size": n_cal,
+            "is_empirically_calibrated_80": is_cal_80,
+            "is_empirically_calibrated_95": is_cal_95,
+            "method_80": method_80,
+            "method_95": method_95,
+            "gamma": gamma,
+            "q80_scale": round(float(q80), 4),
+            "q95_scale": round(float(q95), 4),
+            "validity_limits": " ".join(limits),
+        },
     }
 
 
