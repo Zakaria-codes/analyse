@@ -37,24 +37,25 @@ def test_aud049_missing_optional_column_does_not_crash_page_01() -> None:
     assert any("Indice_Frequentation_Base100" in w.value for w in at.warning)
 
 
-def test_aud050_single_year_dataset_does_not_crash_page_08() -> None:
-    """AUD-050 : un extrait mono-année (2025 uniquement) ne doit pas lever StreamlitInvalidMinMaxError sur la page 08."""
+def test_aud050_single_year_dataset_does_not_crash_page_06_stats_and_page_08_explorer() -> None:
+    """AUD-050 : un extrait mono-année (2025 uniquement) ne doit pas lever StreamlitInvalidMinMaxError sur les pages 06 et 08."""
     from ui.data_context import load_mobility_dataset
 
     df_2025 = load_mobility_dataset()
     df_2025 = df_2025[df_2025["Annee"] == 2025].head(12).copy()
     assert df_2025["Annee"].nunique() == 1
 
-    at = AppTest.from_file(str(ROOT / "pages" / "statistical_intelligence.py"), default_timeout=30)
-    at.session_state["_mi_full_df"] = df_2025
-    at.session_state["_mi_filtered_df"] = df_2025
-    at.run()
-    assert not at.exception, f"Crash mono-année sur Page 08 : {at.exception}"
+    for page_script in ("statistical_intelligence.py", "data_explorer.py"):
+        at = AppTest.from_file(str(ROOT / "pages" / page_script), default_timeout=30)
+        at.session_state["_mi_full_df"] = df_2025
+        at.session_state["_mi_filtered_df"] = df_2025
+        at.run()
+        assert not at.exception, f"Crash mono-année sur {page_script} : {at.exception}"
 
-    # Cas extrême : 1 seule ligne 2025
-    df_1row = df_2025.head(1).copy()
-    at1 = AppTest.from_file(str(ROOT / "pages" / "statistical_intelligence.py"), default_timeout=30)
-    at1.session_state["_mi_full_df"] = df_1row
-    at1.session_state["_mi_filtered_df"] = df_1row
-    at1.run()
-    assert not at1.exception, f"Crash 1-ligne sur Page 08 : {at1.exception}"
+        # Cas extrême : 1 seule ligne 2025
+        df_1row = df_2025.head(1).copy()
+        at1 = AppTest.from_file(str(ROOT / "pages" / page_script), default_timeout=30)
+        at1.session_state["_mi_full_df"] = df_1row
+        at1.session_state["_mi_filtered_df"] = df_1row
+        at1.run()
+        assert not at1.exception, f"Crash 1-ligne sur {page_script} : {at1.exception}"
