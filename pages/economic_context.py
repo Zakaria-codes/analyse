@@ -119,11 +119,13 @@ def render_page() -> None:
             chosen = st.selectbox("Indicateur démographique", list(avail.keys()), key="p07_demo_select")
             col = avail[chosen]
             d_plot = demo_df.dropna(subset=[col]).sort_values("Date")
+            show_markers = col in ("Population_Urbaine", "Taux_Urbanisation_Pct")
             fig = px.line(
                 d_plot,
                 x="Date",
                 y=col,
                 color="Zone",
+                markers=show_markers,
                 labels={"Date": "Date", col: chosen, "Zone": "Territoire"},
                 title=f"Trajectoire démographique : {chosen}",
             )
@@ -147,10 +149,23 @@ def render_page() -> None:
                     bgcolor="rgba(255,255,255,0.85)",
                 )
             render_plotly(apply_plotly_theme(fig, 450), key="p05_demo_line")
-            st.caption(
-                "Note : « Grand Casablanca » retrace la série métropolitaine historique (1960–2014), tandis que les 9 préfectures "
-                "et provinces détaillent la région Casablanca–Settat à partir du RGPH 2014 jusqu'en 2024."
-            )
+            if col == "Population_Urbaine":
+                st.caption(
+                    "Note : les 9 points RGPH 2024 (sept. 2024, total 5 633 748 urbains) sont issus du classeur primaire HCP vérifié "
+                    "(intégrés en couche analytique dérivée sans extrapolation aux autres mois ; CSV brut intact). "
+                    "La série « Grand Casablanca » retrace l'historique 1960–2004."
+                )
+            elif col == "Taux_Urbanisation_Pct":
+                st.caption(
+                    "Note : les 9 taux RGPH 2024 (sept. 2024, taux régional 73,27 %) sont calculés en couche dérivée "
+                    "(Population_Urbaine / Population_Totale × 100 — statut CALCULEE_SUR_REELLES, distinct de la population urbaine officielle) "
+                    "sans extrapolation aux autres mois."
+                )
+            else:
+                st.caption(
+                    "Note : « Grand Casablanca » retrace la série métropolitaine historique (1960–2014), tandis que les 9 préfectures "
+                    "et provinces détaillent la région Casablanca–Settat à partir du RGPH 2014 jusqu'en 2024."
+                )
 
     with tab_eco:
         if eco_df.empty:

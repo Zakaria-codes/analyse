@@ -1,0 +1,76 @@
+{
+  "proof_version": "hcp-rgph2024-v1.0.0",
+  "organisme": "Haut-Commissariat au Plan (HCP) du Maroc",
+  "titre_officiel": "Population légale du Royaume du Maroc selon les résultats du Recensement Général de la Population et de l'Habitat de 2024",
+  "url_exacte": "https://www.hcp.ma/file/242341",
+  "date_publication": "2024-11-22",
+  "date_consultation": "2026-12-22",
+  "sha256_classeur": "7e9d3d402cc2fd0d9c4fc941c4f23c6a5e5ddcbefbba80b7540267f8e2728dca",
+  "taille_octets": 166693,
+  "feuille_excel": "Population_légale",
+  "periode_reference": "2024-09",
+  "segment_cible": "Contexte_Demographique",
+  "source_reference_acceptee": [
+    "HCP RGPH / Archives Demographiques",
+    "HCP RGPH 2024",
+    "Haut-Commissariat au Plan"
+  ],
+  "coordonnees_cellules_sources": {
+    "Population_Totale": "D91:D99 (total régional : D90)",
+    "Nombre_Menages": "E91:E99 (total régional : E90)",
+    "Population_Urbaine": "D179:D187 (total régional : D178)"
+  },
+  "indicateurs": [
+    {
+      "indicateur": "Population_Totale",
+      "unite": "habitants",
+      "feuille": "Population_légale",
+      "plage": "D91:D99",
+      "total_regional_officiel": 7688967,
+      "present_dans_csv_brut": true,
+      "statut_provenance_si_conforme": "OFFICIELLE_PRIMAIRE_VERIFIEE"
+    },
+    {
+      "indicateur": "Nombre_Menages",
+      "unite": "ménages",
+      "feuille": "Population_légale",
+      "plage": "E91:E99",
+      "total_regional_officiel": 2021032,
+      "present_dans_csv_brut": true,
+      "statut_provenance_si_conforme": "OFFICIELLE_PRIMAIRE_VERIFIEE"
+    },
+    {
+      "indicateur": "Population_Urbaine",
+      "unite": "habitants",
+      "feuille": "Population_légale",
+      "plage": "D179:D187",
+      "total_regional_officiel": 5633748,
+      "present_dans_csv_brut": false,
+      "statut_provenance_si_conforme": "OFFICIELLE_PRIMAIRE_VERIFIEE",
+      "note": "Absent (NaN) dans mobilite_casa_settat_final.csv ; intégré uniquement dans la couche analytique dérivée pour la date 2024-09 sans aucune extrapolation aux autres mois."
+    },
+    {
+      "indicateur": "Taux_Urbanisation_Pct",
+      "unite": "%",
+      "formule": "round(Population_Urbaine / Population_Totale * 100, 2)",
+      "taux_regional_calcule_pct": 73.27,
+      "present_dans_csv_brut": false,
+      "statut_provenance_si_conforme": "CALCULEE_SUR_REELLES",
+      "note": "Taux calculé en couche dérivée à partir de deux observations primaires vérifiées (Population_Urbaine et Population_Totale) ; strictement distingué de la population urbaine observée."
+    }
+  ],
+  "methode_extraction": "Téléchargement direct via HTTPS depuis https://www.hcp.ma/file/242341, vérification cryptographique SHA-256 (7e9d3d402cc2fd0d9c4fc941c4f23c6a5e5ddcbefbba80b7540267f8e2728dca), lecture déterministe OOXML de xl/worksheets/sheet1.xml et xl/sharedStrings.xml sur la feuille Population_légale, puis contrôle exact des sommes régionales (D90=7688967, E90=2021032, D178=5633748).",
+  "territoires": [
+    {"territoire": "Préfecture de Casablanca", "cellule_pop": "D91", "population_totale": 3218036, "cellule_menages": "E91", "nombre_menages": 909829, "cellule_urbaine": "D179", "population_urbaine": 3218036, "taux_urbanisation_calcule_pct": 100.0},
+    {"territoire": "Préfecture de Mohammadia", "cellule_pop": "D92", "population_totale": 514057, "cellule_menages": "E92", "nombre_menages": 137265, "cellule_urbaine": "D180", "population_urbaine": 397315, "taux_urbanisation_calcule_pct": 77.29},
+    {"territoire": "Province d'El Jadida", "cellule_pop": "D93", "population_totale": 914367, "cellule_menages": "E93", "nombre_menages": 221678, "cellule_urbaine": "D181", "population_urbaine": 376148, "taux_urbanisation_calcule_pct": 41.14},
+    {"territoire": "Province de Nouaceur", "cellule_pop": "D94", "population_totale": 672324, "cellule_menages": "E94", "nombre_menages": 183539, "cellule_urbaine": "D182", "population_urbaine": 572840, "taux_urbanisation_calcule_pct": 85.2},
+    {"territoire": "Province de Médiouna", "cellule_pop": "D95", "population_totale": 345787, "cellule_menages": "E95", "nombre_menages": 88190, "cellule_urbaine": "D183", "population_urbaine": 173968, "taux_urbanisation_calcule_pct": 50.31},
+    {"territoire": "Province de Benslimane", "cellule_pop": "D96", "population_totale": 279517, "cellule_menages": "E96", "nombre_menages": 69353, "cellule_urbaine": "D184", "population_urbaine": 152178, "taux_urbanisation_calcule_pct": 54.44},
+    {"territoire": "Province de Berrechid", "cellule_pop": "D97", "population_totale": 640657, "cellule_menages": "E97", "nombre_menages": 160957, "cellule_urbaine": "D185", "population_urbaine": 405860, "taux_urbanisation_calcule_pct": 63.35},
+    {"territoire": "Province de Settat", "cellule_pop": "D98", "population_totale": 652292, "cellule_menages": "E98", "nombre_menages": 148224, "cellule_urbaine": "D186", "population_urbaine": 247089, "taux_urbanisation_calcule_pct": 37.88},
+    {"territoire": "Province de Sidi Bennour", "cellule_pop": "D99", "population_totale": 451930, "cellule_menages": "E99", "nombre_menages": 101997, "cellule_urbaine": "D187", "population_urbaine": 90314, "taux_urbanisation_calcule_pct": 19.98}
+  ],
+  "reference_csv": "data/primary_sources/hcp/rgph_2024_reference.csv",
+  "conditions_reutilisation": "Données publiques institutionnelles du Haut-Commissariat au Plan (HCP) — citation obligatoire ; le classeur binaire .xlsx original n'est pas redistribué dans le dépôt, seule la table structurée de référence vérifiée est versionnée."
+}

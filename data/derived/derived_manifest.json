@@ -1,6 +1,6 @@
 {
-  "layer_version": "1.2.0-derived",
-  "generated_at_utc": "2026-12-22T01:05:25Z",
+  "layer_version": "1.2.1-derived",
+  "generated_at_utc": "2026-12-22T13:12:31Z",
   "source_csv": {
     "path": "mobilite_casa_settat_final.csv",
     "rows": 6724,
@@ -13,17 +13,19 @@
     "rows": 6724,
     "columns": 48,
     "compression": "gzip",
-    "canonical_lf_sha256": "9086ee49d95b49f8faaccf596e1819ba0216e500498361f2383241aae412392d",
+    "canonical_lf_sha256": "cfc30be1dceca57dbf62801481bf24953c851bb3a3a4b55734190d47188892e5",
     "reversible": true,
-    "gzip_sha256": "41fd0cbcd3b954de1e707b3a1a689ca8efb493169feab616f2c2f3a4014a613d"
+    "gzip_sha256": "10de8fcae0a257eb4675424670824c8d003900a093c496e071dedea092af26db"
   },
   "summary": {
-    "layer_version": "1.2.0-derived",
+    "layer_version": "1.2.1-derived",
     "urbanization_pairs_checked": 540,
     "urbanization_cells_recalculated": 515,
     "urbanization_official_cells_untouched": 0,
     "urbanization_incompatible_denominator_rows": 0,
-    "urbanization_max_delta_after_pp": 0.010907
+    "urbanization_max_delta_after_pp": 0.010907,
+    "rgph2024_urban_cells_integrated": 9,
+    "rgph2024_urbanization_rates_calculated": 9
   },
   "artifacts": {
     "change_log": "data/derived/derived_change_log.csv",

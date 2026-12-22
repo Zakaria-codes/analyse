@@ -16,7 +16,7 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from ui.data_context import FAMILIES_ORDER, STATUS_LABELS
+from ui.data_context import FAMILIES_ORDER, PROVENANCE_FILTER_LABELS, STATUS_LABELS
 
 MONTH_LABELS = {
     1: "Janvier",
@@ -313,7 +313,11 @@ def render_sidebar_global_filters(df: pd.DataFrame, show_filters: bool = True) -
     )
     st.session_state[_persist_key("zones")] = list(st.session_state["mi_zones"])
 
-    statuses_available = [s for s in STATUS_LABELS.values() if s in df["Statut_Label"].unique()]
+    ordered_prov_labels = list(dict.fromkeys([*PROVENANCE_FILTER_LABELS.values(), *STATUS_LABELS.values()]))
+    present_labels = set(df["Statut_Label"].dropna().unique())
+    statuses_available = [s for s in ordered_prov_labels if s in present_labels]
+    for extra_lbl in sorted(present_labels - set(statuses_available)):
+        statuses_available.append(extra_lbl)
     st.session_state["mi_statuses"] = [s for s in st.session_state.get("mi_statuses", []) if s in statuses_available]
     st.sidebar.multiselect(
         "Fiabilité des données",

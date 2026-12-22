@@ -27,6 +27,8 @@ OFFICIAL_STATUSES = frozenset({"Reelle_Officielle", "Calculee_Donnees_Reelles"})
 
 DERIVED_HELPER_COLS = frozenset(
     {
+        "Population_Urbaine_Source",
+        "RGPH2024_Urban_Derived_Flag",
         "Taux_Urbanisation_Pct_Source",
         "Taux_Urbanisation_Derived_Flag",
         "Variation_Mensuelle_Recalculee_Pct",
@@ -36,6 +38,8 @@ DERIVED_HELPER_COLS = frozenset(
 )
 
 ANALYTICAL_EXTRA_EXPORT_COLS: tuple[str, ...] = (
+    "Population_Urbaine_Source",
+    "RGPH2024_Urban_Derived_Flag",
     "Taux_Urbanisation_Pct_Source",
     "Taux_Urbanisation_Derived_Flag",
     "Variation_Mensuelle_Recalculee_Pct",
@@ -53,6 +57,11 @@ _UI_HELPER_ONLY_COLS = frozenset(
         "Est_Benchmark_National",
         "Trimestre_Raw",
         "Methode_Effective_Cellule",
+        "Has_Primary_Verified_Cells",
+        "Champs_Verifies_Primaire",
+        "Reference_Preuve_Primaire",
+        "Provenance_Ligne_Code",
+        "Provenance_Ligne",
     }
 )
 
@@ -74,6 +83,8 @@ def build_raw_export_df(work_df: pd.DataFrame) -> pd.DataFrame:
     excluded = _UI_HELPER_ONLY_COLS | DERIVED_HELPER_COLS
     raw_cols = [c for c in work_df.columns if c not in excluded]
     out = work_df[raw_cols].copy()
+    if "Population_Urbaine_Source" in work_df.columns and "Population_Urbaine" in out.columns:
+        out["Population_Urbaine"] = work_df["Population_Urbaine_Source"]
     if "Taux_Urbanisation_Pct_Source" in work_df.columns and "Taux_Urbanisation_Pct" in out.columns:
         out["Taux_Urbanisation_Pct"] = work_df["Taux_Urbanisation_Pct_Source"]
     return _format_export_calendar(out, work_df)
@@ -85,35 +96,26 @@ def build_analytical_export_df(
     include_provenance: bool = True,
 ) -> pd.DataFrame:
     """
-    Construit l'EXPORT ANALYTIQUE enrichi :
-      - Conserve les 48 colonnes traçables (avec `Taux_Urbanisation_Pct` réconcilié)
-      - Inclut explicitement `Taux_Urbanisation_Pct_Source`, `Taux_Urbanisation_Derived_Flag`,
+    Construit l'EXPORT ANALYTIQUE enrichi en utilisant le moteur centralisé `src/provenance.py` :
+      - Conserve les 48 colonnes traçables (avec `Taux_Urbanisation_Pct` réconcilié et les
+        9 populations urbaines RGPH 2024 officielles intégrées sur 2024-09 uniquement)
+      - Inclut explicitement `Population_Urbaine_Source`, `RGPH2024_Urban_Derived_Flag`,
+        `Taux_Urbanisation_Pct_Source`, `Taux_Urbanisation_Derived_Flag`,
         `Variation_Mensuelle_Recalculee_Pct`, `Variation_Annuelle_Recalculee_Pct` et `Base_Variation_Recalculee`
-      - Ajoute optionnellement `Provenance_Ligne` et `Methode_Effective_Cellule`.
+      - Ajoute optionnellement `Provenance_Ligne`, `Champs_Verifies_Primaire`, `Reference_Preuve_Primaire`
+        (strictement alignés sur l'interface Page 08) et `Methode_Effective_Cellule`.
     """
-    from src.provenance import PROVENANCE_LABELS_FR, is_pre_service_structural_zero_mask
+    from src.provenance import build_row_primary_verification_columns
 
     excluded = _UI_HELPER_ONLY_COLS | DERIVED_HELPER_COLS
     raw_cols = [c for c in work_df.columns if c not in excluded]
     extra_cols = [c for c in ANALYTICAL_EXTRA_EXPORT_COLS if c in work_df.columns]
     out = work_df[raw_cols + extra_cols].copy()
     if include_provenance and not work_df.empty:
-        pre_mask = is_pre_service_structural_zero_mask(work_df)
-        row_st = (
-            work_df["Statut_Donnee"].fillna("").astype(str).str.strip()
-            if "Statut_Donnee" in work_df.columns
-            else pd.Series("", index=work_df.index)
-        )
-        prov_map = {
-            "Reelle_Officielle": PROVENANCE_LABELS_FR["OFFICIELLE_DECLAREE_SANS_DOCUMENT"],
-            "Calculee_Donnees_Reelles": PROVENANCE_LABELS_FR["CALCULEE_SUR_REELLES"],
-            "Mixte_Reelle_Estimee": PROVENANCE_LABELS_FR["BILAN_ANNUEL_DESAGREGE"],
-            "Interpolee": PROVENANCE_LABELS_FR["INTERPOLEE"],
-            "Estimee_Modele": PROVENANCE_LABELS_FR["MODELISEE"],
-        }
-        prov_s = row_st.map(prov_map).fillna(PROVENANCE_LABELS_FR["MODELISEE"])
-        prov_s = prov_s.where(~pre_mask, PROVENANCE_LABELS_FR["ZERO_STRUCTUREL_PRE_OUVERTURE"])
-        out["Provenance_Ligne"] = prov_s
+        prov_info = build_row_primary_verification_columns(work_df)
+        out["Provenance_Ligne"] = prov_info["Provenance_Ligne"]
+        out["Champs_Verifies_Primaire"] = prov_info["Champs_Verifies_Primaire"]
+        out["Reference_Preuve_Primaire"] = prov_info["Reference_Preuve_Primaire"]
     if include_effective_lineage and "Methode_Effective_Cellule" in work_df.columns:
         out["Methode_Effective_Cellule"] = work_df["Methode_Effective_Cellule"]
     return _format_export_calendar(out, work_df)
@@ -193,6 +195,7 @@ def compute_consistent_growth_columns(df: pd.DataFrame) -> pd.DataFrame:
 def apply_derived_analytical_layer(
     df: pd.DataFrame,
     include_growth_helpers: bool = True,
+    include_rgph2024_urban: bool = True,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """
     Applique la couche analytique dérivée en mémoire sans modifier le CSV brut :
@@ -200,27 +203,38 @@ def apply_derived_analytical_layer(
          uniquement sur les lignes non officielles où les deux populations sont présentes, positives et
          cohérentes (`Population_Urbaine <= Population_Totale`), en conservant la valeur brute dans
          `Taux_Urbanisation_Pct_Source`.
-      2. AUD-009 : ajoute les variations MoM/YoY recalculées sur bases explicites et mois calendaires exacts.
+      2. RGPH 2024 (couche dérivée distincte, non extrapolée) : intègre les 9 valeurs officielles
+         vérifiées de `Population_Urbaine` (HCP classeur `Population_légale!D179:D187`, SHA-256 vérifié)
+         strictement sur `2024-09` lorsque `Population_Urbaine` brute est manquante et que
+         `Population_Totale` est conforme au référentiel primaire, puis calcule
+         `Taux_Urbanisation_Pct = round(100 * Population_Urbaine / Population_Totale, 2)`
+         (distinguant l'observation officielle de la population urbaine du taux calculé).
+         Les valeurs brutes sont préservées dans `Population_Urbaine_Source` et `Taux_Urbanisation_Pct_Source`.
+      3. AUD-009 : ajoute les variations MoM/YoY recalculées sur bases explicites et mois calendaires exacts.
 
     Retourne `(derived_df, report)` avec les compteurs exacts et le journal des cellules modifiées.
     """
     out = df.copy()
     changes: list[dict[str, Any]] = []
     report: dict[str, Any] = {
-        "layer_version": "1.2.0-derived",
+        "layer_version": "1.2.1-derived",
         "urbanization_pairs_checked": 0,
         "urbanization_cells_recalculated": 0,
         "urbanization_official_cells_untouched": 0,
         "urbanization_incompatible_denominator_rows": 0,
         "urbanization_max_delta_after_pp": 0.0,
+        "rgph2024_urban_cells_integrated": 0,
+        "rgph2024_urbanization_rates_calculated": 0,
         "changes": changes,
     }
 
     if {"Population_Urbaine", "Population_Totale", "Taux_Urbanisation_Pct"}.issubset(out.columns):
+        out["Population_Urbaine_Source"] = pd.to_numeric(out["Population_Urbaine"], errors="coerce")
+        out["RGPH2024_Urban_Derived_Flag"] = False
         out["Taux_Urbanisation_Pct_Source"] = pd.to_numeric(out["Taux_Urbanisation_Pct"], errors="coerce")
         out["Taux_Urbanisation_Derived_Flag"] = False
 
-        pop_u = pd.to_numeric(out["Population_Urbaine"], errors="coerce")
+        pop_u = out["Population_Urbaine_Source"]
         pop_t = pd.to_numeric(out["Population_Totale"], errors="coerce")
         rate_src = out["Taux_Urbanisation_Pct_Source"]
         status_s = out["Statut_Donnee"].fillna("").astype(str).str.strip() if "Statut_Donnee" in out.columns else pd.Series("", index=out.index)
@@ -260,6 +274,8 @@ def apply_derived_analytical_layer(
                         "Zone": str(out.at[idx, "Zone"]) if "Zone" in out.columns else "",
                         "Indicator": "Taux_Urbanisation_Pct",
                         "Original_Status": str(status_s.at[idx]),
+                        "Derived_Cell_Status": "Calculee_Couche_Derivee_Sur_Interpolee",
+                        "Formula": "100 * Population_Urbaine / Population_Totale",
                         "Source_Value": round(float(rate_src.iloc[pos]), 4),
                         "Derived_Value": round(float(recalc_rounded[pos]), 4),
                         "Delta_pp": round(float(recalc_rounded[pos] - rate_src.iloc[pos]), 4),
@@ -270,11 +286,96 @@ def apply_derived_analytical_layer(
                     }
                 )
 
-        # Contrôle post-recalcul
+        # Étape 2 : Intégration en couche dérivée (2024-09 uniquement, aucune extrapolation) des 9 populations
+        # urbaines officielles vérifiées RGPH 2024 (HCP Population_légale!D179:D187) + calcul du taux d'urbanisation.
+        if include_rgph2024_urban and {"Segment", "Zone"}.issubset(out.columns):
+            from src.provenance import (
+                _as_datetime_series,
+                load_rgph2024_primary_reference,
+                verify_cells_against_primary_reference,
+            )
+
+            ref_df = load_rgph2024_primary_reference()
+            urb_ref = ref_df[ref_df["Indicateur"] == "Population_Urbaine"] if not ref_df.empty else pd.DataFrame()
+            if not urb_ref.empty:
+                pop_tot_verified, _ = verify_cells_against_primary_reference(out, "Population_Totale")
+                dt_ym = _as_datetime_series(out).dt.strftime("%Y-%m").fillna("")
+                segs_s = out["Segment"].fillna("").astype(str).str.strip()
+                zones_s = out["Zone"].fillna("").astype(str).str.strip()
+
+                urb_integrated = 0
+                rate_calculated = 0
+                for _, r in urb_ref.iterrows():
+                    seg_r = str(r["Segment"]).strip()
+                    zone_r = str(r["Zone"]).strip()
+                    per_r = str(r["Periode"]).strip()
+                    urb_val = float(r["Valeur_Officielle"])
+                    cell_src = f"{r['Feuille_Excel']}!{r['Cellule_Source']}"
+                    sha_short = str(r["Document_SHA256"])[:12]
+
+                    row_match = (
+                        (segs_s == seg_r)
+                        & (zones_s == zone_r)
+                        & (dt_ym == per_r)
+                        & pop_tot_verified
+                        & pd.to_numeric(out["Population_Urbaine"], errors="coerce").isna()
+                    )
+                    for idx in out.index[row_match]:
+                        pt_val = float(pd.to_numeric(out.at[idx, "Population_Totale"], errors="coerce"))
+                        if not (np.isfinite(pt_val) and pt_val > 0 and 0.0 <= urb_val <= pt_val):
+                            continue
+                        calc_rate = round(100.0 * urb_val / pt_val, 2)
+                        out.at[idx, "Population_Urbaine"] = urb_val
+                        out.at[idx, "Taux_Urbanisation_Pct"] = calc_rate
+                        out.at[idx, "RGPH2024_Urban_Derived_Flag"] = True
+                        urb_integrated += 1
+                        rate_calculated += 1
+                        changes.append(
+                            {
+                                "Date": per_r,
+                                "Segment": seg_r,
+                                "Zone": zone_r,
+                                "Indicator": "Population_Urbaine",
+                                "Original_Status": str(status_s.at[idx]),
+                                "Derived_Cell_Status": "OFFICIELLE_PRIMAIRE_VERIFIEE",
+                                "Formula": f"Observation primaire HCP ({cell_src}, sha256:{sha_short})",
+                                "Source_Value": np.nan,
+                                "Derived_Value": urb_val,
+                                "Delta_pp": np.nan,
+                                "Population_Urbaine": urb_val,
+                                "Population_Totale": pt_val,
+                                "Method": f"Intégration couche dérivée 2024-09 depuis référentiel primaire HCP RGPH 2024 ({cell_src})",
+                                "Reason": "RGPH 2024 : population urbaine officielle vérifiée intégrée en couche dérivée uniquement (CSV brut intact, aucune extrapolation).",
+                            }
+                        )
+                        changes.append(
+                            {
+                                "Date": per_r,
+                                "Segment": seg_r,
+                                "Zone": zone_r,
+                                "Indicator": "Taux_Urbanisation_Pct",
+                                "Original_Status": str(status_s.at[idx]),
+                                "Derived_Cell_Status": "CALCULEE_SUR_REELLES",
+                                "Formula": "100 * Population_Urbaine / Population_Totale",
+                                "Source_Value": np.nan,
+                                "Derived_Value": calc_rate,
+                                "Delta_pp": np.nan,
+                                "Population_Urbaine": urb_val,
+                                "Population_Totale": pt_val,
+                                "Method": "Calcul dérivé sur valeurs officielles vérifiées RGPH 2024 : 100 × Population_Urbaine / Population_Totale",
+                                "Reason": "RGPH 2024 : taux d'urbanisation calculé distinct de l'observation officielle de population urbaine (2024-09 uniquement).",
+                            }
+                        )
+
+                report["rgph2024_urban_cells_integrated"] = urb_integrated
+                report["rgph2024_urbanization_rates_calculated"] = rate_calculated
+
+        # Contrôle post-recalcul sur l'ensemble des couples complets (historiques + 9 lignes RGPH 2024)
+        post_pop_u = pd.to_numeric(out["Population_Urbaine"], errors="coerce")
         post_rate = pd.to_numeric(out["Taux_Urbanisation_Pct"], errors="coerce")
-        valid_post = complete_mask & (~incompat_mask) & post_rate.notna()
+        valid_post = post_pop_u.notna() & pop_t.notna() & post_rate.notna() & (pop_t > 0) & (post_pop_u <= pop_t)
         if valid_post.any():
-            post_delta = np.abs(100.0 * pop_u[valid_post] / pop_t[valid_post] - post_rate[valid_post])
+            post_delta = np.abs(100.0 * post_pop_u[valid_post] / pop_t[valid_post] - post_rate[valid_post])
             report["urbanization_max_delta_after_pp"] = round(float(post_delta.max()), 6)
 
     if include_growth_helpers:
@@ -340,8 +441,8 @@ def export_derived_analytical_artifacts(
             "Zone": r["Zone"],
             "Indicator": r["Indicator"],
             "Source_Status": r["Original_Status"],
-            "Derived_Cell_Status": "Calculee_Couche_Derivee_Sur_Interpolee",
-            "Formula": "100 * Population_Urbaine / Population_Totale",
+            "Derived_Cell_Status": r.get("Derived_Cell_Status", "Calculee_Couche_Derivee_Sur_Interpolee"),
+            "Formula": r.get("Formula", "100 * Population_Urbaine / Population_Totale"),
             "Source_Value": r["Source_Value"],
             "Derived_Value": r["Derived_Value"],
         }

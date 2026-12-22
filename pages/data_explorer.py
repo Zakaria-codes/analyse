@@ -15,7 +15,13 @@ from src.derived_layer import (
 from src.geo_loader import get_layer_availability, load_geo_sources, load_territory_mapping
 from src.geo_validation import validate_all_layers
 from src.indicator_registry import registry_as_dataframe
-from src.provenance import compute_provenance_breakdown
+from src.provenance import (
+    classify_cell_provenance_detailed,
+    compute_dataset_cell_provenance_summary,
+    compute_provenance_breakdown,
+    is_cell_pre_service_structural_zero,
+    verify_rgph2024_dataset_table,
+)
 from src.reconstruction.provenance import (
     CONSOLIDATED_CSV_SHA256_LF,
     verify_original_dataset_immutability,
@@ -43,6 +49,7 @@ from ui.data_context import (
     load_reconstruction_change_log,
     load_reconstruction_metadata,
     load_reconstruction_validation_results,
+    load_rgph2024_manifest_metadata,
     load_source_evidence_register,
 )
 from ui.layouts import render_standard_page_shell
@@ -67,6 +74,17 @@ def _shorten_rel_label(val: str) -> str:
     if txt in _SHORT_REL_LABELS:
         return _SHORT_REL_LABELS[txt]
     return txt if len(txt) <= 34 else txt[:31] + "…"
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _cached_cell_provenance_summary(df_sub: pd.DataFrame) -> dict[str, object]:
+    return compute_dataset_cell_provenance_summary(df_sub)
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _cached_rgph2024_verification_table(df_full: pd.DataFrame) -> pd.DataFrame:
+    raw_view = build_raw_export_df(df_full)
+    return verify_rgph2024_dataset_table(raw_view, df_full)
 
 
 def render_page() -> None:
@@ -114,7 +132,7 @@ def render_page() -> None:
             export_basis = st.radio(
                 "Mode d'affichage et d'export principal",
                 options=[
-                    "Export analytique (valeurs originales traçables + urbanisation corrigée + variations recalculées)",
+                    "Export analytique (valeurs originales traçables + urbanisation corrigée & RGPH 2024 + variations recalculées)",
                     "Export brut (48 colonnes originales strictement préservées)",
                 ],
                 index=0,
@@ -184,7 +202,12 @@ def render_page() -> None:
 
         cols_to_show = [c for c in (selected_cols if selected_cols else col_pool) if c in active_export_df.columns]
         if (not use_raw_basis) and show_effective_lineage:
-            for extra_c in ("Provenance_Ligne", "Methode_Effective_Cellule"):
+            for extra_c in (
+                "Provenance_Ligne",
+                "Champs_Verifies_Primaire",
+                "Reference_Preuve_Primaire",
+                "Methode_Effective_Cellule",
+            ):
                 if extra_c in active_export_df.columns and extra_c not in cols_to_show:
                     cols_to_show.append(extra_c)
 
@@ -270,7 +293,9 @@ def render_page() -> None:
 
         source_count = int(filtered_df["Source_Reference"].dropna().nunique())
         pb_qual = compute_provenance_breakdown(filtered_df)
+        cell_prov = _cached_cell_provenance_summary(filtered_df)
         direct_ver_n = pb_qual["direct_verified_n"]
+        verified_cells_n = int(cell_prov["verified_cells_n"])
         direct_dec_n = pb_qual["direct_declared_n"]
         calc_n = pb_qual["calculated_n"]
         pre_zeros_n = pb_qual["structural_zero_n"]
@@ -297,7 +322,7 @@ def render_page() -> None:
                     "label": "Directes & calculées (hors pré-ouv.)",
                     "value": f"{active_direct_pct:.2f}",
                     "unit": "%",
-                    "period": f"{direct_ver_n} vérif. + {direct_dec_n} décl. + {calc_n} calc. (hors {pre_zeros_n} zéros pré-ouv.)",
+                    "period": f"{direct_ver_n} l. ({verified_cells_n} cell. vérif.) + {direct_dec_n} décl. + {calc_n} calc. (hors {pre_zeros_n} pré-ouv.)",
                     "tone": "success" if active_direct_pct >= 50.0 else "amber",
                 },
                 {"label": "Mixtes (bilans désagrégés)", "value": f"{mix_pct:.1f}", "unit": "%", "period": f"Interpolées : {pb_qual['interpolated_pct']:.1f} % · Modélisées : {pb_qual['modeled_pct']:.1f} %", "tone": "amber"},
@@ -342,6 +367,53 @@ def render_page() -> None:
             )
             render_dataframe(styled_table(obs_breakdown))
 
+        # Ventilation explicite au niveau CELLULE (ne généralise jamais 2–3 cellules vérifiées aux 48 colonnes)
+        section_header(
+            "Traçabilité au niveau cellule vs niveau ligne (sélection active)",
+            "Distingue rigoureusement les lignes contenant des cellules vérifiées du décompte exact par cellule sur les 31 colonnes numériques d'indicateurs.",
+        )
+        cell_prov_table = pd.DataFrame(
+            [
+                {
+                    "Indicateur de gouvernance": "Lignes contenant au moins une cellule primaire vérifiée (RGPH 2024)",
+                    "Décompte exact": int(cell_prov["rows_with_verified_cells"]),
+                    "Portée & règle scientifique": "Uniquement les lignes dont ≥ 1 cellule concorde exactement avec le référentiel primaire HCP (SHA-256 vérifié)",
+                },
+                {
+                    "Indicateur de gouvernance": "Cellules officielles avec document primaire vérifié",
+                    "Décompte exact": int(cell_prov["verified_cells_n"]),
+                    "Portée & règle scientifique": "18 cellules brutes (Population_Totale, Nombre_Menages) + 9 populations urbaines RGPH 2024 en couche dérivée (jamais généralisé aux 48 colonnes)",
+                },
+                {
+                    "Indicateur de gouvernance": "Cellules déclarées officielles sans preuve primaire archivée",
+                    "Décompte exact": int(cell_prov["declared_official_without_proof_cells_n"]),
+                    "Portée & règle scientifique": "Observations étiquetées Reelle_Officielle (IPC, Bus 2006–2013, RGPH antérieurs…) sans document brut local",
+                },
+                {
+                    "Indicateur de gouvernance": "Cellules calculées à partir de valeurs réelles",
+                    "Décompte exact": int(cell_prov["calculated_cells_n"]),
+                    "Portée & règle scientifique": "Postes permanents (42 mois) + KPI_Calcules + 9 taux d'urbanisation RGPH 2024 calculés (distincts de la population urbaine officielle)",
+                },
+                {
+                    "Indicateur de gouvernance": "Cellules reconstruites (mixtes + interpolées + modélisées)",
+                    "Décompte exact": int(cell_prov["reconstructed_cells_n"]),
+                    "Portée & règle scientifique": (
+                        f"Mixtes : {int(cell_prov['mixed_cells_n']):,} · Interpolées : {int(cell_prov['interpolated_cells_n']):,} · "
+                        f"Modélisées : {int(cell_prov['modeled_cells_n']):,}".replace(",", " ")
+                    ),
+                },
+                {
+                    "Indicateur de gouvernance": "Cellules zéro structurel avant ouverture (exploitation uniquement)",
+                    "Décompte exact": int(cell_prov["structural_zero_cells_n"]),
+                    "Portée & règle scientifique": (
+                        f"Uniquement indicateurs d'exploitation réseau strictement égaux à 0,0 avant ouverture · "
+                        f"Valeurs positives classées zéro structurel : {int(cell_prov['positive_cells_as_structural_zero_n'])}"
+                    ),
+                },
+            ]
+        )
+        render_dataframe(styled_table(cell_prov_table))
+
         # Couverture des 12 indicateurs clés
         section_header("Couverture des principaux indicateurs (sélection active)")
         quality_map = {
@@ -363,6 +435,8 @@ def render_page() -> None:
             if col in filtered_df.columns:
                 vals = pd.to_numeric(filtered_df[col], errors="coerce")
                 nn = int(vals.notna().sum())
+                pre_z_col = int(is_cell_pre_service_structural_zero(filtered_df, col).sum())
+                ver_col = int((classify_cell_provenance_detailed(filtered_df, col) == "OFFICIELLE_PRIMAIRE_VERIFIEE").sum())
                 q_rows.append(
                     {
                         "Indicateur": lbl,
@@ -370,6 +444,8 @@ def render_page() -> None:
                         "Couverture (%)": round(nn / len(filtered_df) * 100.0, 1) if len(filtered_df) else 0.0,
                         "Positives (> 0)": int((vals > 0).sum()),
                         "Égales à zéro": int((vals == 0).sum()),
+                        "Zéros pré-ouv. (cell.)": pre_z_col,
+                        "Primaires vérifiées": ver_col,
                         "Non applicable / vide": int(vals.isna().sum()),
                     }
                 )
@@ -456,6 +532,8 @@ def render_page() -> None:
                         {"Contrôle scientifique": "Démographie multi-RGPH (4 zones)", "État": "Interpolation linéaire additive (sMAPE CV 9,08 %)"},
                         {"Contrôle scientifique": "Hiérarchie TCSP 2025 (Tram + Busway)", "État": "Écart mensuel exact : 0 voyageur (110 M total)"},
                         {"Contrôle scientifique": "Urbanisation Grand Casa (couche dérivée)", "État": "515 taux réconciliés de façon réversible (CSV brut intact)"},
+                        {"Contrôle scientifique": "Population urbaine RGPH 2024 (couche dérivée)", "État": "9 populations urbaines officielles HCP vérifiées + 9 taux calculés sur 2024-09 uniquement (0 extrapolation)"},
+                        {"Contrôle scientifique": "Zéros structurels pré-ouverture (cellules)", "État": "49 lignes (11 Tramway + 38 Busway) · 490 cellules d'exploitation à 0,0 · 0 valeur positive reclassée"},
                         {"Contrôle scientifique": "Part du PIB régional (`PIB_Regional_MDH`)", "État": "Valeurs en % PIB national (31,3–32,3 %), dédupliquées (6 ans)"},
                     ]
                 )
@@ -535,10 +613,34 @@ def render_page() -> None:
         sources_all = pd.concat([sources_fr, pd.DataFrame([osm_row])], ignore_index=True)
         render_dataframe(styled_table(sources_all), height=460)
         st.caption(
-            "Note de transparence : les documents primaires bruts (PDF HCP, NARSA, Casa Transports, ONCF, ADM) ne sont pas archivés localement ; "
-            "18 cellules RGPH 2024 sont recoupées sur hcp.ma (7 688 967 hab. ; 2 021 032 ménages), les jalons d'ouverture TCSP/A31 sont vérifiés, "
-            "et les 12 couches géographiques OSM sont validées localement."
+            "Note de transparence : le référentiel primaire versionné HCP RGPH 2024 (`data/primary_sources/hcp/rgph_2024_manifest.json`, "
+            "classeur `https://www.hcp.ma/file/242341`, SHA-256 vérifié) atteste 18 cellules brutes (7 688 967 hab. ; 2 021 032 ménages) "
+            "et 9 populations urbaines intégrées en couche dérivée (5 633 748 urbains ; taux calculé 73,27 %) sans modification du CSV brut ; "
+            "les jalons d'ouverture TCSP/A31 sont vérifiés, les 12 couches SIG OSM sont validées localement et les autres documents bruts restent non archivés."
         )
+
+        rgph_man = load_rgph2024_manifest_metadata()
+        rgph_ver_df = _cached_rgph2024_verification_table(df_full)
+        if not rgph_ver_df.empty:
+            with st.expander(
+                f"Contrôle primaire versionné — HCP RGPH 2024 ({len(rgph_ver_df)} points de contrôle : 9 territoires + totaux régionaux)",
+                expanded=False,
+            ):
+                if rgph_man:
+                    st.markdown(
+                        f"**Organisme :** {rgph_man.get('organisme', 'HCP')} · "
+                        f"**Document :** {rgph_man.get('titre_officiel', 'RGPH 2024')} · "
+                        f"**URL :** `{rgph_man.get('url_exacte', '')}` · "
+                        f"**Feuille :** `{rgph_man.get('feuille_excel', '')}` · "
+                        f"**SHA-256 :** `{str(rgph_man.get('sha256_classeur', ''))[:16]}…` (`{rgph_man.get('proof_version', '')}`)"
+                    )
+                render_dataframe(styled_table(rgph_ver_df), height=400)
+                export_csv_button(
+                    rgph_ver_df,
+                    "RGPH_VERIFICATION_RESULTS.csv",
+                    "Exporter le contrôle RGPH 2024 (CSV)",
+                    key="p08_dl_rgph_ver",
+                )
 
         ev_df = load_source_evidence_register()
         if not ev_df.empty:

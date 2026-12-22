@@ -559,33 +559,33 @@ def classify_cell_provenance(
     native_segments: tuple[str, ...],
 ) -> pd.Series:
     """
-    Détermine le statut effectif au niveau indicateur (cellule) avant filtrage de fiabilité (MI-005).
+    Détermine le statut effectif au niveau indicateur (cellule) avant filtrage de fiabilité (MI-005),
+    harmonisé avec le moteur centralisé `src/provenance.py`.
     Empêche une cellule explicitement marquée dans `KPI_Estimes` ou diffusée en broadcast sur un
     segment non natif de passer le filtre `official_only` malgré `Statut_Donnee == Reelle_Officielle`.
     """
-    row_status = df["Statut_Donnee"].fillna("Non renseigné").astype(str).str.strip()
-    cell_status = row_status.copy()
+    from src.provenance import classify_cell_provenance_detailed
 
-    if "Segment" in df.columns and column in BROADCAST_MACRO_COLUMNS:
+    detailed = classify_cell_provenance_detailed(df, column, native_segments=native_segments)
+    legacy_map = {
+        "OFFICIELLE_PRIMAIRE_VERIFIEE": "Reelle_Officielle",
+        "OFFICIELLE_DECLAREE_SANS_DOCUMENT": "Reelle_Officielle",
+        "CALCULEE_SUR_REELLES": "Calculee_Donnees_Reelles",
+        "BILAN_ANNUEL_DESAGREGE": "Mixte_Reelle_Estimee",
+        "INTERPOLEE": "Interpolee",
+        "MODELISEE": "Estimee_Modele",
+        "ZERO_STRUCTUREL_PRE_OUVERTURE": "Zero_Structurel_Pre_Ouverture",
+        "INDISPONIBLE": "Non renseigné",
+        "NON_APPLICABLE": "Non renseigné",
+    }
+    cell_status = detailed.map(legacy_map).fillna("Non renseigné")
+
+    # Conserver l'étiquette distincte `Diffusee_Officielle_IPC` lorsque l'IPC est diffusé hors segment natif
+    if "Segment" in df.columns and column in ("IPC_Transport_Base2017", "IPC_Carburants_Base2017"):
         seg_series = df["Segment"].fillna("").astype(str).str.strip()
         non_native = ~seg_series.isin(native_segments)
         if non_native.any():
-            if column in ("IPC_Transport_Base2017", "IPC_Carburants_Base2017"):
-                cell_status = cell_status.where(~non_native, "Diffusee_Officielle_IPC")
-            elif column == "Population_Totale":
-                cell_status = cell_status.where(~non_native, "Interpolee")
-            else:
-                cell_status = cell_status.where(~non_native, "Mixte_Reelle_Estimee")
-
-    if "KPI_Estimes" in df.columns:
-        is_est_flag = df["KPI_Estimes"].map(lambda val: column in _parse_kpi_flag_tokens(val)).astype(bool)
-        official_row_mask = cell_status.isin(["Reelle_Officielle", "Calculee_Donnees_Reelles"])
-        cell_status = cell_status.where(~(official_row_mask & is_est_flag), "Estimee_Modele")
-
-    if "KPI_Calcules" in df.columns:
-        is_calc_flag = df["KPI_Calcules"].map(lambda val: column in _parse_kpi_flag_tokens(val)).astype(bool)
-        direct_row_mask = cell_status == "Reelle_Officielle"
-        cell_status = cell_status.where(~(direct_row_mask & is_calc_flag), "Calculee_Donnees_Reelles")
+            cell_status = cell_status.where(~non_native, "Diffusee_Officielle_IPC")
 
     return cell_status
 
@@ -901,7 +901,10 @@ def extract_clean_indicator_frame(
     work = work[work["_value"].notna()].copy()
 
     if spec.exclude_preopening_zeros:
-        work = work[work["_value"] > 0].copy()
+        from src.provenance import is_cell_pre_service_structural_zero
+
+        pre_zero_mask = is_cell_pre_service_structural_zero(work, spec.column, native_segments=spec.native_segments)
+        work = work[~pre_zero_mask].copy()
 
     # AUD-013 : les covariables économiques annuelles (PIB_Regional_MDH, Taux_Chomage_Pct, Taux_Activite_Pct)
     # sont répétées sur 12 mois × 2 villes dans Contexte_Economique_IPC. Sans déduplication, leur taille

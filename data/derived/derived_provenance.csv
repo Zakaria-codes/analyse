@@ -514,3 +514,21 @@ Date,Segment,Zone,Indicator,Source_Status,Derived_Cell_Status,Formula,Source_Val
 2004-10,Contexte_Demographique,Grand Casablanca,Taux_Urbanisation_Pct,Interpolee,Calculee_Couche_Derivee_Sur_Interpolee,100 * Population_Urbaine / Population_Totale,95.65,95.63
 2004-11,Contexte_Demographique,Grand Casablanca,Taux_Urbanisation_Pct,Interpolee,Calculee_Couche_Derivee_Sur_Interpolee,100 * Population_Urbaine / Population_Totale,95.53,95.49
 2004-12,Contexte_Demographique,Grand Casablanca,Taux_Urbanisation_Pct,Interpolee,Calculee_Couche_Derivee_Sur_Interpolee,100 * Population_Urbaine / Population_Totale,95.4,95.35
+2024-09,Contexte_Demographique,Préfecture de Casablanca,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D179, sha256:7e9d3d402cc2)",,3218036.0
+2024-09,Contexte_Demographique,Préfecture de Casablanca,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,100.0
+2024-09,Contexte_Demographique,Préfecture de Mohammadia,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D180, sha256:7e9d3d402cc2)",,397315.0
+2024-09,Contexte_Demographique,Préfecture de Mohammadia,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,77.29
+2024-09,Contexte_Demographique,Province d'El Jadida,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D181, sha256:7e9d3d402cc2)",,376148.0
+2024-09,Contexte_Demographique,Province d'El Jadida,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,41.14
+2024-09,Contexte_Demographique,Province de Nouaceur,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D182, sha256:7e9d3d402cc2)",,572840.0
+2024-09,Contexte_Demographique,Province de Nouaceur,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,85.2
+2024-09,Contexte_Demographique,Province de Médiouna,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D183, sha256:7e9d3d402cc2)",,173968.0
+2024-09,Contexte_Demographique,Province de Médiouna,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,50.31
+2024-09,Contexte_Demographique,Province de Benslimane,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D184, sha256:7e9d3d402cc2)",,152178.0
+2024-09,Contexte_Demographique,Province de Benslimane,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,54.44
+2024-09,Contexte_Demographique,Province de Berrechid,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D185, sha256:7e9d3d402cc2)",,405860.0
+2024-09,Contexte_Demographique,Province de Berrechid,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,63.35
+2024-09,Contexte_Demographique,Province de Settat,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D186, sha256:7e9d3d402cc2)",,247089.0
+2024-09,Contexte_Demographique,Province de Settat,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,37.88
+2024-09,Contexte_Demographique,Province de Sidi Bennour,Population_Urbaine,Reelle_Officielle,OFFICIELLE_PRIMAIRE_VERIFIEE,"Observation primaire HCP (Population_légale!D187, sha256:7e9d3d402cc2)",,90314.0
+2024-09,Contexte_Demographique,Province de Sidi Bennour,Taux_Urbanisation_Pct,Reelle_Officielle,CALCULEE_SUR_REELLES,100 * Population_Urbaine / Population_Totale,,19.98

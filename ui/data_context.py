@@ -40,6 +40,9 @@ DERIVED_DATASET_FILE = _resolve_csv_artifact(DERIVED_DIR / "mobilite_casa_settat
 DERIVED_CHANGELOG_FILE = DERIVED_DIR / "derived_change_log.csv"
 DERIVED_PROVENANCE_FILE = DERIVED_DIR / "derived_provenance.csv"
 DERIVED_MANIFEST_FILE = DERIVED_DIR / "derived_manifest.json"
+PRIMARY_SOURCES_HCP_DIR = BASE_DIR / "data" / "primary_sources" / "hcp"
+RGPH2024_REFERENCE_FILE = PRIMARY_SOURCES_HCP_DIR / "rgph_2024_reference.csv"
+RGPH2024_MANIFEST_FILE = PRIMARY_SOURCES_HCP_DIR / "rgph_2024_manifest.json"
 
 MODE_NAMES = {
     "Tramway_Casa": "Tramway de Casablanca",
@@ -125,11 +128,22 @@ MODE_TRANSPORT_LABELS = {
 }
 
 STATUS_LABELS = {
-    "Reelle_Officielle": "Déclarée officielle (relevé direct)",
+    "Reelle_Officielle": "Déclarée officielle (sans document primaire)",
     "Calculee_Donnees_Reelles": "Calculée sur valeurs réelles",
     "Mixte_Reelle_Estimee": "Mixte (bilan annuel désagrégé)",
     "Interpolee": "Interpolée (intercensitaire / série)",
     "Estimee_Modele": "Modélisée (estimation calibrée)",
+}
+
+# Libellés unifiés pour les filtres de fiabilité & graphiques, dérivés du moteur centralisé `src/provenance.py`
+PROVENANCE_FILTER_LABELS = {
+    "OFFICIELLE_PRIMAIRE_VERIFIEE": "Officielle vérifiée (document primaire HCP)",
+    "OFFICIELLE_DECLAREE_SANS_DOCUMENT": "Déclarée officielle (sans document primaire)",
+    "CALCULEE_SUR_REELLES": "Calculée sur valeurs réelles",
+    "BILAN_ANNUEL_DESAGREGE": "Mixte (bilan annuel désagrégé)",
+    "INTERPOLEE": "Interpolée (intercensitaire / série)",
+    "MODELISEE": "Modélisée (estimation calibrée)",
+    "ZERO_STRUCTUREL_PRE_OUVERTURE": "Zéro structurel pré-ouverture (hors service)",
 }
 
 OBS_TYPE_LABELS = {
@@ -499,6 +513,14 @@ def _load_mobility_dataset_cached(file_path_str: str, content_fingerprint: str) 
         data["Segment"].isin(NATIONAL_BENCHMARK_SEGMENTS) | data["Zone"].isin(NATIONAL_ZONES)
     )
     data, derived_report = apply_derived_analytical_layer(data, include_growth_helpers=True)
+
+    # Centralisation stricte : Statut_Label est dérivé du moteur unique `src/provenance.py`
+    # afin que filtres globaux, graphiques Page 08 et exports analytiques soient 100 % cohérents.
+    from src.provenance import classify_row_provenance_detailed
+
+    row_prov_codes = classify_row_provenance_detailed(data)
+    data["Statut_Label"] = row_prov_codes.map(PROVENANCE_FILTER_LABELS).fillna(data["Statut_Label"])
+
     data.attrs["validation_report"] = validation_report
     data.attrs["derived_layer_report"] = {k: v for k, v in derived_report.items() if k != "changes"}
     data.attrs["content_fingerprint"] = content_fingerprint
@@ -526,6 +548,20 @@ def load_source_evidence_register(file_path: str | Path | None = None) -> pd.Dat
     if not target.exists():
         return pd.DataFrame()
     return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
+
+
+def load_rgph2024_reference(file_path: str | Path | None = None) -> pd.DataFrame:
+    """Charge la table primaire versionnée HCP RGPH 2024 (`data/primary_sources/hcp/rgph_2024_reference.csv`)."""
+    from src.provenance import load_rgph2024_primary_reference
+
+    return load_rgph2024_primary_reference(str(Path(file_path).resolve()) if file_path else None)
+
+
+def load_rgph2024_manifest_metadata(file_path: str | Path | None = None) -> dict[str, Any]:
+    """Charge le manifeste primaire versionné HCP RGPH 2024 (`data/primary_sources/hcp/rgph_2024_manifest.json`)."""
+    from src.provenance import load_rgph2024_manifest
+
+    return load_rgph2024_manifest(str(Path(file_path).resolve()) if file_path else None)
 
 
 def get_official_sources_df() -> pd.DataFrame:
