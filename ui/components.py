@@ -49,7 +49,7 @@ def page_header(
     st.html(
         f"""
         <div class="mi-page-header">
-            <div class="mi-breadcrumb">{html.escape(category)} <span class="sep">/</span> {html.escape(title)}</div>
+            <div class="mi-breadcrumb">{html.escape(category)}</div>
             <div class="mi-page-title">{html.escape(title)}</div>
             <p class="mi-page-objective">{html.escape(objective)}</p>
             {chips_block}

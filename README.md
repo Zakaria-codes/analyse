@@ -82,8 +82,8 @@ flowchart TD
 ## Installation et exécution locale
 
 ```powershell
-git clone https://github.com/Zakaria-codes/analyse.git
-cd analyse
+git clone https://github.com/houda-ajeouali/analyse2.git
+cd analyse2
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -103,11 +103,11 @@ python -m streamlit run app.py
 ```bash
 python -m pytest tests/ -v
 ```
-Résultat vérifié : **67 passed, 0 failed, 0 skipped** en `12,15 s` (détails dans [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) et `tests/test_reconstruction.py`).
+Dernière exécution complète rapportée localement le **21/12/2026** : **217 passed, 0 failed, 25 warnings**, couverture **67 %**, en `163,62 s`. Les avertissements restent à classifier ; aucun succès GitHub Actions n'est revendiqué pour ce commit. Consulter [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md) pour le détail et la distinction entre résultats historiques et validation récente.
 
 ### Déploiement sur Streamlit Community Cloud (sans Docker)
 
-L'application est conçue pour un déploiement natif Python/Streamlit directement connecté au dépôt GitHub `https://github.com/Zakaria-codes/analyse` (point d'entrée `app.py`, dépendances dans `requirements.txt`, aucun secret requis).
+L'application est conçue pour un déploiement natif Python/Streamlit directement connecté au dépôt GitHub du fork `https://github.com/houda-ajeouali/analyse2` (point d'entrée `app.py`, dépendances dans `requirements.txt`, aucun secret requis).
 
 Guide complet (environnement virtuel, Streamlit Community Cloud & dépannage) : [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
@@ -158,3 +158,9 @@ HCP (RGPH, IPC Base 2017), Casa Transports / RATP Dev Casablanca, ONCF / AMMC, A
 ## Contexte académique & licence
 
 Projet académique de Data Engineering, Data Science et Business Intelligence dédié à l'analyse de la mobilité urbaine et territoriale dans la région Casablanca–Settat. Les données géographiques OpenStreetMap sont soumises à la licence **ODbL 1.0** (`© OpenStreetMap contributors`). Le code source est distribué sous licence **MIT** (à usage académique et démonstratif).
+
+---
+
+## Audit final de complétion
+
+Un état de livraison fondé sur les preuves disponibles, les limites de provenance, les tests rapportés et les validations encore nécessaires est disponible dans le [rapport d'audit de complétion](reports/PROJECT_COMPLETION_AUDIT.md). Ce rapport distingue explicitement les résultats exécutés localement des validations CI distantes non confirmées.

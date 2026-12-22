@@ -28,6 +28,8 @@ def test_page_header_escapes_user_supplied_html(monkeypatch) -> None:
     assert "Objectif &amp; contexte" in html
     assert "1 234 observations" in html
     assert "&lt;b&gt;chip&lt;/b&gt;" in html
+    assert html.count("&lt;img") == 1
+    assert '<div class="mi-breadcrumb">&lt;script&gt;alert(1)&lt;/script&gt;</div>' in html
 
 
 def test_kpi_and_insight_components_escape_dynamic_content(monkeypatch) -> None:
