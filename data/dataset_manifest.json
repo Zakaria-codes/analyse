@@ -1,5 +1,6 @@
 {
-  "manifest_version": "1.1.1",
+  "manifest_version": "1.2.0",
+  "project_version": "1.2.0",
   "project": "Mobility Insights — Casablanca-Settat",
   "production_dataset": {
     "path": "mobilite_casa_settat_final.csv",
@@ -13,6 +14,14 @@
     "canonical_lf_sha256": "77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c",
     "windows_crlf_sha256": "af24a1f1e5bcd97c3cb699017d8cb8118a42811c4a5f897a85e6e6fb2ed33706",
     "hash_policy": "LF-normalized canonical SHA-256 (cross-platform Windows CRLF / Linux LF invariant; any 1-byte data modification fails)"
+  },
+  "derived_analytical_layer": {
+    "version": "1.2.0-derived",
+    "path": "data/derived/mobilite_casa_settat_analytique.csv.gz",
+    "compression": "gzip",
+    "canonical_lf_sha256": "9086ee49d95b49f8faaccf596e1819ba0216e500498361f2383241aae412392d",
+    "manifest": "data/derived/derived_manifest.json",
+    "note": "Couche analytique dérivée réversible (515 taux d'urbanisation interpolés recalculés, 0 ligne officielle modifiée) ; stockée en .csv.gz déterministe sans altérer le CSV brut."
   },
   "archived_original_dataset": {
     "version": "1.0.0",

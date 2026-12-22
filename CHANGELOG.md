@@ -2,12 +2,16 @@
 
 Toutes les évolutions notables du projet sont documentées ci-dessous. Pour l'état actuel vérifié des tests, de la couverture et du lint, consulter le [README.md](README.md) et la CI `.github/workflows/ci.yml`.
 
-## [Non publié] — Consolidation post-audit (`AUD-001` à `AUD-066`)
+## [1.2.0] — 2026-12-22 — Consolidation post-audit (`AUD-001` à `AUD-066`) & assainissement du dépôt
 
 ### Added
 - **Couche analytique dérivée réversible (`src/derived_layer.py`, `data/derived/`, v1.2.0)** : recalcul des `515` taux d'urbanisation interpolés incohérents (`0` ligne officielle modifiée, écart max `0,0109 pp`), variations calendaires recalculées et double export brut v1.1.0 / analytique v1.2.0 sur la Page 12.
 - **Contrôles de contrats et `AppTest` 14 pages** : `tests/test_audit_contracts.py` (`38` tests, dont les `15` contrôles indépendants) et `tests/test_pages_apptest.py` (`16` tests), portant la suite vérifiée à **155 passed, 0 failed, 0 skipped** (**71 %** de couverture combinée `src/ui/pages`, **0 erreur** `ruff` sur `E9,F63,F7,F82,F841`).
+- **Standards de dépôt & gouvernance** : ajout de `LICENSE` (MIT) et `pyproject.toml` (métadonnées SemVer `1.2.0`, configuration `pytest` et `ruff`), durcissement `.gitignore` / `.gitattributes` (`*.gz binary`), suppression de l'ancien `requirements-backend.txt`.
 - **Traçabilité consolidée** : `CORRECTION_STATUS.csv` (66 constats uniques), `SOURCE_REGISTER.csv` (jointure verbatim 18/18), `data/reconstruction/` régénéré (`112` tests de validation, `15 929` métadonnées, `7 870` cellules au journal) et réorganisation documentaire (`docs/releases/`, `reports/archive/`).
+
+### Changed
+- **Optimisation des artefacts volumineux sans Git LFS** : compression déterministe `.csv.gz` (compatible `pd.read_csv`, CI GitHub Actions et Streamlit Community Cloud) de `reconstruction_metadata.csv.gz`, `reconstruction_change_log.csv.gz` et `mobilite_casa_settat_analytique.csv.gz` (`13,42 Mo → 443 Ko`, soit **−96,7 %**), tout en conservant `mobilite_casa_settat_final.csv` en clair et intact.
 
 ### Fixed
 - **5 défauts P0 résolus et vérifiés** : somme multi-zones `Train_Regional_ONCF` (`AUD-001`), cohérence urbanisation sur couche dérivée (`AUD-002`), blocage du mélange `voyageurs/jour` vs `véhicules/jour` (`AUD-003`), clés 4-uplets de validation/calibration (`AUD-004`), compatibilité plancher `Streamlit 1.36.0` jusqu'à `1.68.0` (`AUD-005`).
