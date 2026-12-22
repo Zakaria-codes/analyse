@@ -17,15 +17,25 @@ import streamlit as st
 
 from src.derived_layer import DERIVED_HELPER_COLS, apply_derived_analytical_layer
 
+def _resolve_csv_artifact(base_csv: Path) -> Path:
+    """Résout un artefact tabulaire en préférant `.csv` puis `.csv.gz` (compatible `pd.read_csv`)."""
+    if base_csv.exists():
+        return base_csv
+    gz_path = base_csv.with_suffix(".csv.gz")
+    if gz_path.exists():
+        return gz_path
+    return base_csv
+
+
 BASE_DIR = Path(__file__).resolve().parents[1]
 DATA_FILE = BASE_DIR / "mobilite_casa_settat_final.csv"
 SOURCE_REGISTER_FILE = BASE_DIR / "SOURCE_REGISTER.csv"
 RECONSTRUCTION_DIR = BASE_DIR / "data" / "reconstruction"
-RECONSTRUCTION_METADATA_FILE = RECONSTRUCTION_DIR / "reconstruction_metadata.csv"
+RECONSTRUCTION_METADATA_FILE = _resolve_csv_artifact(RECONSTRUCTION_DIR / "reconstruction_metadata.csv")
 RECONSTRUCTION_VALIDATION_FILE = RECONSTRUCTION_DIR / "reconstruction_validation_results.csv"
-RECONSTRUCTION_CHANGELOG_FILE = RECONSTRUCTION_DIR / "reconstruction_change_log.csv"
+RECONSTRUCTION_CHANGELOG_FILE = _resolve_csv_artifact(RECONSTRUCTION_DIR / "reconstruction_change_log.csv")
 DERIVED_DIR = BASE_DIR / "data" / "derived"
-DERIVED_DATASET_FILE = DERIVED_DIR / "mobilite_casa_settat_analytique.csv"
+DERIVED_DATASET_FILE = _resolve_csv_artifact(DERIVED_DIR / "mobilite_casa_settat_analytique.csv")
 DERIVED_CHANGELOG_FILE = DERIVED_DIR / "derived_change_log.csv"
 DERIVED_PROVENANCE_FILE = DERIVED_DIR / "derived_provenance.csv"
 DERIVED_MANIFEST_FILE = DERIVED_DIR / "derived_manifest.json"
@@ -557,7 +567,7 @@ def _load_support_csv_cached(file_path_str: str, content_fingerprint: str) -> pd
 
 
 def load_reconstruction_metadata(file_path: str | Path | None = None) -> pd.DataFrame:
-    target = Path(file_path) if file_path else RECONSTRUCTION_METADATA_FILE
+    target = _resolve_csv_artifact(Path(file_path)) if file_path else _resolve_csv_artifact(RECONSTRUCTION_DIR / "reconstruction_metadata.csv")
     if not target.exists():
         return pd.DataFrame()
     meta = _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))
@@ -581,7 +591,7 @@ def load_reconstruction_validation_results(file_path: str | Path | None = None) 
 
 
 def load_reconstruction_change_log(file_path: str | Path | None = None) -> pd.DataFrame:
-    target = Path(file_path) if file_path else RECONSTRUCTION_CHANGELOG_FILE
+    target = _resolve_csv_artifact(Path(file_path)) if file_path else _resolve_csv_artifact(RECONSTRUCTION_DIR / "reconstruction_change_log.csv")
     if not target.exists():
         return pd.DataFrame()
     return _load_support_csv_cached(str(target.resolve()), _file_content_fingerprint(target))

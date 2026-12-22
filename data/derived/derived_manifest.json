@@ -1,6 +1,6 @@
 {
   "layer_version": "1.2.0-derived",
-  "generated_at_utc": "2026-12-21T17:31:20Z",
+  "generated_at_utc": "2026-12-22T01:05:25Z",
   "source_csv": {
     "path": "mobilite_casa_settat_final.csv",
     "rows": 6724,
@@ -9,11 +9,13 @@
     "read_only_preserved": true
   },
   "derived_csv": {
-    "path": "data/derived/mobilite_casa_settat_analytique.csv",
+    "path": "data/derived/mobilite_casa_settat_analytique.csv.gz",
     "rows": 6724,
     "columns": 48,
+    "compression": "gzip",
     "canonical_lf_sha256": "9086ee49d95b49f8faaccf596e1819ba0216e500498361f2383241aae412392d",
-    "reversible": true
+    "reversible": true,
+    "gzip_sha256": "41fd0cbcd3b954de1e707b3a1a689ca8efb493169feab616f2c2f3a4014a613d"
   },
   "summary": {
     "layer_version": "1.2.0-derived",

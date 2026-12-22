@@ -68,6 +68,6 @@ Exclusivement sur les lignes reconstruites affectées (aucune ligne officielle m
 
 ## 4. Métadonnées et incertitude associées
 
-- [data/reconstruction/reconstruction_metadata.csv](../../data/reconstruction/reconstruction_metadata.csv) : **15 929** cellules tracées (`0` doublon de clé), dont **3 615** dotées d'intervalles d'incertitude à 80 % calibrés sur résidus empiriques de validation ou écart-type a posteriori Kalman RTS.
-- [data/reconstruction/reconstruction_change_log.csv](../../data/reconstruction/reconstruction_change_log.csv) : **3 799** modifications primaires tracées ligne par ligne.
+- [data/reconstruction/reconstruction_metadata.csv](../../data/reconstruction/reconstruction_metadata.csv.gz) : **15 929** cellules tracées (`0` doublon de clé), dont **3 615** dotées d'intervalles d'incertitude à 80 % calibrés sur résidus empiriques de validation ou écart-type a posteriori Kalman RTS.
+- [data/reconstruction/reconstruction_change_log.csv](../../data/reconstruction/reconstruction_change_log.csv.gz) : **3 799** modifications primaires tracées ligne par ligne.
 - [data/reconstruction/reconstruction_validation_results.csv](../../data/reconstruction/reconstruction_validation_results.csv) : **106** expériences reproductibles (`seed = 42`).

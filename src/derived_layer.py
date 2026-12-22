@@ -13,6 +13,7 @@ Principes directeurs (AUD-002, AUD-009, AUD-031) :
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -204,13 +205,25 @@ def _sha256_lf(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest().lower()
 
 
+def _write_deterministic_csv_gz(df: pd.DataFrame, gz_path: Path) -> tuple[str, str]:
+    """Écrit un CSV UTF-8 LF compressé en gzip déterministe (mtime=0) et retourne (sha256_lf, sha256_gz)."""
+    csv_bytes = df.to_csv(index=False, lineterminator="\n").encode("utf-8")
+    sha_lf = hashlib.sha256(csv_bytes).hexdigest().lower()
+    with gz_path.open("wb") as raw_fh:
+        with gzip.GzipFile(filename=gz_path.stem, mode="wb", fileobj=raw_fh, compresslevel=9, mtime=0) as gz_fh:
+            gz_fh.write(csv_bytes)
+    sha_gz = hashlib.sha256(gz_path.read_bytes()).hexdigest().lower()
+    return sha_lf, sha_gz
+
+
 def export_derived_analytical_artifacts(
     raw_csv_path: str | Path = "mobilite_casa_settat_final.csv",
     output_dir: str | Path = "data/derived",
+    compress: bool = True,
 ) -> dict[str, Any]:
     """
     Génère la version dérivée analytique distincte, réversible et documentée dans `data/derived/` :
-      - `mobilite_casa_settat_analytique.csv` (schéma exact 48 colonnes)
+      - `mobilite_casa_settat_analytique.csv.gz` (ou `.csv` si `compress=False`, schéma exact 48 colonnes)
       - `derived_change_log.csv` (journal exhaustif avant/après des cellules recalculées)
       - `derived_provenance.csv` (provenance au niveau cellule dérivée)
       - `derived_manifest.json` (empreintes SHA-256 source + dérivée et contrôles).
@@ -224,12 +237,18 @@ def export_derived_analytical_artifacts(
     orig_cols = list(raw_df.columns)
     derived_df, report = apply_derived_analytical_layer(raw_df, include_growth_helpers=False)
 
-    csv_out = out_dir / "mobilite_casa_settat_analytique.csv"
-    derived_df[orig_cols].to_csv(csv_out, index=False, encoding="utf-8")
+    if compress:
+        csv_out = out_dir / "mobilite_casa_settat_analytique.csv.gz"
+        derived_lf_sha, derived_gz_sha = _write_deterministic_csv_gz(derived_df[orig_cols], csv_out)
+    else:
+        csv_out = out_dir / "mobilite_casa_settat_analytique.csv"
+        derived_df[orig_cols].to_csv(csv_out, index=False, encoding="utf-8", lineterminator="\n")
+        derived_lf_sha = _sha256_lf(csv_out)
+        derived_gz_sha = None
 
     chg_df = pd.DataFrame(report["changes"])
     chg_out = out_dir / "derived_change_log.csv"
-    chg_df.to_csv(chg_out, index=False, encoding="utf-8")
+    chg_df.to_csv(chg_out, index=False, encoding="utf-8", lineterminator="\n")
 
     prov_rows = [
         {
@@ -246,7 +265,18 @@ def export_derived_analytical_artifacts(
         for r in report["changes"]
     ]
     prov_out = out_dir / "derived_provenance.csv"
-    pd.DataFrame(prov_rows).to_csv(prov_out, index=False, encoding="utf-8")
+    pd.DataFrame(prov_rows).to_csv(prov_out, index=False, encoding="utf-8", lineterminator="\n")
+
+    derived_meta: dict[str, Any] = {
+        "path": str(csv_out).replace("\\", "/"),
+        "rows": int(len(derived_df)),
+        "columns": int(len(orig_cols)),
+        "compression": "gzip" if compress else "none",
+        "canonical_lf_sha256": derived_lf_sha,
+        "reversible": True,
+    }
+    if derived_gz_sha is not None:
+        derived_meta["gzip_sha256"] = derived_gz_sha
 
     manifest = {
         "layer_version": report["layer_version"],
@@ -258,13 +288,7 @@ def export_derived_analytical_artifacts(
             "canonical_lf_sha256": _sha256_lf(raw_path),
             "read_only_preserved": True,
         },
-        "derived_csv": {
-            "path": str(csv_out).replace("\\", "/"),
-            "rows": int(len(derived_df)),
-            "columns": int(len(orig_cols)),
-            "canonical_lf_sha256": _sha256_lf(csv_out),
-            "reversible": True,
-        },
+        "derived_csv": derived_meta,
         "summary": {k: v for k, v in report.items() if k != "changes"},
         "artifacts": {
             "change_log": str(chg_out).replace("\\", "/"),

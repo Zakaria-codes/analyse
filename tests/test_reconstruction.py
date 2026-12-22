@@ -60,12 +60,14 @@ from src.reconstruction.uncertainty import (
 )
 from src.reconstruction.validation import compute_reconstruction_metrics
 
+from ui.data_context import RECONSTRUCTION_CHANGELOG_FILE, RECONSTRUCTION_METADATA_FILE
+
 ROOT = Path(__file__).resolve().parent.parent
 PROD_CSV = ROOT / "mobilite_casa_settat_final.csv"
 TEMP_CAND_CSV = ROOT / "data" / "reconstruction" / "mobilite_casa_settat_candidate.csv"
-META_CSV = ROOT / "data" / "reconstruction" / "reconstruction_metadata.csv"
+META_CSV = RECONSTRUCTION_METADATA_FILE
 VAL_CSV = ROOT / "data" / "reconstruction" / "reconstruction_validation_results.csv"
-CHG_CSV = ROOT / "data" / "reconstruction" / "reconstruction_change_log.csv"
+CHG_CSV = RECONSTRUCTION_CHANGELOG_FILE
 
 
 @pytest.fixture(scope="module")

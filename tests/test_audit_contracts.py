@@ -59,6 +59,8 @@ from src.time_series_analysis import (
 from ui.chart_theme import compute_common_window_saturation, compute_transport_comparison
 from ui.data_context import (
     DERIVED_DATASET_FILE,
+    RECONSTRUCTION_CHANGELOG_FILE,
+    RECONSTRUCTION_METADATA_FILE,
     load_mobility_dataset,
     load_source_register,
     validate_mobility_dataframe,
@@ -164,7 +166,7 @@ def test_monthly_totals(d: pd.DataFrame) -> None:
 
 
 def test_death_accuracy_not_accident_accuracy() -> None:
-    a = pd.read_csv(ROOT / "data" / "reconstruction" / "reconstruction_metadata.csv")
+    a = pd.read_csv(RECONSTRUCTION_METADATA_FILE, low_memory=False)
     q = a[(a.Indicator == "Nombre_Accidents") & (a.Gap_Length == 12)]
     assert len(q) > 0 and q.Validation_MAE.eq(13.833).all()
 
@@ -222,8 +224,8 @@ def test_aud003_descriptive_profile_blocks_mixed_daily_units(d: pd.DataFrame) ->
 
 
 def test_aud004_aud007_aud008_aud012_reconstruction_metadata_and_changelog() -> None:
-    meta = pd.read_csv(ROOT / "data" / "reconstruction" / "reconstruction_metadata.csv", low_memory=False)
-    chg = pd.read_csv(ROOT / "data" / "reconstruction" / "reconstruction_change_log.csv", low_memory=False)
+    meta = pd.read_csv(RECONSTRUCTION_METADATA_FILE, low_memory=False)
+    chg = pd.read_csv(RECONSTRUCTION_CHANGELOG_FILE, low_memory=False)
     val = pd.read_csv(ROOT / "data" / "reconstruction" / "reconstruction_validation_results.csv", low_memory=False)
 
     # AUD-004 : séparation stricte par indicateur (accidents != décès ; blessés sans score direct)
