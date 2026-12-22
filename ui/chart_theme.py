@@ -126,12 +126,6 @@ def positive_mean(series: pd.Series) -> float | None:
     return float(values.mean()) if not values.empty else None
 
 
-def positive_sum(series: pd.Series) -> float | None:
-    values = pd.to_numeric(series, errors="coerce").dropna()
-    values = values[values > 0]
-    return float(values.sum()) if not values.empty else None
-
-
 def safe_pct_change(first: float | None, last: float | None) -> float | None:
     if first is None or last is None or first == 0:
         return None

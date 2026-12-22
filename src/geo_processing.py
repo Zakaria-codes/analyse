@@ -238,27 +238,6 @@ def attach_canonical_territory(
     return out.drop(columns=["_zone_clean", "csv_zone"], errors="ignore")
 
 
-def filter_csv_for_geo(
-    df: pd.DataFrame,
-    selected_year: int | None = None,
-    selected_month: int | None = None,
-    selected_statuses: list[str] | None = None,
-    selected_segments: list[str] | None = None,
-) -> pd.DataFrame:
-    """Filtre le DataFrame CSV selon l'année, le mois, le statut de fiabilité et les segments."""
-    out = df.copy()
-    if selected_year is not None and "Annee" in out.columns:
-        out = out[out["Annee"] == int(selected_year)]
-    if selected_month is not None and "Mois" in out.columns:
-        out = out[out["Mois"] == int(selected_month)]
-    if selected_statuses:
-        col = "Statut_Label" if "Statut_Label" in out.columns else "Statut_Donnee"
-        out = out[out[col].astype(str).isin(selected_statuses)]
-    if selected_segments:
-        out = out[out["Segment"].isin(selected_segments)]
-    return out
-
-
 # Dates officielles vérifiées de mise en service (YYYY-MM) pour filtrage mensuel strict (MI-021, AUD-043)
 VERIFIED_OPENING_YM: dict[str, tuple[int, int]] = {
     "T1": (2012, 12),

@@ -43,7 +43,7 @@ La ré-exécution complète du pipeline `run_reconstruction_pipeline(mode="full"
 
 Les 10 tests *leave-one-interior-census-out* sur les 4 territoires multi-recensements confirment que **le classement dépend de la métrique (MAPE vs sMAPE) et du rythme de croissance périurbaine** :
 - **Moyenne globale (10 holdouts)** : **Log-linéaire** obtient le plus faible **MAPE (`9,73 %`)** devant Linéaire (`10,11 %`), Log-PCHIP (`11,45 %`) et PCHIP (`11,82 %`), tandis que **Linéaire** obtient le plus faible **sMAPE (`9,08 %`)** devant Log-linéaire (`9,97 %`), Log-PCHIP (`11,33 %`) et PCHIP (`11,97 %`).
-- **Par territoire** (détail complet dans [VALIDATION_SCIENTIFIQUE.md](../VALIDATION_SCIENTIFIQUE.md)) :
+- **Par territoire** (détail complet dans [VALIDATION_SCIENTIFIQUE.md](../reports/validation/VALIDATION_SCIENTIFIQUE.md)) :
   - *Grand Casablanca* : Log-PCHIP (`MAPE 1,78 %`) et Linéaire (`2,19 %`) ;
   - *Préfecture de Mohammedia* : Log-linéaire (`0,32 %`) et Log-PCHIP (`0,34 %`) ;
   - *Province de Médiouna* (croissance périurbaine rapide) : Log-linéaire (`17,36 %`) vs PCHIP (`23,92 %`) ;

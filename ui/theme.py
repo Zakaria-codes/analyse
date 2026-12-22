@@ -66,6 +66,8 @@ MODE_COLORS = {
 }
 
 STATUS_COLORS = {
+    "Officielle vérifiée (document primaire HCP)": "#0A5C55",
+    "Déclarée officielle (sans document primaire)": "#0F766E",
     "Déclarée officielle (relevé direct)": "#0F766E",
     "Réelle officielle": "#0F766E",
     "Calculée sur valeurs réelles": "#2E8B57",
@@ -75,6 +77,7 @@ STATUS_COLORS = {
     "Interpolée (intercensitaire / série)": "#C97A1D",
     "Modélisée (estimation calibrée)": "#C2553E",
     "Estimée par modèle calibré": "#C2553E",
+    "Zéro structurel pré-ouverture (hors service)": "#7D919E",
     "Non renseigné": "#7D919E",
 }
 

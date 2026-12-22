@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pandas as pd
-import pytest
 
 from src.indicator_registry import (
     COMPOSITE_SEGMENTS,
@@ -20,13 +17,6 @@ from src.statistical_validation import (
     detect_reconstructed_seasonality,
     run_full_statistical_audit,
 )
-
-DATA_PATH = Path(__file__).resolve().parents[1] / "mobilite_casa_settat_final.csv"
-
-
-@pytest.fixture(scope="module")
-def real_df() -> pd.DataFrame:
-    return pd.read_csv(DATA_PATH)
 
 
 def test_real_dataset_integrity_and_audit(real_df: pd.DataFrame) -> None:

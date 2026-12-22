@@ -15,3 +15,4 @@ KPI-13,Saturation fenêtre commune (Busway de Casablanca),2024-03 -> 2025-12 (22
 KPI-14,Saturation fenêtre commune (Autoroutes A3–A31),2024-03 -> 2025-12 (22 mois),56.02,56.018,56.018,%,0.0,CONFORME,
 KPI-15,Saturation fenêtre commune (Tramway de Casablanca),2024-03 -> 2025-12 (22 mois),53.84,53.836,53.836,%,0.0,CONFORME,
 KPI-16,Réseaux en service — Busway 2021,Busway_Casa / 2021 (pré-ouverture),0.0,0.0,0.0,réseaux,0.0,CONFORME,12 zéros structurels avant ouverture mars 2024
+KPI-17,Observations travel_time officielles (hors KPI_Estimes),Tous segments / official_only,0.0,0.0,0.0,lignes,0.0,CONFORME,Fusionné depuis KPI_VALIDATION.csv (cellule déc. 2012 estimée exclue)

@@ -83,31 +83,6 @@ section[data-testid="stSidebar"] small {
   color: #B6D0CE !important;
 }
 
-/* Identité projet dans la sidebar */
-.mi-sidebar-brand {
-  padding: 0.35rem 0.2rem 0.75rem 0.2rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  margin-bottom: 0.65rem;
-}
-
-.mi-sidebar-brand-title {
-  font-size: 1.02rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #FFFFFF !important;
-  line-height: 1.2;
-}
-
-.mi-sidebar-brand-title span {
-  color: #5EEAD4 !important;
-}
-
-.mi-sidebar-brand-sub {
-  font-size: 0.74rem;
-  color: #B6D0CE !important;
-  margin-top: 0.2rem;
-}
-
 /* Navigation groupée st.navigation */
 section[data-testid="stSidebar"] [data-testid="stSidebarNavHeader"],
 section[data-testid="stSidebar"] [data-testid="stNavSectionHeader"] {
@@ -503,8 +478,7 @@ div[data-testid="stMetricValue"] {
 }
 
 /* Fiche territoire (SIG) & Cartes de recommandation prioritaires */
-.insight-card,
-.mi-territory-card {
+.insight-card {
   background: var(--mi-surface);
   border: 1px solid var(--mi-border);
   border-left: 4px solid var(--mi-teal);
@@ -514,8 +488,7 @@ div[data-testid="stMetricValue"] {
   box-shadow: var(--mi-shadow-xs);
 }
 
-.insight-card-title,
-.mi-territory-card-title {
+.insight-card-title {
   font-size: 0.96rem;
   font-weight: 700;
   color: var(--mi-navy);
@@ -524,8 +497,7 @@ div[data-testid="stMetricValue"] {
   border-bottom: 1px solid var(--mi-border);
 }
 
-.insight-row,
-.mi-territory-row {
+.insight-row {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -535,19 +507,16 @@ div[data-testid="stMetricValue"] {
   border-bottom: 1px dashed #EBF1EF;
 }
 
-.insight-row:last-child,
-.mi-territory-row:last-child {
+.insight-row:last-child {
   border-bottom: none;
 }
 
-.insight-label,
-.mi-territory-label {
+.insight-label {
   color: var(--mi-text-muted);
   font-weight: 500;
 }
 
-.insight-value,
-.mi-territory-value {
+.insight-value {
   color: var(--mi-navy);
   font-weight: 700;
   text-align: right;

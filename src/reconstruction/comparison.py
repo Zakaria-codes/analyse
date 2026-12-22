@@ -27,13 +27,17 @@ from src.reconstruction.provenance import verify_official_rows_preserved
 from src.reconstruction.reconciliation import verify_physical_constraints
 
 
-def _md_table(rows: list[dict[str, Any]], cols: list[str]) -> str:
+def render_markdown_table(rows: list[dict[str, Any]], cols: list[str]) -> str:
+    """Formate une liste de dictionnaires en tableau Markdown GitHub Flavored (utilitaire partagé)."""
     if not rows:
         return "_Aucune donnée._\n"
     lines = ["| " + " | ".join(cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
     for r in rows:
         lines.append("| " + " | ".join(str(r.get(c, "—")).replace("|", "\\|") for c in cols) + " |")
     return "\n".join(lines) + "\n"
+
+
+_md_table = render_markdown_table
 
 
 def _step_jump_metrics(df: pd.DataFrame, seg: str, zone: str, col: str) -> tuple[float | None, float | None, float | None]:

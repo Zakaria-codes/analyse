@@ -21,7 +21,7 @@ Les statistiques publiques de mobilité de la région proviennent de **18 libell
 | **DATA SCIENCE & PRÉVISION** | `06 — Analyse statistique ciblée` · `07 — Prévisions et scénarios` | 4 modules statistiques à chargement paresseux (2 graphes initiaux) ; 6 modèles MS / 5 YS sur 7 séries avec qualification dynamique 6 statuts et contre-épreuve 4 fenêtres IPC |
 | **DONNÉES & MÉTHODOLOGIE** | `08 — Données, qualité & sources` | Double export CSV (Brut 48 col. / Analytique 55 col. avec variations recalculées), téléchargement brut immuable, provenance cellulaire 9 catégories et registre des preuves externes |
 
-![Tableau de bord stratégique — Page 01](../assets/images/page_01_dashboard.png)
+![Tableau de bord stratégique — Page 01](screenshots/desktop_01_tableau-de-bord.png)
 
 ## 4. Fiabilité des données & registre de preuves documentaires
 
@@ -39,7 +39,7 @@ Le module centralisé `src/provenance.py` qualifie les données selon **9 catég
 
 La Page `02` exploite **12 couches GeoJSON OpenStreetMap** validées en WGS84 (`EPSG:4326`), avec calculs métriques unifiés en **UTM Zone 29N (`EPSG:32629`)**, distinction explicite des points/quais OSM (`220` dont `78` quais Busway vs `42` stations commerciales), des linéaires aller-retour (`1 858,9 km` en 2024 / `1 924,7 km` en 2026), des tampons euclidiens `400/500/800 m` à vol d'oiseau et un **mode vectoriel local 100 % hors ligne** garantissant un rendu interactif sans requête réseau externe.
 
-![Cartographie territoriale SIG — Page 02](../assets/images/page_02_gis_map.png)
+![Cartographie territoriale SIG — Page 02](screenshots/desktop_02_cartographie-territoriale.png)
 
 ## 7. Analyse statistique ciblée (Page 06)
 
@@ -51,14 +51,14 @@ Réorganisée en **4 modules directs à chargement paresseux** (réduisant les g
 
 La Page `07` expose **6 modèles statistiques mensuels / 5 annuels** sur **7 séries cibles** (sur les 10 modèles / 13 cibles du moteur `src/forecasting/`), sans aucun statut `« Qualifié »` codé en dur :
 - La qualification est calculée dynamiquement sur **6 statuts** (`Prévision évaluée avec résultats robustes`, `Prévision évaluée avec réserves`, `Scénario exploratoire`, `Scénario rétrospectif conditionnel`, `Données insuffisantes`, `Prévision non admissible`) selon la cible, le modèle affiché, l'horizon, la fraîcheur et la stabilité multi-périodes.
-- La contre-épreuve **4 fenêtres disjointes IPC Transport** (`2022–2023`, `2023–2024`, `2024–2025`, `2025–2026`) reproduit exactement les ratios MAE vs Naïf (`1,402`, `2,292`, `1,000`, `0,994` → **ratio agrégé `1,252`**, `1/4` fenêtres gagnées), justifiant scientifiquement le statut **Scénario exploratoire** (voir [BENCHMARK_PREVISIONS.csv](../BENCHMARK_PREVISIONS.csv)).
+- La contre-épreuve **4 fenêtres disjointes IPC Transport** (`2022–2023`, `2023–2024`, `2024–2025`, `2025–2026`) reproduit exactement les ratios MAE vs Naïf (`1,402`, `2,292`, `1,000`, `0,994` → **ratio agrégé `1,252`**, `1/4` fenêtres gagnées), justifiant scientifiquement le statut **Scénario exploratoire** (voir [reports/benchmarks/BENCHMARK_PREVISIONS.csv](../reports/benchmarks/BENCHMARK_PREVISIONS.csv)).
 
-![Prévisions et scénarios — Page 07](../assets/images/page_07_forecasting.png)
+![Prévisions et scénarios — Page 07](screenshots/desktop_07_previsions-mobilite.png)
 
 ## 9. Validation logicielle, tests & limites scientifiques
 
-- **Tests & lint** : **172 passed, 0 failed, 0 skipped**, couverture combinée `src/ui/pages` > **87 %**, **0 erreur `ruff check .`**, `pip check` propre, **16/16 invariants KPI** conformes ([VALIDATION_KPI.csv](../VALIDATION_KPI.csv)), **7/7 contrôles d'export** conformes ([VALIDATION_EXPORTS.csv](../VALIDATION_EXPORTS.csv)).
+- **Tests & lint** : **172 passed, 0 failed, 0 skipped**, couverture combinée `src/ui/pages` > **87 %**, **0 erreur `ruff check .`**, `pip check` propre, **17/17 invariants KPI** conformes ([VALIDATION_KPI.csv](../reports/validation/VALIDATION_KPI.csv)), **7/7 contrôles d'export** conformes ([VALIDATION_EXPORTS.csv](../reports/validation/VALIDATION_EXPORTS.csv)).
 - **Browser E2E Playwright Chromium** : **8/8 pages** validées desktop (`1440×900`) et mobile (`390×844`), **7/7 viewports** (`1920` à `360 px`) à `0 px` de débordement, téléchargements CSV réels vérifiés et mode SIG hors ligne validé à `0` erreur JS.
 - **Limites scientifiques restantes** : part structurelle de `93,13 %` de séries non directes (accès mensuel primaire opérateurs non ouvert), pouvoir prédictif limité des séries IPC face à la persistance sur plusieurs régimes, calibration d'incertitude limitée à `20,49 %` des cellules reconstruites, géométries OSM statiques 2026 et tampons euclidiens sans graphe piéton.
 
-Pour la notation indépendante détaillée avant/après (`/100`) : consulter [AUDIT_FINAL.md](../AUDIT_FINAL.md) et [VALIDATION_SCIENTIFIQUE.md](../VALIDATION_SCIENTIFIQUE.md).
+Pour la notation indépendante détaillée avant/après (`/100`) : consulter [AUDIT_FINAL.md](../reports/audits/AUDIT_FINAL.md) et [VALIDATION_SCIENTIFIQUE.md](../reports/validation/VALIDATION_SCIENTIFIQUE.md).

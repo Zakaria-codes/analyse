@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -19,13 +17,6 @@ from src.statistical_reliability import (
     compute_reliability_profile,
     moving_block_bootstrap_ci,
 )
-
-DATA_PATH = Path(__file__).resolve().parents[1] / "mobilite_casa_settat_final.csv"
-
-
-@pytest.fixture(scope="module")
-def real_df() -> pd.DataFrame:
-    return pd.read_csv(DATA_PATH)
 
 
 def test_block_bootstrap_reproducibility() -> None:

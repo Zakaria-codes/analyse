@@ -126,16 +126,6 @@ def verify_original_dataset_immutability(
     }
 
 
-def extract_official_reference(df: pd.DataFrame) -> pd.DataFrame:
-    """Extrait une copie immuable de toutes les lignes officielles et calculées sur données réelles."""
-    mask = df["Statut_Donnee"].isin(OFFICIAL_STATUSES)
-    ref = df.loc[mask].copy()
-    ref.attrs["official_count"] = int(mask.sum())
-    ref.attrs["total_count"] = int(len(df))
-    ref.attrs["authenticity_pct"] = round(100.0 * int(mask.sum()) / max(1, len(df)), 4)
-    return ref
-
-
 def parse_kpi_flag_set(cell_value: Any) -> set[str]:
     """Analyse une cellule `KPI_Estimes` ou `KPI_Calcules` (séparée par ';') en noms de colonnes."""
     if pd.isna(cell_value):

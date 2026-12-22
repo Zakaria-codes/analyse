@@ -26,16 +26,8 @@ from scipy import stats
 
 from src.descriptive_statistics import compute_descriptive_summary
 from src.indicator_registry import extract_clean_indicator_frame
+from src.reconstruction.comparison import render_markdown_table as _md_table
 from src.reconstruction.uncertainty import generate_reconciled_trajectories
-
-
-def _md_table(rows: list[dict[str, Any]], cols: list[str]) -> str:
-    if not rows:
-        return "_Aucune donnée._\n"
-    lines = ["| " + " | ".join(cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
-    for r in rows:
-        lines.append("| " + " | ".join(str(r.get(c, "—")).replace("|", "\\|") for c in cols) + " |")
-    return "\n".join(lines) + "\n"
 
 
 def _aligned_pair_correlations(

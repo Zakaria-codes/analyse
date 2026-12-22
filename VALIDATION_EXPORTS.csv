@@ -1,8 +1,0 @@
-﻿Controle,Attendu,Mesure,Statut
-Schéma Export Brut,6724 x 48 colonnes originales,6724 x 48,CONFORME
-Schéma Export Analytique,6724 x 54 colonnes (48 + 5 analytiques + provenance),6724 x 54,CONFORME
-Postes Permanents 2020-01 (MoM recalculée vs historique),-20.07 % recalculée / -65.96 % historique,-20.07 % / -65.96 % (base: Usagers_ou_Vehicules_Jour_Estime),CONFORME
-Nouaceur 2004-09 (YoY recalculée vs historique),+6.59 % recalculée / 0.00 % historique,+6.59 % / 0.00 % (base: Population_Totale),CONFORME
-"Divergences MoM > 0,1 pt (comparables)",1761 / 5259 (bases historiques distinctes documentées),1761 / 5259,CONFORME
-"Divergences YoY > 0,1 pt (comparables)",1553 / 4467 (bases historiques distinctes documentées),1553 / 4467,CONFORME
-Intégrité SHA-256 CSV brut original,77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c,77b59f0d9a7b8a2c3606ea8cb1f095b7211a2c0102c65cd2eb8d0dfbe6053e7c,CONFORME

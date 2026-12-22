@@ -214,6 +214,8 @@ def reliability_banner(df_subset: pd.DataFrame, extra_note: str = "") -> dict[st
             "estimated_pct": 0.0,
             "anchored_pct": 0.0,
             "direct_verified_n": 0,
+            "rows_with_verified_cells": 0,
+            "verified_cells_n": 0,
             "direct_declared_n": 0,
             "calculated_n": 0,
             "structural_zero_n": 0,
@@ -224,6 +226,7 @@ def reliability_banner(df_subset: pd.DataFrame, extra_note: str = "") -> dict[st
     n = pb["total_rows"]
     active_n = pb["active_rows"]
     direct_ver_n = pb["direct_verified_n"]
+    verified_cells_n = int(pb.get("verified_cells_n", 0))
     direct_dec_n = pb["direct_declared_n"]
     calc_n = pb["calculated_n"]
     struct_z_n = pb["structural_zero_n"]
@@ -245,9 +248,14 @@ def reliability_banner(df_subset: pd.DataFrame, extra_note: str = "") -> dict[st
         f'<span class="mi-rel-pill estimated">Interpolées ({interp_n}) / modélisées ({mod_n}) : {est_pct:.1f} %</span>',
     ]
     if direct_ver_n > 0:
-        pills.insert(0, f'<span class="mi-rel-pill official">Primaires vérifiées : {direct_ver_n}</span>')
+        pills.insert(
+            0,
+            f'<span class="mi-rel-pill official">Primaires vérifiées : {direct_ver_n} ligne(s) ({verified_cells_n} cell.)</span>',
+        )
     if struct_z_n > 0:
-        pills.append(f'<span class="mi-rel-pill estimated">Zéros pré-ouverture (hors service) : {struct_z_n}</span>')
+        pills.append(
+            f'<span class="mi-rel-pill estimated">Lignes pré-ouverture (exploitation nulle) : {struct_z_n}</span>'
+        )
 
     st.html(
         f"""
@@ -265,6 +273,8 @@ def reliability_banner(df_subset: pd.DataFrame, extra_note: str = "") -> dict[st
         "estimated_pct": round(est_pct, 1),
         "anchored_pct": round(anchored_pct, 1),
         "direct_verified_n": direct_ver_n,
+        "rows_with_verified_cells": direct_ver_n,
+        "verified_cells_n": verified_cells_n,
         "direct_declared_n": direct_dec_n,
         "calculated_n": calc_n,
         "structural_zero_n": struct_z_n,

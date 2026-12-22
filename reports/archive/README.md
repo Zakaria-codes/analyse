@@ -1,9 +1,11 @@
 # Archives historiques des audits et bilans — Mobility Insights Casablanca–Settat
 
-> **Index d'archive figé** — Les documents rassemblés dans ce dossier sont des instantanés historiques conservés à des fins de traçabilité. Pour l'état actuel vérifié des tests (**155 passed, 0 failed, 0 skipped**), de la couverture (**71 %**) et du contrôle statique `ruff`, consulter le [README.md](../../README.md) et la CI GitHub Actions.
+> **Index d'archive figé** — Les documents rassemblés dans ce dossier sont des instantanés historiques conservés à des fins de traçabilité. Pour l'état actuel vérifié des tests, de la couverture et du contrôle statique `ruff`, consulter le [README.md](../../README.md), [reports/audits/AUDIT_FINAL.md](../audits/AUDIT_FINAL.md) et la CI GitHub Actions.
 
 | Archive | Instantané / Version | Objet historique |
 | --- | --- | --- |
+| [CORRECTION_STATUS.csv](CORRECTION_STATUS.csv) | Post-audit `AUD-001`–`AUD-066` / 2026-12-21 | Table historique des 66 constats d'audit v1.2 pré-refonte 8 pages |
+| [CORRECTION_TRACKER.csv](CORRECTION_TRACKER.csv) | Phase `MI-001`–`MI-080` / 2026-12 | Suivi historique des 80 constats d'audit v1.1 |
 | [RAPPORT_CORRECTIONS.md](RAPPORT_CORRECTIONS.md) | Post-audit `AUD-001`–`AUD-066` / 2026-12-21 | Rapport de corrections et preuves empiriques (66 constats, 155 tests, plancher `1.36.0`) |
 | [FINAL_INDEPENDENT_VERIFICATION.md](FINAL_INDEPENDENT_VERIFICATION.md) | Vérification `b1e5a99` / 2026-12-21 | Vérification indépendante des 80 constats `MI-001`–`MI-080` (101 tests à cette date) |
 | [BILAN_CORRECTION_DETAILLE.md](BILAN_CORRECTION_DETAILLE.md) | Correction `MI-001`–`MI-080` / 2026-12 | Bilan détaillé de la phase de correction intermédiaire (94 tests à cette date) |

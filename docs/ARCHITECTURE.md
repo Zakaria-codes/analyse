@@ -21,11 +21,11 @@
 | `src/indicator_registry.py` & `src/statistical_*.py` | Registre 22 indicateurs, descriptives, corrélations appariées strictes (brut + $\Delta_1$ + centré intra-territoire + FDR), STL/ADF/KPSS, inférence, régressions chronologiques, sensibilité avec seuils de suffisance, Block Bootstrap, insights |
 | `src/forecasting/` | Moteur chronologique (10 modèles backend, 6 MS / 5 YS exposés en UI), qualification dynamique **6 statuts** (`evaluate_model_qualification`), contre-épreuve multi-périodes (`run_multi_period_backtest_evaluation`), `sigma_pretest` gelé |
 | `src/reconstruction/` | Pipeline hors-ligne de reconstruction historique (audit forensique, 112 essais de validation, Denton–Cholette, Chow–Lin, Kalman RTS, Hamilton, incertitude) |
-| `tests/` | Suite Pytest automatisée (**172 tests**, couverture combinée `src/ui/pages` > **87 %** — voir [README.md](../README.md) et [AUDIT_FINAL.md](../AUDIT_FINAL.md)) |
+| `tests/` | Suite Pytest automatisée (**172 tests**, couverture combinée `src/ui/pages` > **87 %** — voir [README.md](../README.md) et [AUDIT_FINAL.md](../reports/audits/AUDIT_FINAL.md)) |
 | `.github/workflows/ci.yml`, `pyproject.toml`, `constraints-py312.txt` | CI Python 3.11 & 3.12 (`ruff check .`, `pip check`, SHA-256 LF, `pytest --cov-fail-under=70`, smoke `AppTest` 8 pages) et versions reproductibles |
 
 ## 3. Contrats internes clés
 
 - **Session State partagé** : `_mi_full_df`, `_mi_filtered_df`, `mi_year_range`, `mi_families`, `mi_modes`, `mi_zones`, `mi_statuses`, `mi_months`, `mi_exclude_national`.
-- **Contrat d'interface** : documenté dans [CONTRACT.md](../CONTRACT.md).
+- **Contrat d'interface** : documenté dans [docs/CONTRACT.md](CONTRACT.md).
 - **Source unique de vérité métier** : `src/indicator_registry.py` (unités, stock/flux, segments natifs), `src/provenance.py` (provenance 9 catégories, dates d'ouverture) et `src/derived_layer.py` (couche analytique et exports).

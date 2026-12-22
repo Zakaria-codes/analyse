@@ -17,6 +17,7 @@ env/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.ipynb_checkpoints/
 .coverage
 .coverage.*
 coverage.xml
@@ -25,8 +26,12 @@ htmlcov/
 # Temporary, staging & log artifacts
 *.part
 *.log
+debug.log
 *.tmp
+*.temp
 *.bak
+*.orig
+*.save
 *.swp
 *.swo
 data/reconstruction/mobilite_casa_settat_candidate.csv
